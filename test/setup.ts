@@ -1,0 +1,18 @@
+import net from 'node:net'
+
+// Local defaults; CI sets its own.
+if (!process.env.DATABASE_URL) process.loadEnvFile('.env.example')
+
+// Mock-services rule: no test may reach the real network. Loopback and unix sockets only.
+const LOCAL = new Set(['127.0.0.1', '::1', 'localhost'])
+const realConnect = net.Socket.prototype.connect
+net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
+  // net.connect passes [[options, cb]]; https and undici pass (options) or (port, host).
+  const [first, second] = (Array.isArray(args[0]) ? args[0] : args) as [unknown, unknown]
+  const host = typeof first === 'object' && first ? (first as { host?: string }).host : (second as string | undefined)
+  if (typeof host === 'string' && !LOCAL.has(host)) {
+    process.nextTick(() => this.destroy(new Error(`test tried to reach ${host}: use a fake`)))
+    return this
+  }
+  return realConnect.apply(this, args as never)
+} as typeof net.Socket.prototype.connect
