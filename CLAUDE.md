@@ -1,0 +1,24 @@
+# CLAUDE.md
+
+Ireland Education Centre (IEC) platform: Next.js 16 + Payload 3.96 on Postgres (Supabase in the cloud).
+Planning docs live outside this repo and never go into it (D-104).
+
+## Commands
+
+- `podman start iec-test-db` (first time: `podman run -d --name iec-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:54330:5432 docker.io/supabase/postgres:17.11.0.018`)
+- `cp .env.example .env`, then `npm ci`
+- `npm run migrate`: apply migrations
+- `npm run dev`: local app, admin at /admin
+- `npm run lint`: ESLint (no warnings allowed) and `tsc`
+- `npm test`: all tests (needs the database)
+- `npm run build`
+- After changing collections: `npx payload migrate:create <name>`, then `npx payload generate:types` and `npx payload generate:importmap`
+
+## Rules
+
+- Six checks on every change: lint and types, fakes for every outside service (the test setup refuses non-loopback connections), unit, integration against the real database, a measured performance budget, and security tests for every role.
+- G14: every collection sets every operation's access rule explicitly, starting from `denyAll` (`src/access.ts`). `test/security.g14.test.ts` holds the expected table; a new collection fails until it is added there.
+- Every migration that creates a table ends with `await db.execute(lockdown)` (`src/db/lockdown.ts`); `test/security.rls.test.ts` fails otherwise.
+- `payload-totp` stays the last plugin. Public collections opt out with `custom.totp.disableAccessWrapper` and wrap the staff branch with `totpAccess` (doc 07 G13).
+- Fake data only, locally and on preview. No secrets in the repo.
+- Commits and PRs carry no AI co-author or attribution lines. No em or en dashes anywhere.

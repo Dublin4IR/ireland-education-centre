@@ -1,0 +1,40 @@
+{
+  "name": "iec",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "payload": "payload",
+    "migrate": "payload migrate",
+    "lint": "eslint . --max-warnings 0 && tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run lint && npm test"
+  },
+  "dependencies": {
+    "@payloadcms/db-postgres": "3.96.0",
+    "@payloadcms/next": "3.96.0",
+    "@payloadcms/ui": "3.96.0",
+    "graphql": "16.15.0",
+    "next": "16.4.6",
+    "payload": "3.96.0",
+    "payload-totp": "3.0.7",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.19.9",
+    "@types/react": "19.2.14",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  }
+}
