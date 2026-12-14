@@ -11,6 +11,7 @@ export const Users: CollectionConfig = {
     read: adminOrSelf, // payload-totp wraps every rule; it keeps `me` open during 2-step setup
     update: adminOrSelf,
     delete: denyAll, // no hard delete of staff (D-144)
+    readVersions: denyAll, // no versions on staff rows; Payload's default would let any signed-in user in
     unlock: adminOnly,
     admin: ({ req }) => req.user?.collection === 'users',
   },

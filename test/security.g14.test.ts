@@ -17,17 +17,28 @@ const EXPECTED: Record<string, Record<string, Row>> = {
     update: { default: 'own', anonymous: 'none', admin: 'all' },
     delete: { default: 'none' },
     unlock: { default: 'none', admin: 'all' },
+    readVersions: { default: 'none' },
+    admin: { default: 'all', anonymous: 'none' }, // who may open the admin panel at all
   },
 }
 // Payload's and the 2-step add-on's own collections, listed so a change to their rules shows up here.
 const STAFF: Row = { default: 'all', anonymous: 'none' }
 const OWN: Row = { default: 'own', anonymous: 'none' }
 const NONE: Row = { default: 'none' }
-EXPECTED['totp-attempts'] = { create: NONE, read: NONE, update: NONE, delete: NONE }
-EXPECTED['payload-kv'] = { create: NONE, read: NONE, update: NONE, delete: NONE }
-EXPECTED['payload-migrations'] = { create: NONE, read: NONE, update: NONE, delete: NONE } // locked in payload.config.ts
-EXPECTED['payload-preferences'] = { create: STAFF, read: OWN, update: OWN, delete: OWN }
-EXPECTED['payload-locked-documents'] = { create: STAFF, read: STAFF, update: STAFF, delete: STAFF, readVersions: STAFF }
+// `unlock` only does anything on login collections; these are not, so their open `unlock` is inert.
+EXPECTED['totp-attempts'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: STAFF }
+EXPECTED['payload-kv'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: STAFF }
+EXPECTED['payload-migrations'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: NONE } // locked in payload.config.ts
+EXPECTED['payload-preferences'] = { create: STAFF, read: OWN, update: OWN, delete: OWN, unlock: STAFF }
+EXPECTED['payload-locked-documents'] = { create: STAFF, read: STAFF, update: STAFF, delete: STAFF, readVersions: STAFF, unlock: STAFF }
+
+// Rules Payload leaves outside the 2-step wrapper (filled in below after review).
+const UNWRAPPED: Record<string, Result> = {
+  'totp-attempts.unlock': 'all',
+  'payload-kv.unlock': 'all',
+  'payload-preferences.unlock': 'all',
+  'users.admin': 'all', // staff must reach the panel to set up or enter 2-step; it then redirects (proxy.ts)
+}
 
 const asResult = (r: unknown): Result => (r === true ? 'all' : r ? 'own' : 'none')
 
@@ -37,42 +48,58 @@ beforeAll(async () => {
 })
 afterAll(() => payload.destroy())
 
-const userFor = (role: Role, verified: boolean) => (role === 'anonymous' ? null : staff(crypto.randomUUID(), role, verified))
+// Three 2-step states for staff: passed this session, never set up (forceSetup), set up but no code yet.
+type State = 'verified' | 'not-enrolled' | 'no-code'
+const userFor = (role: Role, state: State) => {
+  if (role === 'anonymous') return null
+  const u = staff(crypto.randomUUID(), role, state === 'verified')
+  return state === 'no-code' ? { ...u, hasTotp: true } : u
+}
 
-const check = async (slug: string, table: Record<string, Row>, verified: boolean) => {
-  const access = payload.collections[slug as CollectionSlug].config.access as Record<string, (a: unknown) => unknown>
+// Without 2-step passed, staff keep only what the admin screens need: from Payload, their own
+// preferences and reading edit locks; while never set up, also their own users row (for `me`).
+const OPEN_WITHOUT_CODE: Record<string, Result> = {
+  'payload-preferences.create': 'all',
+  'payload-preferences.read': 'own',
+  'payload-preferences.update': 'own',
+  'payload-preferences.delete': 'own',
+  'payload-locked-documents.read': 'all',
+  ...UNWRAPPED,
+}
+const OPEN_NOT_ENROLLED: Record<string, Result> = { ...OPEN_WITHOUT_CODE, 'users.read': 'own' }
+
+const check = async (slug: string, table: Record<string, Row>, state: State) => {
+  const access = payload.collections[slug as CollectionSlug].config.access as Record<string, unknown>
+  const ops = Object.keys(access).filter((op) => typeof access[op] === 'function')
+  // Every rule in the built config must be in the table, so no operation is skipped silently.
+  expect(ops.sort(), `${slug}: operations in config vs table`).toEqual(Object.keys(table).sort())
   for (const [op, row] of Object.entries(table)) {
-    expect(typeof access[op], `${slug}.${op} has no rule`).toBe('function')
     for (const role of ROLES) {
-      const req = { user: userFor(role, verified), payload } as unknown as PayloadRequest
-      const got = asResult(await access[op]({ req }))
-      const want = verified ? (row[role] ?? row.default) : 'none'
-      // Unverified staff (no 2-step this session) get only their own users row (for `me` during setup)
-      // and, from Payload, their own preferences and reading edit locks: the admin screens need them.
-      const UNVERIFIED_OPEN: Record<string, Result> = {
-        'users.read': 'own',
-        'payload-preferences.create': 'all',
-        'payload-preferences.read': 'own',
-        'payload-preferences.update': 'own',
-        'payload-preferences.delete': 'own',
-        'payload-locked-documents.read': 'all',
-      }
-      const wantUnverified = role === 'anonymous' ? 'none' : (UNVERIFIED_OPEN[`${slug}.${op}`] ?? 'none')
-      expect(got, `${slug}.${op} as ${role}${verified ? '' : ' (no 2-step)'}`).toBe(verified ? want : wantUnverified)
+      const req = { user: userFor(role, state), payload } as unknown as PayloadRequest
+      const got = asResult(await (access[op] as (a: unknown) => unknown)({ req }))
+      const open = state === 'not-enrolled' ? OPEN_NOT_ENROLLED : OPEN_WITHOUT_CODE
+      const want =
+        state === 'verified' ? (row[role] ?? row.default) : role === 'anonymous' ? 'none' : (open[`${slug}.${op}`] ?? 'none')
+      expect(got, `${slug}.${op} as ${role} (${state})`).toBe(want)
     }
   }
 }
 
-it('every collection is in the expected table', () => {
+it('every collection is in the expected table, and there are no globals yet', () => {
   expect(Object.keys(payload.collections).sort()).toEqual(Object.keys(EXPECTED).sort())
+  // When the first global lands (M1 settings), give it a table here and check read, update, readVersions.
+  expect(payload.config.globals.map((g) => g.slug)).toEqual([])
 })
 
 it('every role gets exactly its expected access, with 2-step passed', async () => {
-  for (const [slug, table] of Object.entries(EXPECTED)) await check(slug, table, true)
+  for (const [slug, table] of Object.entries(EXPECTED)) await check(slug, table, 'verified')
 })
 
 it('staff who have not passed 2-step are refused everywhere except reading their own row (forceSetup, D-130)', async () => {
-  for (const [slug, table] of Object.entries(EXPECTED)) await check(slug, table, false)
+  for (const [slug, table] of Object.entries(EXPECTED)) {
+    await check(slug, table, 'not-enrolled')
+    await check(slug, table, 'no-code')
+  }
 })
 
 it('a non-admin cannot give themselves a role', async () => {

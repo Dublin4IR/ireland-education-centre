@@ -21,4 +21,5 @@ Planning docs live outside this repo and never go into it (D-104).
 - Every migration that creates a table ends with `await db.execute(lockdown)` (`src/db/lockdown.ts`); `test/security.rls.test.ts` fails otherwise.
 - `payload-totp` stays the last plugin. Public collections opt out with `custom.totp.disableAccessWrapper` and wrap the staff branch with `totpAccess` (doc 07 G13).
 - Fake data only, locally and on preview. No secrets in the repo.
+- Required checks are strict: a PR behind `main` will not auto-merge. Run `gh pr update-branch <n>` (with the `idublinfourir-dotcom` token) and let CI rerun.
 - Commits and PRs carry no AI co-author or attribution lines. No em or en dashes anywhere.
