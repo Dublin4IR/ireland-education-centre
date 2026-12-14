@@ -36,6 +36,6 @@ const config = buildConfig({
 export default config.then((c) => {
   const migrations = c.collections.find((col) => col.slug === 'payload-migrations')
   if (!migrations) throw new Error('payload-migrations collection not found')
-  migrations.access = { ...migrations.access, create: denyAll, read: denyAll, update: denyAll, delete: denyAll }
+  migrations.access = { ...migrations.access, create: denyAll, read: denyAll, update: denyAll, delete: denyAll, unlock: denyAll }
   return c
 })
