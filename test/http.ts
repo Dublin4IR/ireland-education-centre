@@ -2,6 +2,7 @@ import config from '@payload-config'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHmac } from 'node:crypto'
 import { handleEndpoints } from 'payload'
+import { checkAnswer } from './openapi'
 
 // A browser with its own cookies, talking to the real REST handler without a server.
 // payload-totp reads and writes cookies through next/headers, which only works inside Next, so a test file using this
@@ -45,7 +46,9 @@ export class Browser {
       const at = pair.indexOf('=')
       this.jar.set(pair.slice(0, at), pair.slice(at + 1))
     }
-    return { status: res.status, body: await res.json().catch(() => null) }
+    const answer = { status: res.status, body: await res.json().catch(() => null) }
+    checkAnswer(method, path, answer.status, answer.body)
+    return answer
   }
 
   login(email: string, password = PASSWORD) {

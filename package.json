@@ -30,9 +30,11 @@
     "sharp": "0.35.6"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0",
     "@eslint/js": "10.0.1",
     "@types/node": "22.19.9",
     "@types/react": "19.2.14",
+    "ajv": "8.20.0",
     "eslint": "10.17.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",
