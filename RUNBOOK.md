@@ -39,6 +39,19 @@ no email came, look in the log for `accounts: work after the answer failed`.
 
 The form limit is 10 calls an hour per address and form. To clear it: `DELETE FROM form_rate;`
 
+**Download my data** (`POST /api/accounts/export`) makes its PDF with Typst and the fonts in `src/accounts/fonts`: Latin,
+Cyrillic, Greek, Bengali, Devanagari (Hindi, Nepali), Arabic and Chinese. Other letters print as empty boxes; the JSON
+has them right. To add a script, put its Noto font in that folder and its name in `src/accounts/exportPdf.ts`.
+- After a Typst upgrade, look at a PDF with names in each script: the tests prove the right font is used, not that the
+  letters are joined and ordered well.
+- A PDF made on your own machine can borrow fonts installed there. To see what the server makes, run it in a container
+  without fonts.
+- Each PDF is made in its own process (`src/accounts/makePdf.mjs`), because some rare letter mixes crash Typst. The student
+  is then told to take the JSON, and the log says `accounts: the PDF process failed`. One such line is odd input; one for
+  every PDF means the process cannot start.
+- After the first deployment, download one PDF there. It needs that script, a 50 MB library and the fonts inside the
+  function (`next.config.mjs`), and Vercel's limit is 250 MB.
+
 ## Scheduled jobs
 
 `vercel.json` lists them, in Irish time. Vercel sends `CRON_SECRET` (random, 16 characters or more, set in the Vercel

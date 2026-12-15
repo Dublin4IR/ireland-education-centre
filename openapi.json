@@ -3,7 +3,7 @@
   "info": {
     "title": "Ireland Education Centre API",
     "version": "0.1.0",
-    "description": "Our own endpoints, and the Payload ones that student pages use. Not listed: Payload's other routes and the 2-step add-on's.\n\nBodies and answers are JSON. Any endpoint can also answer 500 with the `Error` shape when something breaks on our side. Login cookies count only on requests from our own site.\n\nThe tests compare this file with the routes in the code and with every answer they get (`test/openapi.ts`)."
+    "description": "Our own endpoints, and the Payload ones that student pages use. Not listed: Payload's other routes and the 2-step add-on's.\n\nBodies and answers are JSON, except the PDF of a data download. Any endpoint can also answer 500 with the `Error` shape when something breaks on our side. Login cookies count only on requests from our own site.\n\nThe tests compare this file with the routes in the code and with every answer they get (`test/openapi.ts`)."
   },
   "servers": [
     {
@@ -1077,6 +1077,122 @@
         }
       }
     },
+    "/accounts/export": {
+      "post": {
+        "operationId": "exportMyData",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Download your own data",
+        "description": "One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins, the JSON the newest 10,000.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "format",
+                  "currentPassword"
+                ],
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "pdf"
+                    ],
+                    "examples": [
+                      "json"
+                    ]
+                  },
+                  "currentPassword": {
+                    "type": "string",
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The file, as a download.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonExport"
+                }
+              },
+              "application/pdf": {}
+            },
+            "headers": {
+              "Content-Disposition": {
+                "description": "The file name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Always `no-store`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object; `format` is neither `json` nor `pdf`; or `currentPassword` is wrong or the account is locked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangedMeanwhile"
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "description": "The PDF could not be made, which some rare mixes of letters cause. The JSON file still works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/delete": {
       "post": {
         "operationId": "deleteAccount",
@@ -1704,7 +1820,7 @@
         }
       },
       "TooMany": {
-        "description": "More than 10 tries in this clock hour, from this address (for an email change: by this account).",
+        "description": "More than 10 tries in this clock hour, from this address (for an email change or a data download: by this account).",
         "content": {
           "application/json": {
             "schema": {
@@ -2044,6 +2160,261 @@
           }
         },
         "additionalProperties": false
+      },
+      "PersonExport": {
+        "type": "object",
+        "required": [
+          "exportedAt",
+          "privacyInformation",
+          "account",
+          "savedItems",
+          "sessions",
+          "signIns"
+        ],
+        "properties": {
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "privacyInformation": {
+            "type": "string",
+            "description": "Where to read why the data is held, who receives it and how long it is kept."
+          },
+          "account": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "email",
+              "emailConfirmed",
+              "dateOfBirth",
+              "phone",
+              "country",
+              "levelWanted",
+              "intakeWanted",
+              "marketingConsent",
+              "marketingConsentAt",
+              "createdAt",
+              "updatedAt",
+              "lastSigninAt",
+              "dormantWarnedAt",
+              "pendingEmail",
+              "pendingEmailExpiresAt",
+              "passwordResetRequestedAt"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "const": "student"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "emailConfirmed": {
+                "type": "boolean"
+              },
+              "dateOfBirth": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "levelWanted": {
+                "$ref": "#/components/schemas/LevelWanted"
+              },
+              "intakeWanted": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "marketingConsent": {
+                "type": "boolean"
+              },
+              "marketingConsentAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "createdAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "updatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "lastSigninAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "dormantWarnedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "pendingEmail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pendingEmailExpiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "passwordResetRequestedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": false
+          },
+          "savedItems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "id",
+                "title",
+                "savedAt"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "course",
+                    "scholarship"
+                  ]
+                },
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Null when it has left the site."
+                },
+                "savedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "createdAt",
+                "expiresAt"
+              ],
+              "properties": {
+                "createdAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "expiresAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "The sign-ins still open on a device. One that has just ended may still be listed: see `expiresAt`."
+          },
+          "signIns": {
+            "type": "object",
+            "required": [
+              "total",
+              "newest"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "newest": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "at",
+                    "success"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "success": {
+                      "type": "boolean",
+                      "description": "The password was accepted."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 10000
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Everything held about the person. Passwords, tokens and lock-out counters are left out."
       }
     }
   }

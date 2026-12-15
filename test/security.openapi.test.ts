@@ -103,9 +103,11 @@ describe('security', () => {
   })
 
   it('no secret has a place in an answer', () => {
-    const { Account, Error, Message } = spec.components.schemas
-    for (const schema of [Account, Error, Message]) expect(schema.additionalProperties).toBe(false)
-    expect(Object.keys(Account.properties).filter((k) => /password|token|hash|salt|secret|attempts|lock/i.test(k))).toEqual([])
+    const { Account, Error, Message, PersonExport } = spec.components.schemas
+    for (const schema of [Account, Error, Message, PersonExport, PersonExport.properties.account]) expect(schema.additionalProperties).toBe(false)
+    expect(Object.keys({ ...Account.properties, ...PersonExport.properties.account.properties }).filter((k) => /password|token|hash|salt|secret|attempts|lock/i.test(k))).toEqual([
+      'passwordResetRequestedAt', // a date
+    ])
   })
 })
 
@@ -157,6 +159,7 @@ describe('bodies', () => {
     const { user } = (await api('GET', '/accounts/me', undefined, { cookie })).json
     expect((await api('PATCH', `/accounts/${user.id}`, { name: '' }, { cookie })).status).toBe(400)
     expect((await api('PATCH', `/accounts/${user.id}`, {}, { cookie })).status).toBe(200)
+    await call('/accounts/export', { currentPassword: PASSWORD })
     await call('/accounts/delete', { currentPassword: PASSWORD })
     expect((await api('POST', '/accounts/logout')).status).toBe(400)
   })

@@ -8,6 +8,8 @@ import { overLimit } from '../db/formRate'
 import type { Account } from '../payload-types'
 import { deletePerson } from './deletePerson'
 import { emails } from './emails'
+import { exportPdf } from './exportPdf'
+import { exportPerson } from './exportPerson'
 import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
 
 type Body = Record<string, unknown>
@@ -280,6 +282,26 @@ const deleteAccount = post('/delete', async (req, body) => {
   return Response.json({ message: 'Your account was deleted.' }, { headers: { 'Set-Cookie': cookie } })
 })
 
+// One file per call, made on the spot and kept nowhere (D-192). Students only, like deleting: a company person asks staff.
+const exportData = post('/export', async (req, body) => {
+  const { payload } = req
+  const account = signedInStudent(req)
+  const { format } = body
+  if (format !== 'json' && format !== 'pdf') throw new APIError('Send the format: json or pdf.', 400)
+  if (await overLimit(req, '/export', { who: account.id })) return tooMany()
+  const data = await exportPerson(req, account, await checkPassword(payload, account, body.currentPassword))
+  if (!data) throw changedMeanwhile()
+  const file = format === 'json' ? JSON.stringify(data, null, 2) : await exportPdf(data)
+  return new Response(file, {
+    headers: {
+      'Content-Type': `application/${format}`,
+      'Content-Disposition': `attachment; filename="iec-my-data-${data.exportedAt.slice(0, 10)}.${format}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+})
+
 // Payload's own routes, closed.
 const closed = (path: string): Endpoint => ({
   path,
@@ -296,6 +318,7 @@ export const accountEndpoints = [
   changeEmail,
   confirmEmailChange,
   deleteAccount,
+  exportData,
   closed('/first-register'), // while the table is empty, anyone could make a confirmed account of any kind with it
   closed('/verify/:id'), // confirms without the password
 ]
