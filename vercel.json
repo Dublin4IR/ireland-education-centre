@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "clear-old-logs": { "schedule": "0 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/clear-old-logs" },
+    "unconfirmed-accounts": { "schedule": "30 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/unconfirmed-accounts" },
+    "overdue-facts-email": { "schedule": "0 8 * * 1", "timezone": "Europe/Dublin", "path": "/api/jobs/overdue-facts-email" },
+    "run-queued-jobs": { "schedule": "*/5 * * * *", "path": "/api/payload-jobs/run", "requestMethod": "GET" }
+  }
+}

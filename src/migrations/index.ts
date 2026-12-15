@@ -3,6 +3,7 @@ import * as migration_20261215_065527_facts from './20261215_065527_facts';
 import * as migration_20261215_071034_staff_settings from './20261215_071034_staff_settings';
 import * as migration_20261215_072016_accounts from './20261215_072016_accounts';
 import * as migration_20261215_073401_confirm_token_index from './20261215_073401_confirm_token_index';
+import * as migration_20261215_074324_jobs from './20261215_074324_jobs';
 
 export const migrations = [
   {
@@ -28,6 +29,11 @@ export const migrations = [
   {
     up: migration_20261215_073401_confirm_token_index.up,
     down: migration_20261215_073401_confirm_token_index.down,
-    name: '20261215_073401_confirm_token_index'
+    name: '20261215_073401_confirm_token_index',
+  },
+  {
+    up: migration_20261215_074324_jobs.up,
+    down: migration_20261215_074324_jobs.down,
+    name: '20261215_074324_jobs'
   },
 ];

@@ -14,6 +14,9 @@ import { factChecks } from './facts/checks'
 import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
+import { clearOldLogs, unconfirmedAccounts } from './jobs/cleanUp'
+import { isCron, startJob } from './jobs/cron'
+import { overdueFactsEmail } from './jobs/overdueFacts'
 import { logger } from './logger'
 import { siteUrl } from './siteUrl'
 import { bindTotpToSession } from './staff/totpSession'
@@ -30,6 +33,11 @@ const config = buildConfig({
   admin: { user: 'users', importMap: { baseDir: dirname } },
   collections: [Users, Accounts, ...Object.values(facts), Media],
   globals: [SiteSettings, RetentionSettings],
+  endpoints: [startJob],
+  jobs: {
+    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail],
+    access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
+  },
   secret: env('PAYLOAD_SECRET'),
   csrf: [new URL(siteUrl).origin], // the login cookie counts only on requests from our own pages
   telemetry: false,
@@ -57,6 +65,9 @@ export default config.then((c) => {
   // Any signed-in user could write migrations, even before 2-step. Only `payload migrate` needs it, and that runs with access off.
   const migrations = own('payload-migrations')
   migrations.access = { ...migrations.access, create: denyAll, read: denyAll, update: denyAll, delete: denyAll, unlock: denyAll }
+  // Jobs start only through isCron and are read only in the database.
+  const jobs = own('payload-jobs')
+  jobs.access = { ...jobs.access, create: denyAll, read: denyAll, update: denyAll, delete: denyAll, unlock: denyAll, readVersions: denyAll }
   // Students and company people never use the admin panel, so its preferences and edit locks are staff only.
   for (const slug of ['payload-preferences', 'payload-locked-documents']) {
     const { access } = own(slug) as { access: Record<string, Access> }
