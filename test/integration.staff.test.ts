@@ -165,6 +165,23 @@ describe('deactivation', () => {
   })
 })
 
+it('two changes to the same person at once: the second is told to reload', async () => {
+  const u = await newStaff(payload, 'editor')
+  const c = await payload.db.pool.connect()
+  try {
+    await c.query('BEGIN')
+    await c.query(`SET LOCAL iec.staff_change = 'on'`)
+    await c.query(`UPDATE users SET role = 'sales' WHERE id = $1`, [u.id])
+    const second = off(u.id) // reads the old role, then waits for the row
+    await new Promise((r) => setTimeout(r, 300))
+    await c.query('COMMIT')
+    expect(await second).toMatchObject({ status: 409, body: { errors: [{ message: expect.stringMatching(/Reload/) }] } })
+  } finally {
+    c.release()
+  }
+  expect(await row(u.id)).toMatchObject({ role: 'sales', deactivated_at: null })
+})
+
 describe('at least two active Admins', () => {
   it('refuses the change that would leave one, by deactivation or by role', async () => {
     expect((await off(admins[2].id)).status).toBe(200)
