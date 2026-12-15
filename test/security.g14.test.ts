@@ -23,6 +23,16 @@ const EXPECTED: Record<string, Record<string, Row>> = {
     readVersions: { default: 'none' },
     admin: { default: 'all', ...OUTSIDE }, // who may open the admin panel at all
   },
+  // Sign-up is POST /api/accounts/sign-up (test/security.accounts.test.ts), so `create` is closed to everyone.
+  accounts: {
+    create: { default: 'none' },
+    read: { default: 'none', admin: 'all', student: 'own', company: 'own' },
+    update: { default: 'none', student: 'own', company: 'own' },
+    delete: { default: 'none' },
+    unlock: { default: 'none' },
+    readVersions: { default: 'none' },
+    admin: { default: 'none' },
+  },
 }
 // Content (doc 07 4.2, user model 2.1): everyone reads what the public reads ('own' = only those rows),
 // Admin and Editor write and see drafts and versions, only Admin deletes.

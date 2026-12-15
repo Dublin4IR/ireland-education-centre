@@ -4,9 +4,11 @@ import { buildConfig, type Access } from 'payload'
 import { payloadTotp } from 'payload-totp'
 import { fileURLToPath } from 'url'
 import { denyAll, isStaff } from './access'
+import { Accounts } from './collections/Accounts'
 import * as facts from './collections/facts'
 import { Media } from './collections/Media'
 import { Users } from './collections/Users'
+import { addFormRate } from './db/formRate'
 import { staffTables } from './db/tables'
 import { factChecks } from './facts/checks'
 import { shallowQueries } from './facts/shallowQueries'
@@ -25,7 +27,7 @@ const env = (name: string): string => {
 
 const config = buildConfig({
   admin: { user: 'users', importMap: { baseDir: dirname } },
-  collections: [Users, ...Object.values(facts), Media],
+  collections: [Users, Accounts, ...Object.values(facts), Media],
   globals: [SiteSettings, RetentionSettings],
   secret: env('PAYLOAD_SECRET'),
   telemetry: false,
@@ -35,7 +37,7 @@ const config = buildConfig({
     idType: 'uuid', // D-143
     push: false, // schema changes only through migrations
     migrationDir: path.resolve(dirname, 'migrations'),
-    afterSchemaInit: [factChecks, staffTables],
+    afterSchemaInit: [factChecks, staffTables, addFormRate],
     pool: { connectionString: env('DATABASE_URL') },
   }),
   plugins: [

@@ -1,0 +1,249 @@
+import { sql } from '@payloadcms/db-postgres'
+import { createHash, randomBytes } from 'node:crypto'
+import { after } from 'next/server'
+import { APIError, AuthenticationError, LockedAuth, UnauthorizedError, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
+import { email as checkEmail } from 'payload/shared'
+import { accountId } from '../access'
+import { overLimit } from '../db/formRate'
+import type { Account } from '../payload-types'
+import { emails } from './emails'
+import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
+
+type Body = Record<string, unknown>
+
+// Thrown by the collection's beforeLogin hook to stop a login that was only a password check.
+export class PasswordIsRight extends Error {}
+
+// One answer for every form that takes an email, whether or not it has an account.
+const SENT = { message: 'If everything is right, an email is on its way. Please check your inbox.' }
+
+const invalid = (errors: Record<string, string | null>) => {
+  const found = Object.entries(errors).flatMap(([path, message]) => (message ? [{ path, message }] : []))
+  if (found.length) throw new ValidationError({ collection: 'accounts', errors: found })
+}
+
+const emailError = (email: string, req: PayloadRequest): string | null =>
+  email.length > 254 || checkEmail(email, { req, required: true } as Parameters<typeof checkEmail>[1]) !== true ? 'Enter a valid email address.' : null
+
+// JSON only: a page on another site cannot send that with the visitor's cookie unless CORS allows it, and it does not.
+const post = (path: string, handler: (req: PayloadRequest, body: Body) => Promise<Response>): Endpoint => ({
+  path,
+  method: 'post',
+  handler: async (req) => {
+    if (req.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new APIError('Send JSON.', 415)
+    const body: unknown = await req.json?.().catch(() => null)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new APIError('Invalid JSON.', 400)
+    return handler(req, body as Body)
+  },
+})
+
+const tooMany = () =>
+  Response.json({ errors: [{ message: 'Too many tries. Please wait an hour and try again.' }] }, { status: 429, headers: { 'Retry-After': '3600' } })
+
+// Runs once the answer has gone out, so neither its time nor its result says whether an account exists.
+// Logs the kind of error only: database errors carry the values, which here are tokens and personal data.
+const later = (payload: Payload, work: () => Promise<unknown>) =>
+  after(async () => {
+    try {
+      await work()
+    } catch (err) {
+      payload.logger.error({ msg: 'accounts: work after the answer failed', kind: err instanceof Error ? err.name : 'unknown' })
+    }
+  })
+
+// A public form: limit, checks (which throw), trap field, then the real work after the answer.
+// `website` is the trap: hidden on the page, so only a bot fills it, and it is told all went well.
+const publicForm = (path: string, check: (req: PayloadRequest, body: Body) => () => Promise<unknown>) =>
+  post(path, async (req, body) => {
+    if (await overLimit(req, path)) return tooMany()
+    const work = check(req, body)
+    if (!body.website) later(req.payload, work)
+    return Response.json(SENT)
+  })
+
+const findByEmail = (payload: Payload, email: string) =>
+  payload.db.findOne<Account>({ collection: 'accounts', where: { email: { equals: email } } })
+
+const sendConfirmation = async (payload: Payload, account: Account) => {
+  if (account._verificationToken) await payload.sendEmail({ to: account.email, ...emails.confirm(account._verificationToken) })
+}
+
+const signUp = publicForm('/sign-up', (req, body) => {
+  const { payload } = req
+  const email = cleanEmail(body.email)
+  invalid({
+    name: nameError(body.name),
+    email: emailError(email, req),
+    dateOfBirth: birthDateError(body.dateOfBirth),
+    password: passwordError(body.password),
+    privacyNotice: body.privacyNotice === true ? null : 'Please confirm that you have read the privacy notice.',
+  })
+  const now = new Date().toISOString()
+  const consent = body.marketingConsent === true
+  const data = {
+    kind: 'student' as const,
+    name: (body.name as string).trim(),
+    email,
+    dateOfBirth: `${body.dateOfBirth}T00:00:00.000Z`,
+    password: body.password as string,
+    marketingConsent: consent,
+    marketingConsentAt: consent ? now : null,
+    lastSigninAt: now,
+  }
+  return async () => {
+    const existing = await findByEmail(payload, email)
+    if (!existing) return payload.create({ collection: 'accounts', data, overrideAccess: true }) // sends the confirmation
+    if (existing._verified) return payload.sendEmail({ to: email, ...emails.alreadyRegistered(existing.name) })
+    // Nobody has proved this address is theirs yet, so the newest sign-up wins and older links stop working.
+    // Keeping the first would let a stranger sign up with your address and have you confirm their password.
+    const token = randomBytes(20).toString('hex')
+    // `_verified` is in both places so that a confirmation at this very moment can never end up with this password.
+    const { docs } = await payload.update({
+      collection: 'accounts',
+      where: { id: { equals: existing.id }, _verified: { not_equals: true } },
+      data: { ...data, createdAt: now, _verified: false, _verificationToken: token },
+      overrideAccess: true,
+    })
+    if (!docs.length) return
+    return payload.sendEmail({ to: email, ...emails.confirm(token) })
+  }
+})
+
+const resendConfirmation = publicForm('/resend-confirmation', (req, body) => {
+  const email = cleanEmail(body.email)
+  invalid({ email: emailError(email, req) })
+  return async () => {
+    const account = await findByEmail(req.payload, email)
+    if (account && !account._verified) await sendConfirmation(req.payload, account)
+  }
+})
+
+// Same path as Payload's own route, which has no limit; the first match wins.
+const forgotPassword = publicForm('/forgot-password', (req, body) => {
+  const email = cleanEmail(body.email)
+  invalid({ email: emailError(email, req) })
+  return async () => {
+    const account = await findByEmail(req.payload, email)
+    if (!account) return
+    if (!account._verified) return sendConfirmation(req.payload, account) // a new password would not let them in yet
+    await req.payload.forgotPassword({ collection: 'accounts', data: { email }, overrideAccess: true })
+  }
+})
+
+const signedIn = (req: PayloadRequest): Account => {
+  if (!accountId(req.user)) throw new UnauthorizedError(req.t)
+  return req.user as unknown as Account
+}
+
+// Goes through Payload's login, so wrong guesses count towards the same lock-out. `beforeLogin` stops it before a
+// session is made.
+const checkPassword = async (payload: Payload, email: string, password: unknown) => {
+  try {
+    await payload.login({
+      collection: 'accounts',
+      data: { email, password: typeof password === 'string' && password ? password : ' ' },
+      context: { passwordCheckOnly: true },
+    })
+  } catch (err) {
+    if (err instanceof PasswordIsRight) return
+    if (!(err instanceof AuthenticationError || err instanceof LockedAuth || err instanceof ValidationError)) throw err
+  }
+  invalid({ currentPassword: 'The current password is not right.' })
+}
+
+const NO_PENDING_EMAIL = { pendingEmail: null, pendingEmailTokenHash: null, pendingEmailExpiresAt: null }
+
+const changePassword = post('/change-password', async (req, body) => {
+  const account = signedIn(req)
+  invalid({ newPassword: passwordError(body.newPassword) })
+  await checkPassword(req.payload, account.email, body.currentPassword)
+  // Passing `req` keeps this session; Payload ends all the others.
+  await req.payload.update({
+    collection: 'accounts',
+    id: account.id,
+    data: { password: body.newPassword as string, resetPasswordToken: null, ...NO_PENDING_EMAIL },
+    req,
+    overrideAccess: true,
+  })
+  return Response.json({ message: 'Your password was changed.' })
+})
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
+
+const changeEmail = post('/change-email', async (req, body) => {
+  const { payload } = req
+  const account = signedIn(req)
+  const email = cleanEmail(body.email)
+  invalid({ email: emailError(email, req) ?? (email === account.email ? 'This is already your email address.' : null) })
+  if (await overLimit(req, '/change-email', { who: account.id })) return tooMany()
+  await checkPassword(payload, account.email, body.currentPassword)
+  const token = randomBytes(32).toString('hex')
+  await payload.db.updateOne({
+    collection: 'accounts',
+    id: account.id,
+    data: {
+      pendingEmail: email,
+      pendingEmailTokenHash: hashToken(token),
+      pendingEmailExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    },
+    returning: false,
+  })
+  later(payload, async () => {
+    await payload.sendEmail({ to: account.email, ...emails.emailChangeAsked(account.name) })
+    const taken = await findByEmail(payload, email)
+    await payload.sendEmail({
+      to: email,
+      ...(taken ? emails.alreadyRegistered(taken._verified ? taken.name : null) : emails.confirmNewEmail(token)),
+    })
+  })
+  return Response.json(SENT)
+})
+
+// No sign-in needed: the link may be opened on another device, and the token proves the new address.
+const confirmEmailChange = post('/confirm-email-change', async ({ payload }, body) => {
+  const hash = hashToken(typeof body.token === 'string' ? body.token : '')
+  const badLink = new APIError('This link does not work any more. Please ask for a new one.', 400)
+  let moved: { name: string; old_email: string } | undefined
+  try {
+    // One statement, so a link works once even when used twice at the same moment. Reset links sent to the old
+    // address stop working too.
+    const { rows } = await payload.db.drizzle.execute<{ name: string; old_email: string }>(sql`
+      WITH waiting AS (
+        SELECT id, email AS old_email FROM accounts
+        WHERE pending_email_token_hash = ${hash} AND pending_email_expires_at > now() FOR UPDATE
+      )
+      UPDATE accounts SET email = pending_email, pending_email = NULL, pending_email_token_hash = NULL,
+        pending_email_expires_at = NULL, reset_password_token = NULL, updated_at = now()
+      FROM waiting WHERE accounts.id = waiting.id
+      RETURNING accounts.name, waiting.old_email`)
+    moved = rows[0]
+  } catch (err) {
+    // 23505: someone else took the address in the meantime.
+    const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code
+    if (code !== '23505') throw new APIError('Something went wrong.', 500)
+    await payload.db.drizzle.execute(sql`
+      UPDATE accounts SET pending_email = NULL, pending_email_token_hash = NULL, pending_email_expires_at = NULL
+      WHERE pending_email_token_hash = ${hash}`)
+  }
+  if (!moved) throw badLink
+  const { name, old_email: to } = moved
+  later(payload, () => payload.sendEmail({ to, ...emails.emailChanged(name) }))
+  return Response.json({ message: 'Your email address was changed.' })
+})
+
+// Payload's own route: while the table is empty, anyone could make a confirmed account of any kind with it.
+const noFirstRegister: Endpoint = {
+  path: '/first-register',
+  method: 'post',
+  handler: () => Response.json({ errors: [{ message: 'Not found.' }] }, { status: 404 }),
+}
+
+export const accountEndpoints = [
+  signUp,
+  resendConfirmation,
+  forgotPassword,
+  changePassword,
+  changeEmail,
+  confirmEmailChange,
+  noFirstRegister,
+]

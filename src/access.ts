@@ -27,3 +27,11 @@ export const verifiedStaffField: FieldAccess = ({ req }) => {
   const user = req.user as WithRole
   return isStaff(user) && user?._strategy === 'totp'
 }
+
+// Student and company accounts (the second login group). `id` of the signed-in account, or null for anyone else.
+export const accountId = (user: WithRole): string | number | null => (user?.collection === 'accounts' && user.id) || null
+export const ownAccount: Access = ({ req }) => {
+  const id = accountId(req.user as WithRole)
+  return id ? { id: { equals: id } } : false
+}
+export const adminOrOwnAccount: Access = (args) => hasRole(args.req.user as WithRole, 'admin') || ownAccount(args)
