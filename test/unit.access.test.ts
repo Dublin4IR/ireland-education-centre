@@ -1,6 +1,6 @@
 import type { PayloadRequest } from 'payload'
 import { describe, expect, it } from 'vitest'
-import { adminOnly, adminOrSelf, denyAll, hasRole } from '../src/access'
+import { adminOnly, adminOrSelf, denyAll, hasRole, isStaff, verifiedStaffField } from '../src/access'
 
 const req = (user: unknown) => ({ req: { user } as PayloadRequest })
 
@@ -24,5 +24,17 @@ describe('access helpers', () => {
     expect(adminOrSelf(req({ collection: 'users', role: 'sales', id: 's' }))).toEqual({ id: { equals: 's' } })
     expect(adminOrSelf(req({ collection: 'accounts', id: 'x' }))).toBe(false)
     expect(adminOrSelf(req(null))).toBe(false)
+  })
+  it('a deactivated person has no rights, whatever their role', () => {
+    const gone = { collection: 'users', role: 'admin' as const, id: 'a', deactivatedAt: '2026-01-01T00:00:00.000Z' }
+    expect(isStaff(gone)).toBe(false)
+    expect(adminOnly(req(gone))).toBe(false)
+    expect(adminOrSelf(req(gone))).toBe(false)
+  })
+  it('verifiedStaffField needs staff with 2-step passed', () => {
+    expect(verifiedStaffField(req({ collection: 'users', _strategy: 'totp' }))).toBe(true)
+    expect(verifiedStaffField(req({ collection: 'users', _strategy: 'local-jwt' }))).toBe(false)
+    expect(verifiedStaffField(req({ collection: 'accounts', _strategy: 'totp' }))).toBe(false)
+    expect(verifiedStaffField(req(null))).toBe(false)
   })
 })

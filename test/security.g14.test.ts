@@ -1,6 +1,6 @@
-import type { CollectionSlug, Payload, PayloadRequest } from 'payload'
+import type { CollectionSlug, GlobalSlug, Payload, PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { payloadInstance, staff } from './helpers'
+import { payloadInstance, staff, withEmptySettings } from './helpers'
 
 // G14 frame (doc 07): every collection and every operation is tried as every role,
 // and the result must match this table. A new collection fails here until it is added.
@@ -52,6 +52,14 @@ EXPECTED['payload-kv'] = { create: NONE, read: NONE, update: NONE, delete: NONE,
 EXPECTED['payload-migrations'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: NONE } // locked in payload.config.ts
 EXPECTED['payload-preferences'] = { create: STAFF, read: OWN, update: OWN, delete: OWN, unlock: STAFF }
 EXPECTED['payload-locked-documents'] = { create: STAFF, read: STAFF, update: STAFF, delete: STAFF, readVersions: STAFF, unlock: STAFF }
+
+// Globals: read, update, readVersions (G14). Nothing here is open to staff before 2-step, except what the public sees too.
+const ADMIN: Row = { default: 'none', admin: 'all' }
+const EXPECTED_GLOBALS: Record<string, Record<string, Row>> = {
+  'site-settings': { read: { default: 'all' }, update: ADMIN, readVersions: ADMIN }, // the status list has its own rule, tested below
+  'retention-settings': { read: ADMIN, update: ADMIN, readVersions: ADMIN },
+}
+const PUBLIC_GLOBAL_READS = ['site-settings'] // opted out of the 2-step wrapper (G13)
 
 // Rules Payload leaves outside the 2-step wrapper (filled in below after review).
 const UNWRAPPED: Record<string, Result> = {
@@ -112,10 +120,57 @@ const check = async (slug: string, table: Record<string, Row>, state: State) => 
   }
 }
 
-it('every collection is in the expected table, and there are no globals yet', () => {
+it('every collection and global is in the expected table', () => {
   expect(Object.keys(payload.collections).sort()).toEqual(Object.keys(EXPECTED).sort())
-  // When the first global lands (M1 settings), give it a table here and check read, update, readVersions.
-  expect(payload.config.globals.map((g) => g.slug)).toEqual([])
+  expect(payload.config.globals.map((g) => g.slug).sort()).toEqual(Object.keys(EXPECTED_GLOBALS).sort())
+})
+
+it('every role gets exactly its expected access to every global, in each 2-step state', async () => {
+  for (const global of payload.config.globals) {
+    const table = EXPECTED_GLOBALS[global.slug]
+    const access = global.access as Record<string, (a: unknown) => unknown>
+    expect(Object.keys(access).filter((op) => typeof access[op] === 'function').sort(), global.slug).toEqual(Object.keys(table).sort())
+    for (const [op, row] of Object.entries(table)) {
+      const open = op === 'read' && PUBLIC_GLOBAL_READS.includes(global.slug)
+      for (const role of ROLES) {
+        for (const state of ['verified', 'not-enrolled', 'no-code'] as const) {
+          const req = { user: userFor(role, state), payload } as unknown as PayloadRequest
+          const want = state === 'verified' || open || isAccount(role) ? (row[role] ?? row.default) : 'none'
+          expect(asResult(await access[op]({ req })), `${global.slug}.${op} as ${role} (${state})`).toBe(want)
+        }
+      }
+    }
+  }
+})
+
+it('everyone reads the company details, and only verified staff see the application statuses', () =>
+  withEmptySettings(payload, async (req) => {
+    const applicationStatuses = [{ key: 'in_review', label: 'In review', isClosing: false }]
+    await payload.updateGlobal({ slug: 'site-settings', data: { companyName: 'Example Ltd', applicationStatuses }, req })
+    for (const role of ROLES) {
+      for (const state of ['verified', 'not-enrolled', 'no-code'] as const) {
+        const site = await payload.findGlobal({ slug: 'site-settings', req, user: userFor(role, state) as never, overrideAccess: false })
+        expect(site.companyName).toBe('Example Ltd')
+        const sees = state === 'verified' && role !== 'anonymous' && !isAccount(role)
+        expect(JSON.stringify(site).includes('in_review'), `${role} (${state})`).toBe(sees)
+      }
+    }
+  }))
+
+it('the global rules hold in real reads and writes', async () => {
+  for (const role of ROLES) {
+    for (const state of ['verified', 'not-enrolled', 'no-code'] as const) {
+      const as = { user: userFor(role, state) as never, overrideAccess: false }
+      const label = `${role} (${state})`
+      const admin = role === 'admin' && state === 'verified'
+      const allowed = async (p: Promise<unknown>) => p.then(() => true, () => false)
+      expect(await allowed(payload.findGlobal({ slug: 'retention-settings', ...as })), label).toBe(admin)
+      for (const slug of Object.keys(EXPECTED_GLOBALS) as GlobalSlug[]) {
+        expect(await allowed(payload.findGlobalVersions({ slug, ...as })), `${slug} versions as ${label}`).toBe(admin)
+        if (!admin) expect(await allowed(payload.updateGlobal({ slug, data: {}, ...as })), `${slug} update as ${label}`).toBe(false)
+      }
+    }
+  }
 })
 
 it('only the listed operations opt out of the 2-step wrapper (G13)', () => {
