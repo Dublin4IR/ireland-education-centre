@@ -16,7 +16,10 @@ import { adminOrOwnAccount, denyAll, ownAccount } from '../access'
 import { emails } from '../accounts/emails'
 import { accountEndpoints, PasswordIsRight } from '../accounts/endpoints'
 import { birthDateError, cleanEmail, nameError, passwordError } from '../accounts/rules'
+import { signInLog } from '../signInLog'
 import { siteUrl } from '../siteUrl'
+
+const log = signInLog({ table: 'accounts', column: 'account_id' })
 
 // Set only by hooks and server code (doc 07 4.10, "system").
 const never: FieldAccess = () => false
@@ -57,8 +60,7 @@ const stampConsent: CollectionBeforeChangeHook = ({ data, originalDoc }) => {
   return data
 }
 
-// The one place a successful sign-in is recorded. `signin_log` (success) is called from here when it exists.
-// Failed sign-ins: from `afterError` below.
+// `signin_log` is cleared after 12 months, so the unused-accounts job needs its own date (doc 07 4.4).
 const recordSignIn: CollectionAfterLoginHook = async ({ req, user }) => {
   await req.payload.db.updateOne({
     collection: 'accounts',
@@ -99,14 +101,14 @@ export const Accounts: CollectionConfig = {
   },
   endpoints: accountEndpoints,
   hooks: {
-    beforeOperation: [guard],
+    beforeOperation: [guard, log.beforeOperation],
     beforeChange: [stampConsent],
     beforeLogin: [
       ({ context }) => {
         if (context.passwordCheckOnly) throw new PasswordIsRight()
       },
     ],
-    afterLogin: [recordSignIn],
+    afterLogin: [recordSignIn, log.afterLogin],
     afterOperation: [
       // A new password cancels a waiting email change: whoever asked for it may be why the password was reset.
       async ({ operation, req, result }) => {

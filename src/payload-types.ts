@@ -82,6 +82,7 @@ export interface Config {
     'short-links': ShortLink;
     'visa-steps': VisaStep;
     media: Media;
+    'saved-items': SavedItem;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -105,6 +106,7 @@ export interface Config {
     'short-links': ShortLinksSelect<false> | ShortLinksSelect<true>;
     'visa-steps': VisaStepsSelect<false> | VisaStepsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
+    'saved-items': SavedItemsSelect<false> | SavedItemsSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -533,6 +535,18 @@ export interface VisaStep {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "saved-items".
+ */
+export interface SavedItem {
+  id: string;
+  account?: (string | null) | Account;
+  course?: (string | null) | Course;
+  scholarship?: (string | null) | Scholarship;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts".
  */
 export interface TotpAttempt {
@@ -711,6 +725,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'media';
         value: string | Media;
+      } | null)
+    | ({
+        relationTo: 'saved-items';
+        value: string | SavedItem;
       } | null);
   globalSlug?: string | null;
   user:
@@ -1044,6 +1062,17 @@ export interface MediaSelect<T extends boolean = true> {
   filesize?: T;
   width?: T;
   height?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "saved-items_select".
+ */
+export interface SavedItemsSelect<T extends boolean = true> {
+  account?: T;
+  course?: T;
+  scholarship?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

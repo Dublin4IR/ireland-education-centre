@@ -23,10 +23,10 @@ const write = async (req: PayloadRequest, query: ReturnType<typeof sql>): Promis
   }
 }
 
-// Hooks for a login collection: `users` here, `accounts` from M6.
 export const signInLog = ({ table, column }: Login) => {
   const beforeOperation: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
-    if (operation !== 'login') return args
+    // Asking a signed-in person for their password again is not a sign-in (src/accounts/endpoints.ts).
+    if (operation !== 'login' || req.context.passwordCheckOnly) return args
     const { email } = (args as { data: { email?: unknown } }).data
     const known = typeof email === 'string' ? email.toLowerCase().trim() : null
     const [row] = await write(

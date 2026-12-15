@@ -1,11 +1,12 @@
 import { sql } from '@payloadcms/db-postgres'
 import { createHash, randomBytes } from 'node:crypto'
 import { after } from 'next/server'
-import { APIError, AuthenticationError, LockedAuth, UnauthorizedError, UnverifiedEmail, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
+import { APIError, AuthenticationError, generateExpiredPayloadCookie, LockedAuth, UnauthorizedError, UnverifiedEmail, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { email as checkEmail } from 'payload/shared'
 import { accountId } from '../access'
 import { overLimit } from '../db/formRate'
 import type { Account } from '../payload-types'
+import { deletePerson } from './deletePerson'
 import { emails } from './emails'
 import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
 
@@ -26,7 +27,7 @@ const emailError = (email: string, req: PayloadRequest): string | null =>
   email.length > 254 || checkEmail(email, { req, required: true } as Parameters<typeof checkEmail>[1]) !== true ? 'Enter a valid email address.' : null
 
 // JSON only: a page on another site cannot send that with the visitor's cookie unless CORS allows it, and it does not.
-const post = (path: string, handler: (req: PayloadRequest, body: Body) => Promise<Response>): Endpoint => ({
+export const post = (path: string, handler: (req: PayloadRequest, body: Body) => Promise<Response>): Endpoint => ({
   path,
   method: 'post',
   handler: async (req) => {
@@ -133,6 +134,12 @@ const forgotPassword = publicForm('/forgot-password', (req, body) => {
 const signedIn = (req: PayloadRequest): Account => {
   if (!accountId(req.user)) throw new UnauthorizedError(req.t)
   return req.user as unknown as Account
+}
+
+export const signedInStudent = (req: PayloadRequest): Account => {
+  const account = signedIn(req)
+  if (account.kind !== 'student') throw new APIError('This is for student accounts.', 403)
+  return account
 }
 
 // Goes through Payload's login, so wrong guesses count towards the same lock-out. `beforeLogin` stops it before a
@@ -258,6 +265,21 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   return Response.json({ message: 'Your email address was changed.' })
 })
 
+// Asks for the password, so an open laptop or a stolen session cannot do it. Students only: a company person leaves
+// through Sales, because the company needs an admin (doc 07 7.1).
+const deleteAccount = post('/delete', async (req, body) => {
+  const { payload } = req
+  const account = signedInStudent(req)
+  const hash = await checkPassword(payload, account, body.currentPassword)
+  if (!(await deletePerson(payload, account.id, { hash }))) throw changedMeanwhile()
+  later(payload, () => payload.sendEmail({ to: account.email, ...emails.accountDeleted(account.name) }))
+  const cookie = generateExpiredPayloadCookie({
+    collectionAuthConfig: payload.collections.accounts.config.auth,
+    cookiePrefix: payload.config.cookiePrefix,
+  })
+  return Response.json({ message: 'Your account was deleted.' }, { headers: { 'Set-Cookie': cookie } })
+})
+
 // Payload's own routes, closed.
 const closed = (path: string): Endpoint => ({
   path,
@@ -273,6 +295,7 @@ export const accountEndpoints = [
   changePassword,
   changeEmail,
   confirmEmailChange,
+  deleteAccount,
   closed('/first-register'), // while the table is empty, anyone could make a confirmed account of any kind with it
   closed('/verify/:id'), // confirms without the password
 ]

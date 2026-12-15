@@ -29,6 +29,21 @@ const CASES = [
     query: `SELECT * FROM accounts WHERE _verificationtoken = md5('4321')`,
   },
   {
+    what: 'the list of saved items (20 of 100,000)',
+    budget: 30,
+    seed: `INSERT INTO accounts (kind, name, email) SELECT 'student', 'p', 'perf-' || g || '@test.invalid' FROM generate_series(1, 5000) g;
+           INSERT INTO saved_items (account_id) SELECT a.id FROM generate_series(1, 20), accounts a WHERE a.email LIKE 'perf-%'`,
+    table: 'saved_items',
+    query: `SELECT * FROM saved_items WHERE account_id = (SELECT account_id FROM saved_items LIMIT 1) ORDER BY created_at DESC LIMIT 10`,
+  },
+  {
+    what: 'deleting one person from the sign-in log (10 of 50,000 rows)',
+    budget: 60,
+    seed: `INSERT INTO signin_log (account_id, success) SELECT md5((g % 5000)::text)::uuid, true FROM generate_series(1, 50000) g`,
+    table: 'signin_log',
+    query: `DELETE FROM signin_log WHERE account_id = md5('4321')::uuid`,
+  },
+  {
     what: 'form limit counter (one write)',
     budget: 20,
     seed: `INSERT INTO form_rate SELECT md5(g::text), date_trunc('hour', now()), 1 FROM generate_series(1, 5000) g`,

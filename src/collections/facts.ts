@@ -2,6 +2,7 @@ import type { CollectionConfig, Field, Where } from 'payload'
 import { PUBLISHED, contentAccess, contentStaffAccess, contentStaffField, livePartner } from '../facts/access'
 import { richBody } from '../facts/editor'
 import { archivedAt, cents, factFields, https, slug, wholeNumber } from '../facts/fields'
+import { dropSaves } from './SavedItems'
 import { neverDelete, refuseIfLinked } from '../facts/refuseDelete'
 
 // Public content (doc 07 4.2). "Required" means required to publish: drafts may be incomplete.
@@ -94,6 +95,7 @@ export const Scholarships: CollectionConfig = {
   admin: { useAsTitle: 'title' },
   ...contentAccess({ and: [PUBLISHED, noPartnerOrLive] }),
   versions: drafts,
+  hooks: { beforeDelete: [dropSaves] },
   fields: [
     text('title', true),
     { name: 'giver', type: 'select', options: ['government', 'partner'], required: true },
