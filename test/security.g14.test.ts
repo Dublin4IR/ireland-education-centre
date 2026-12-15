@@ -6,24 +6,27 @@ import { payloadInstance, staff } from './helpers'
 // and the result must match this table. A new collection fails here until it is added.
 // all = every row, own = only their own row, none = refused.
 type Result = 'all' | 'own' | 'none'
-const ROLES = ['anonymous', 'admin', 'adviser', 'editor', 'sales', 'builder', 'teacher', 'fineanswer'] as const
+const ROLES = ['anonymous', 'admin', 'adviser', 'editor', 'sales', 'builder', 'teacher', 'fineanswer', 'student', 'company'] as const
 type Role = (typeof ROLES)[number]
+// Students and company people sign in through `accounts` (M6), never `users`: 2-step does not apply to them.
+const isAccount = (role: Role) => role === 'student' || role === 'company'
 type Row = Partial<Record<Role, Result>> & { default: Result }
+const OUTSIDE = { anonymous: 'none', student: 'none', company: 'none' } as const
 
 const EXPECTED: Record<string, Record<string, Row>> = {
   users: {
     create: { default: 'none', admin: 'all' },
-    read: { default: 'own', anonymous: 'none', admin: 'all' },
-    update: { default: 'own', anonymous: 'none', admin: 'all' },
+    read: { default: 'own', ...OUTSIDE, admin: 'all' },
+    update: { default: 'own', ...OUTSIDE, admin: 'all' },
     delete: { default: 'none' },
     unlock: { default: 'none', admin: 'all' },
     readVersions: { default: 'none' },
-    admin: { default: 'all', anonymous: 'none' }, // who may open the admin panel at all
+    admin: { default: 'all', ...OUTSIDE }, // who may open the admin panel at all
   },
 }
 // Payload's and the 2-step add-on's own collections, listed so a change to their rules shows up here.
-const STAFF: Row = { default: 'all', anonymous: 'none' }
-const OWN: Row = { default: 'own', anonymous: 'none' }
+const STAFF: Row = { default: 'all', ...OUTSIDE }
+const OWN: Row = { default: 'own', ...OUTSIDE }
 const NONE: Row = { default: 'none' }
 // `unlock` only does anything on login collections; these are not, so their open `unlock` is inert.
 EXPECTED['totp-attempts'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: STAFF }
@@ -52,6 +55,7 @@ afterAll(() => payload.destroy())
 type State = 'verified' | 'not-enrolled' | 'no-code'
 const userFor = (role: Role, state: State) => {
   if (role === 'anonymous') return null
+  if (role === 'student' || role === 'company') return { id: crypto.randomUUID(), collection: 'accounts', kind: role }
   const u = staff(crypto.randomUUID(), role, state === 'verified')
   return state === 'no-code' ? { ...u, hasTotp: true } : u
 }
@@ -79,7 +83,7 @@ const check = async (slug: string, table: Record<string, Row>, state: State) => 
       const got = asResult(await (access[op] as (a: unknown) => unknown)({ req }))
       const open = state === 'not-enrolled' ? OPEN_NOT_ENROLLED : OPEN_WITHOUT_CODE
       const want =
-        state === 'verified' ? (row[role] ?? row.default) : role === 'anonymous' ? 'none' : (open[`${slug}.${op}`] ?? 'none')
+        state === 'verified' || isAccount(role) ? (row[role] ?? row.default) : role === 'anonymous' ? 'none' : (open[`${slug}.${op}`] ?? 'none')
       expect(got, `${slug}.${op} as ${role} (${state})`).toBe(want)
     }
   }
@@ -115,4 +119,16 @@ it('a non-admin cannot give themselves a role', async () => {
     overrideAccess: false,
   })
   expect(after.role).toBe('sales')
+})
+
+it('the admin preferences routes refuse anyone who is not staff', async () => {
+  const { endpoints } = payload.collections['payload-preferences'].config
+  if (!endpoints) throw new Error('payload-preferences has no endpoints')
+  expect(endpoints.filter((e) => e.path === '/:key').map((e) => e.method).sort()).toEqual(['delete', 'get', 'post'])
+  for (const e of endpoints) {
+    for (const role of ['anonymous', 'student', 'company'] as const) {
+      const req = { user: userFor(role, 'verified'), payload, routeParams: { key: 'x' } } as unknown as PayloadRequest
+      expect((await e.handler(req)).status, `${e.method} as ${role}`).toBe(403)
+    }
+  }
 })

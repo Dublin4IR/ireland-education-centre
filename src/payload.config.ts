@@ -1,9 +1,9 @@
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import path from 'path'
-import { buildConfig } from 'payload'
+import { buildConfig, type Access } from 'payload'
 import { payloadTotp } from 'payload-totp'
 import { fileURLToPath } from 'url'
-import { denyAll } from './access'
+import { denyAll, isStaff } from './access'
 import { Users } from './collections/Users'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -31,11 +31,30 @@ const config = buildConfig({
   ],
 })
 
-// G14: Payload's own migrations collection lets any signed-in user write to it, even before 2-step
-// (found by test/security.g14.test.ts). Only `payload migrate` needs it, and that runs with access off.
+// G14: Payload's own collections come with open rules (found by test/security.g14.test.ts), closed here.
 export default config.then((c) => {
-  const migrations = c.collections.find((col) => col.slug === 'payload-migrations')
-  if (!migrations) throw new Error('payload-migrations collection not found')
+  const own = (slug: string) => {
+    const found = c.collections.find((col) => col.slug === slug)
+    if (!found) throw new Error(`${slug} collection not found`)
+    return found
+  }
+  // Any signed-in user could write migrations, even before 2-step. Only `payload migrate` needs it, and that runs with access off.
+  const migrations = own('payload-migrations')
   migrations.access = { ...migrations.access, create: denyAll, read: denyAll, update: denyAll, delete: denyAll, unlock: denyAll }
+  // Students and company people never use the admin panel, so its preferences and edit locks are staff only.
+  for (const slug of ['payload-preferences', 'payload-locked-documents']) {
+    const { access } = own(slug) as { access: Record<string, Access> }
+    for (const [op, rule] of Object.entries(access)) access[op] = (args) => isStaff(args.req.user) && rule(args)
+  }
+  // payload-totp wraps this rule at startup and opens it to any signed-in user when there is none to wrap.
+  own('payload-locked-documents').access.readVersions = ({ req }) => isStaff(req.user)
+  // Payload's preferences routes skip the access rules above, so they get the same check.
+  const preferences = own('payload-preferences')
+  if (preferences.endpoints) {
+    preferences.endpoints = preferences.endpoints.map((e) => ({
+      ...e,
+      handler: (req) => (isStaff(req.user) ? e.handler(req) : Response.json({ message: 'Forbidden' }, { status: 403 })),
+    }))
+  }
   return c
 })
