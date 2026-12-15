@@ -58,6 +58,10 @@ export const emails = {
       `If it was not you, choose a new password now, which also cancels the change: ${link('forgot-password')}`,
     ),
   }),
+  accountDeleted: (name: string) => ({
+    subject: 'Your account was deleted',
+    html: page(hello(name), 'Your account and your saved courses were deleted, as asked. If it was not you, contact us.'),
+  }),
   emailChanged: (name: string) => ({
     subject: 'Your email address was changed',
     html: page(hello(name), 'Your account now uses another email address, and this one no longer signs in. If it was not you, contact us.'),

@@ -47,6 +47,15 @@ const content = (publicRows: Result): Record<string, Row> => ({
 })
 const PUBLISHED_ONLY = ['partners', 'campuses', 'courses', 'offerings', 'scholarships', 'cost-figures', 'essentials', 'guide-pages', 'visa-steps', 'pages']
 for (const slug of PUBLISHED_ONLY) EXPECTED[slug] = content('own')
+// Saving and unsaving are endpoints (G12).
+EXPECTED['saved-items'] = {
+  create: { default: 'none' },
+  read: { default: 'none', student: 'own', company: 'own' },
+  update: { default: 'none' },
+  delete: { default: 'none' },
+  readVersions: { default: 'none' },
+  unlock: { default: 'none' },
+}
 EXPECTED.media = content('all')
 EXPECTED['short-links'] = content('none')
 // G13: the only operations open without signing in. Checked against the config below.

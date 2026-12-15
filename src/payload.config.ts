@@ -7,6 +7,7 @@ import { denyAll, isStaff } from './access'
 import { Accounts } from './collections/Accounts'
 import * as facts from './collections/facts'
 import { Media } from './collections/Media'
+import { SavedItems, savedItemChecks } from './collections/SavedItems'
 import { Users } from './collections/Users'
 import { addFormRate } from './db/formRate'
 import { guardStaleWrites } from './db/staleWrites'
@@ -32,7 +33,7 @@ const env = (name: string): string => {
 
 const config = buildConfig({
   admin: { user: 'users', importMap: { baseDir: dirname } },
-  collections: [Users, Accounts, ...Object.values(facts), Media],
+  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob],
   jobs: {
@@ -49,7 +50,7 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),
