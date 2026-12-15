@@ -1,6 +1,6 @@
 import type { CollectionSlug, Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
-import { editor, uid } from './facts.helpers'
+import { editor, link, publish, rich, uid } from './facts.helpers'
 import { payloadInstance } from './helpers'
 
 // Payload runs the real call, access rules included, over 40 partners, 4,000 courses and 8,000 offerings inside
@@ -73,6 +73,20 @@ it.each([
     expect(pages, `${name}: ${JSON.stringify(plans)}`).toBeLessThanOrEqual(budget)
   } finally {
     await c.query('ROLLBACK')
+    c.release()
+  }
+})
+
+it('a guide page with 20 links to other pages reads them in one go', async () => {
+  const pages = await Promise.all(Array.from({ length: 20 }, () => publish(payload, 'pages')))
+  const guide = await publish(payload, 'guide-pages', {
+    body: rich(...pages.map((p) => link({ linkType: 'internal', doc: { relationTo: 'pages', value: p.id } }))),
+  })
+  const c = await payload.db.pool.connect()
+  try {
+    const statements = await record(c, () => payload.findByID({ collection: 'guide-pages', id: guide.id, depth: 1, overrideAccess: false }))
+    expect(statements.length).toBe(2) // the guide, then all 20 pages together
+  } finally {
     c.release()
   }
 })
