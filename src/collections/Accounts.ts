@@ -137,6 +137,7 @@ export const Accounts: CollectionConfig = {
     { name: 'name', type: 'text', required: true, validate: (value: unknown) => nameError(value) ?? true },
     { name: 'email', type: 'email', required: true, access: system },
     { name: '_verified', type: 'checkbox', access: system },
+    { name: '_verificationToken', type: 'text', index: true, hidden: true, access: { ...system, read: never } },
     {
       name: 'dateOfBirth',
       type: 'date',

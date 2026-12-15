@@ -1,7 +1,7 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { overLimit } from '../src/db/formRate'
-import { PASSWORD, api, fakeMail, newAccount, newEmail, row, settle, signIn, signUpBody, tokenIn, waiting } from './accounts.helpers'
+import { PASSWORD, api, confirm, fakeMail, newAccount, newEmail, row, settle, signIn, signUpBody, tokenIn, waiting } from './accounts.helpers'
 import { payloadInstance } from './helpers'
 
 vi.mock('next/server', async (original) => ({
@@ -50,8 +50,8 @@ describe('sign-up', () => {
     expect([early.status, early.cookie]).toEqual([401, ''])
 
     const token = tokenIn(mail[0])
-    expect((await api('POST', `/accounts/verify/${token}`)).status).toBe(200)
-    expect((await api('POST', `/accounts/verify/${token}`)).status).toBe(403) // works once
+    expect((await confirm(token)).status).toBe(200)
+    expect((await confirm(token)).status).toBe(400) // works once
     await payload.db.pool.query(`UPDATE accounts SET last_signin_at = '2020-01-01', dormant_warned_at = now() WHERE email = $1`, [email])
     const session = await signIn(email)
     expect(session.status).toBe(200)
@@ -113,8 +113,8 @@ describe('sign-up', () => {
     await signUp(email, { name: 'Owner', password: NEW_PASSWORD })
     expect(mail.map((m) => m.to)).toEqual([email, email])
     const [first, second] = mail.map(tokenIn)
-    expect((await api('POST', `/accounts/verify/${first}`)).status).toBe(403)
-    expect((await api('POST', `/accounts/verify/${second}`)).status).toBe(200)
+    expect((await confirm(first, NEW_PASSWORD)).status).toBe(400)
+    expect((await confirm(second, NEW_PASSWORD)).status).toBe(200)
     expect((await signIn(email)).status).toBe(401)
     expect((await signIn(email, NEW_PASSWORD)).status).toBe(200)
     expect(await row(payload, email)).toMatchObject({ name: 'Owner' })
@@ -128,13 +128,61 @@ describe('sign-up', () => {
     const real = payload.db.findOne.bind(payload.db)
     const lookup = vi.spyOn(payload.db, 'findOne').mockImplementationOnce(async (args) => {
       const found = await real(args) // still unconfirmed here, confirmed just after
-      await api('POST', `/accounts/verify/${token}`)
+      await confirm(token)
       return found as never
     })
     await settle()
     lookup.mockRestore()
     expect((await signIn(email, NEW_PASSWORD)).status).toBe(401)
     expect((await signIn(email)).status).toBe(200)
+  })
+})
+
+describe('confirming asks for the password', () => {
+  it('a stranger who signs up with your address after you did gets nothing from your click', async () => {
+    const email = newEmail()
+    await signUp(email)
+    await signUp(email, { name: 'Stranger', password: NEW_PASSWORD })
+    const newest = tokenIn(mail[1])
+    const refused = await confirm(newest) // the owner, with the owner's password
+    expect(refused.status).toBe(400)
+    expect(refused.json.errors[0].data.errors[0].path).toBe('password')
+    expect(await row(payload, email)).toMatchObject({ _verified: false })
+    expect((await signIn(email, NEW_PASSWORD)).status).toBe(401)
+
+    await signUp(email) // the way out the message gives
+    expect((await confirm(tokenIn(mail[2]))).status).toBe(200)
+    expect((await signIn(email)).status).toBe(200)
+  })
+
+  it('a sign-up between the password check and the write is not confirmed', async () => {
+    const email = newEmail()
+    await signUp(email)
+    const real = payload.login.bind(payload)
+    const login = vi.spyOn(payload, 'login').mockImplementationOnce(async (args) => {
+      try {
+        return (await real(args)) as never
+      } finally {
+        await signUp(email, { password: NEW_PASSWORD })
+      }
+    })
+    expect((await confirm(tokenIn(mail[0]))).status).toBe(400)
+    login.mockRestore()
+    expect(await row(payload, email)).toMatchObject({ _verified: false })
+  })
+
+  it('five wrong passwords lock it, and a right one after fewer clears the count', async () => {
+    const locked = newEmail()
+    await signUp(locked)
+    for (let i = 0; i < 5; i++) expect((await confirm(tokenIn(mail[0]), NEW_PASSWORD)).status).toBe(400)
+    expect((await confirm(tokenIn(mail[0]))).status).toBe(400)
+    expect(await row(payload, locked)).toMatchObject({ _verified: false })
+
+    const email = newEmail()
+    await signUp(email)
+    await confirm(tokenIn(mail[1]), NEW_PASSWORD)
+    expect((await confirm(tokenIn(mail[1]))).status).toBe(200)
+    expect(Number((await row(payload, email))!.login_attempts)).toBe(0)
   })
 })
 
@@ -209,7 +257,7 @@ it('resend sends the same confirmation link again, and only to an unconfirmed ac
   await settle()
   expect(mail).toMatchObject([{ to: email }])
   expect(tokenIn(mail[0])).toBe(first)
-  await api('POST', `/accounts/verify/${first}`)
+  await confirm(first)
   mail.length = 0
   await api('POST', '/accounts/resend-confirmation', { email })
   await api('POST', '/accounts/resend-confirmation', { email: newEmail() })

@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PASSWORD, api, fakeMail, graphql, newAccount, newEmail, row, settle, signIn, signUpBody, tokenIn, waiting } from './accounts.helpers'
+import { PASSWORD, api, confirm, fakeMail, graphql, newAccount, newEmail, row, settle, signIn, signUpBody, tokenIn, waiting } from './accounts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
 
 vi.mock('next/server', async (original) => ({
@@ -194,6 +194,20 @@ it('GraphQL cannot ask for a reset email, because that path has no limit', async
   expect((await row(payload, email))!.reset_password_token).toBeNull()
 })
 
+it('confirming needs a real link and the password, and the route without a password is closed', async () => {
+  const { email } = await newAccount(payload, { _verified: false })
+  const token = (await row(payload, email))!._verificationtoken as string
+  expect(token).toMatch(/^[0-9a-f]{40}$/)
+  expect((await api('POST', `/accounts/verify/${token}`)).status).toBe(404)
+  for (const bad of [undefined, null, '', 'x', { not_equals: 'x' }, [token]]) {
+    expect((await api('POST', '/accounts/confirm', { token: bad, password: PASSWORD })).status).toBe(400)
+  }
+  for (const password of [undefined, null, '', { not_equals: 'x' }, 'x'.repeat(100)]) {
+    expect((await api('POST', '/accounts/confirm', { token, password })).status).toBe(400)
+  }
+  expect(await row(payload, email)).toMatchObject({ _verified: false })
+})
+
 it('an unconfirmed account gets no session by any route', async () => {
   const { email } = await newAccount(payload, { _verified: false })
   const rest = await signIn(email)
@@ -287,7 +301,7 @@ describe('hostile input', () => {
     await settle()
     expect(mail[0].html).not.toMatch(/evil|Win/)
     expect(mail[0].html).toContain('http://localhost:3000/account/confirm?token=')
-    await api('POST', `/accounts/verify/${tokenIn(mail[0])}`)
+    await confirm(tokenIn(mail[0]))
     await api('POST', '/accounts/forgot-password', { email }, { headers })
     await settle()
     expect(mail[1].html).toContain('&#60;a href=')

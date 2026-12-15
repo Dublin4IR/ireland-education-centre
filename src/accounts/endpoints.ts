@@ -1,7 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import { createHash, randomBytes } from 'node:crypto'
 import { after } from 'next/server'
-import { APIError, AuthenticationError, LockedAuth, UnauthorizedError, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
+import { APIError, AuthenticationError, LockedAuth, UnauthorizedError, UnverifiedEmail, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { email as checkEmail } from 'payload/shared'
 import { accountId } from '../access'
 import { overLimit } from '../db/formRate'
@@ -137,7 +137,7 @@ const signedIn = (req: PayloadRequest): Account => {
 
 // Goes through Payload's login, so wrong guesses count towards the same lock-out. `beforeLogin` stops it before a
 // session is made.
-const checkPassword = async (payload: Payload, email: string, password: unknown) => {
+const passwordIsRight = async (payload: Payload, email: string, password: unknown): Promise<boolean> => {
   try {
     await payload.login({
       collection: 'accounts',
@@ -145,11 +145,35 @@ const checkPassword = async (payload: Payload, email: string, password: unknown)
       context: { passwordCheckOnly: true },
     })
   } catch (err) {
-    if (err instanceof PasswordIsRight) return
+    // Payload says "not confirmed" only after the password was right.
+    if (err instanceof PasswordIsRight || err instanceof UnverifiedEmail) return true
     if (!(err instanceof AuthenticationError || err instanceof LockedAuth || err instanceof ValidationError)) throw err
   }
-  invalid({ currentPassword: 'The current password is not right.' })
+  return false
 }
+
+const checkPassword = async (payload: Payload, email: string, password: unknown) => {
+  if (!(await passwordIsRight(payload, email, password))) invalid({ currentPassword: 'The current password is not right.' })
+}
+
+// The link proves the address, the password proves it is the same person who signed up (D-188). Without it, a stranger
+// who signs up with your address after you did has you confirm their password.
+const confirm = post('/confirm', async ({ payload }, body) => {
+  const badLink = new APIError('This link does not work any more. Use the newest email, or sign up again.', 400)
+  const token = typeof body.token === 'string' ? body.token : ''
+  if (!token) throw badLink
+  const account = await payload.db.findOne<Account>({ collection: 'accounts', where: { _verificationToken: { equals: token } } })
+  if (!account || account._verified) throw badLink
+  if (!(await passwordIsRight(payload, account.email, body.password))) {
+    invalid({ password: 'This is not the password from the newest sign-up. After 5 wrong tries, wait 10 minutes. If you forgot it, sign up again.' })
+  }
+  // A sign-up since the check above has changed the token with the password, so this then finds nothing.
+  const { rowCount } = await payload.db.drizzle.execute(sql`
+    UPDATE accounts SET _verified = true, _verificationtoken = NULL, login_attempts = 0, lock_until = NULL, updated_at = now()
+    WHERE id = ${account.id} AND _verificationtoken = ${token} AND _verified IS NOT TRUE`)
+  if (!rowCount) throw badLink
+  return Response.json({ message: 'Your email address is confirmed. You can sign in now.' })
+})
 
 const NO_PENDING_EMAIL = { pendingEmail: null, pendingEmailTokenHash: null, pendingEmailExpiresAt: null }
 
@@ -231,19 +255,21 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   return Response.json({ message: 'Your email address was changed.' })
 })
 
-// Payload's own route: while the table is empty, anyone could make a confirmed account of any kind with it.
-const noFirstRegister: Endpoint = {
-  path: '/first-register',
+// Payload's own routes, closed.
+const closed = (path: string): Endpoint => ({
+  path,
   method: 'post',
   handler: () => Response.json({ errors: [{ message: 'Not found.' }] }, { status: 404 }),
-}
+})
 
 export const accountEndpoints = [
   signUp,
+  confirm,
   resendConfirmation,
   forgotPassword,
   changePassword,
   changeEmail,
   confirmEmailChange,
-  noFirstRegister,
+  closed('/first-register'), // while the table is empty, anyone could make a confirmed account of any kind with it
+  closed('/verify/:id'), // confirms without the password
 ]

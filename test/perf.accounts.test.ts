@@ -21,6 +21,14 @@ const CASES = [
     query: `SELECT id FROM accounts WHERE pending_email_token_hash = md5('4321')`,
   },
   {
+    what: 'confirmation lookup by token',
+    budget: 8,
+    seed: `INSERT INTO accounts (kind, name, email, _verificationtoken)
+           SELECT 'student', 'p', 'perf-' || g || '@test.invalid', md5(g::text) FROM generate_series(1, 5000) g`,
+    table: 'accounts',
+    query: `SELECT * FROM accounts WHERE _verificationtoken = md5('4321')`,
+  },
+  {
     what: 'form limit counter (one write)',
     budget: 20,
     seed: `INSERT INTO form_rate SELECT md5(g::text), date_trunc('hour', now()), 1 FROM generate_series(1, 5000) g`,
