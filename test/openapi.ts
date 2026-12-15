@@ -4,7 +4,7 @@ import spec from '../openapi.json'
 // Compares answers with openapi.json, so the file cannot fall behind the code (D-186). `api` and `Browser.send` pass
 // every answer through here, so each test that calls a documented endpoint also checks its description.
 type Schema = { required?: string[]; properties?: Record<string, { examples?: unknown[] }> }
-type Answer = { $ref?: string }
+type Answer = { $ref?: string; content?: Record<string, unknown> }
 export type Operation = { operationId: string; requestBody?: { content: { 'application/json': { schema: Schema } } }; responses: Record<string, Answer> }
 export const operations = Object.entries(spec.paths as unknown as Record<string, Record<string, Operation>>).flatMap(([path, methods]) =>
   Object.entries(methods).map(([method, operation]) => ({ method, path, operation })),
@@ -29,7 +29,7 @@ export const schemaErrors = (at: string[], value: unknown): string | null => {
 const JSON_SCHEMA = ['content', 'application/json', 'schema']
 const pattern = (path: string) => new RegExp(`^${path.replace(/\{\w+\}/g, '[^/]+')}$`)
 
-export const checkAnswer = (method: string, url: string, status: number, body: unknown) => {
+export const checkAnswer = (method: string, url: string, status: number, body: unknown, type = 'application/json') => {
   const path = url.split('?')[0]
   const found = operations.filter((o) => o.method === method.toLowerCase() && pattern(o.path).test(path))
   const match = found.find((o) => o.path === path) ?? found[0]
@@ -37,6 +37,10 @@ export const checkAnswer = (method: string, url: string, status: number, body: u
   const label = `${method} ${match.path} answered ${status}`
   const answer = match.operation.responses[status]
   if (!answer) throw new Error(`${label}, which openapi.json does not list: ${JSON.stringify(body)}`)
+  if (type !== 'application/json') {
+    if (!answer.content?.[type]) throw new Error(`${label} with ${type}, which openapi.json does not list`)
+    return
+  }
   const at = answer.$ref ? answer.$ref.split('/').slice(1) : ['paths', match.path, method.toLowerCase(), 'responses', String(status)]
   const wrong = schemaErrors([...at, ...JSON_SCHEMA], body)
   if (wrong) throw new Error(`${label}, not as openapi.json says: ${wrong}`)

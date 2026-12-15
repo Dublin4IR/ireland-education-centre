@@ -23,6 +23,7 @@ Planning docs live outside this repo and never go into it (D-104).
 - Payload writes whole login rows back from an old read; `src/db/staleWrites.ts` turns those writes into what the request really changed. After a Payload upgrade, run `test/security.stale.test.ts` first.
 - Tables outside Payload's collections are declared in `src/db/tables.ts`. Login collections log sign-ins with `signInLog` (`src/signInLog.ts`).
 - `openapi.json` describes our endpoints and the Payload ones student pages use. Change it with the endpoint: `test/security.openapi.test.ts` fails on a missing route, and `test/openapi.ts` checks every answer that `api` and `Browser` get in any test.
+- Personal data added anywhere joins both `src/accounts/deletePerson.ts` and `src/accounts/exportPerson.ts` (a new list also needs a section in `exportPdf.ts`); their security tests fail on a new column in the tables they know and on a new table linked to `accounts`, but not on a table tied to a person only by email or through another table: add that one to the tests by hand.
 - HTTP tests with cookies and 2-step: `Browser` in `test/http.ts`.
 - `payload-totp` stays the last plugin. Public collections opt out with `custom.totp.disableAccessWrapper` and wrap the staff branch with `totpAccess` (doc 07 G13).
 - Fake data only, locally and on preview. No secrets in the repo.

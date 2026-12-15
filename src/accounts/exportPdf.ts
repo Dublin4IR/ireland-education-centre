@@ -1,0 +1,90 @@
+import { execFile } from 'node:child_process'
+import path from 'node:path'
+import { APIError } from 'payload'
+import type { PersonExport } from './exportPerson'
+
+// The readable copy of the export (D-192). Typst, because PDFKit prints the words of an Arabic name in the wrong order.
+
+export const PDF_SIGN_INS = 100
+
+const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
+const words = (key: string) => {
+  const text = key.replace(/([A-Z])/g, ' $1').toLowerCase()
+  return text[0].toUpperCase() + text.slice(1)
+}
+const show = (value: unknown): string => {
+  if (value === null || value === undefined || value === '') return 'Not given'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  return String(value)
+}
+// Only for our own times: what the student typed is never read as one.
+const time = (value: string | null) => (value ? when.format(new Date(value)) : show(value))
+
+type Section = { title: string; head: string[]; rows: string[][]; note?: string }
+
+// Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
+export const sections = ({ account, savedItems, sessions, signIns }: PersonExport): Section[] => [
+  { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
+  {
+    title: 'Saved courses and scholarships',
+    head: ['Kind', 'Title', 'Saved'],
+    rows: savedItems.map((s) => [words(s.kind), s.title ?? 'No longer offered', time(s.savedAt)]),
+  },
+  { title: 'Sessions', head: ['Signed in', 'Ends'], rows: sessions.map((s) => [time(s.createdAt), time(s.expiresAt)]) },
+  {
+    title: 'Sign-ins',
+    head: ['When', 'Password accepted'],
+    rows: signIns.newest.slice(0, PDF_SIGN_INS).map((s) => [time(s.at), show(s.success)]),
+    ...(signIns.total > PDF_SIGN_INS ? { note: `The newest ${PDF_SIGN_INS} of ${signIns.total}. The JSON file lists more.` } : {}),
+  },
+]
+
+// The person's data arrives as JSON input and is only ever printed, never read as Typst code.
+// Text longer than an id (36) without a space, such as a long email address, may break anywhere, or it would run off the page.
+// Latin only: in other scripts the added breaks spoil long Chinese lines and split Bengali letters.
+const TEMPLATE = `
+#let d = json(bytes(sys.inputs.data))
+#set document(title: "Your data at Ireland Education Centre")
+#set page(paper: "a4", margin: 2cm, numbering: "1 / 1")
+#set text(lang: "en", region: "IE", size: 10pt, font: ("Noto Sans", "Noto Sans Bengali", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans SC"))
+#show regex("[!-~]{37,}"): it => it.text.clusters().join(sym.zws)
+#show heading: set block(above: 1.6em, below: 0.8em)
+#title()
+Made on #d.made (Irish time).
+
+#d.privacy
+
+This is the readable copy. The JSON file holds the same data exactly as stored: look there if a letter shows as an empty box.
+#for s in d.sections [
+  = #s.title
+  #if s.rows.len() == 0 [None.] else {
+    table(
+      columns: if s.head.last() == "Value" { (1fr, 3fr) } else { s.head.map(_ => 1fr) },
+      stroke: 0.5pt + luma(180),
+      fill: (_, y) => if y == 0 { luma(235) },
+      table.header(..s.head.map(h => [#h])),
+      ..s.rows.flatten(),
+    )
+  }
+  #if "note" in s [#s.note]
+]
+`
+
+// A new process for each PDF (see makePdf.mjs). It gets none of our settings or keys, and it ends with the personal data in it.
+export const exportPdf = (data: PersonExport): Promise<Buffer<ArrayBuffer>> =>
+  new Promise((resolve, reject) => {
+    const child = execFile(
+      process.execPath,
+      [path.join(process.cwd(), 'src/accounts/makePdf.mjs')],
+      // LD_LIBRARY_PATH: where a host may keep Node's own libraries.
+      { encoding: 'buffer', env: { NODE_ENV: process.env.NODE_ENV, LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH }, timeout: 15_000, killSignal: 'SIGKILL', maxBuffer: 4_500_000 },
+      (error, pdf) => {
+        if (!error) return resolve(pdf as Buffer<ArrayBuffer>)
+        // Not `error` itself: its message repeats what Typst printed, which can hold the person's data.
+        console.error(`accounts: the PDF process failed (code ${error.code}, signal ${error.signal})`)
+        reject(new APIError('The PDF could not be made. Please download the JSON file instead.', 500, undefined, true))
+      },
+    )
+    child.stdin!.on('error', () => {}) // it died before reading: the callback above answers
+    child.stdin!.end(JSON.stringify({ template: TEMPLATE, data: { made: time(data.exportedAt), privacy: data.privacyInformation, sections: sections(data) } }))
+  })

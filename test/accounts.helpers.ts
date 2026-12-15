@@ -48,10 +48,12 @@ export const api = async (method: string, path: string, body?: unknown, options:
       ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
     }),
   })
-  const text = await res.text()
-  const json = JSON.parse(text)
-  checkAnswer(method, path, res.status, json)
-  return { status: res.status, headers: res.headers, text, json }
+  const bytes = Buffer.from(await res.arrayBuffer())
+  const text = bytes.toString()
+  const type = res.headers.get('content-type')?.split(';')[0]
+  const json = type === 'application/pdf' ? null : JSON.parse(text)
+  checkAnswer(method, path, res.status, json, type)
+  return { status: res.status, headers: res.headers, bytes, text, json }
 }
 
 // The app has no GraphQL route; this proves the rules would hold if one were added.
