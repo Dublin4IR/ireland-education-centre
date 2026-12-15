@@ -36,7 +36,7 @@ export class Browser {
   async send(method: string, path: string, body?: unknown) {
     const request = new Request(`http://localhost/api${path}`, {
       method,
-      headers: { 'content-type': 'application/json', cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') },
+      headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     const res = await current.run(this, () => handleEndpoints({ config, request }))
