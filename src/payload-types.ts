@@ -111,8 +111,14 @@ export interface Config {
     defaultIDType: string;
   };
   fallbackLocale: null;
-  globals: {};
-  globalsSelect: {};
+  globals: {
+    'site-settings': SiteSetting;
+    'retention-settings': RetentionSetting;
+  };
+  globalsSelect: {
+    'site-settings': SiteSettingsSelect<false> | SiteSettingsSelect<true>;
+    'retention-settings': RetentionSettingsSelect<false> | RetentionSettingsSelect<true>;
+  };
   locale: null;
   widgets: {
     collections: CollectionsWidget;
@@ -149,6 +155,10 @@ export interface User {
   id: string;
   name: string;
   role: 'admin' | 'adviser' | 'editor' | 'sales' | 'builder' | 'teacher' | 'fineanswer';
+  /**
+   * Set any date when a person leaves: access stops at once and the time of saving is stored. Clear it to let them back in.
+   */
+  deactivatedAt?: string | null;
   totpSecret?: string | null;
   hasTotp?: boolean | null;
   updatedAt: string;
@@ -564,6 +574,7 @@ export interface PayloadMigration {
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
   role?: T;
+  deactivatedAt?: T;
   totpSecret?: T;
   hasTotp?: T;
   updatedAt?: T;
@@ -846,6 +857,123 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
   batch?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-settings".
+ */
+export interface SiteSetting {
+  id: string;
+  companyName?: string | null;
+  legalForm?: string | null;
+  companyNumber?: string | null;
+  registeredOffice?: string | null;
+  /**
+   * The order here is the order in the menu.
+   */
+  pillars?:
+    | {
+        pillar: '1' | '2' | '3' | '4' | '5';
+        brandName: string;
+        id?: string | null;
+      }[]
+    | null;
+  applicationStatuses?:
+    | {
+        /**
+         * Small letters, digits and _. Cannot be changed or removed after saving.
+         */
+        key: string;
+        label: string;
+        isClosing: boolean;
+        defaultOutcome?: ('offer' | 'refused' | 'withdrawn' | 'enrolled' | 'other') | null;
+        id?: string | null;
+      }[]
+    | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "retention-settings".
+ */
+export interface RetentionSetting {
+  id: string;
+  /**
+   * Months after a case closes until its papers are deleted.
+   */
+  tier1Months: number;
+  /**
+   * Months after a case closes until the thin record and enrolment proof are deleted.
+   */
+  tier2Months: number;
+  /**
+   * Months until a lead nobody acted on is deleted.
+   */
+  leadsMonths: number;
+  /**
+   * Days until an account with no confirmed email is deleted.
+   */
+  unconfirmedAccountDays: number;
+  /**
+   * Months the sign-in log is kept.
+   */
+  signinLogMonths: number;
+  /**
+   * Months without sign-in until an account is deleted.
+   */
+  dormantAccountMonths: number;
+  /**
+   * Days between the warning email and that deletion.
+   */
+  dormantWarningDays: number;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-settings_select".
+ */
+export interface SiteSettingsSelect<T extends boolean = true> {
+  companyName?: T;
+  legalForm?: T;
+  companyNumber?: T;
+  registeredOffice?: T;
+  pillars?:
+    | T
+    | {
+        pillar?: T;
+        brandName?: T;
+        id?: T;
+      };
+  applicationStatuses?:
+    | T
+    | {
+        key?: T;
+        label?: T;
+        isClosing?: T;
+        defaultOutcome?: T;
+        id?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "retention-settings_select".
+ */
+export interface RetentionSettingsSelect<T extends boolean = true> {
+  tier1Months?: T;
+  tier2Months?: T;
+  leadsMonths?: T;
+  unconfirmedAccountDays?: T;
+  signinLogMonths?: T;
+  dormantAccountMonths?: T;
+  dormantWarningDays?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

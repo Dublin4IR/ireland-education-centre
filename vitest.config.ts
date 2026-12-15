@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     setupFiles: ['test/setup.ts'],
     fileParallelism: false, // the database tests share one database
+    server: { deps: { inline: ['payload-totp'] } }, // so test/http.ts can fake next/headers for it
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

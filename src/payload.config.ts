@@ -7,8 +7,13 @@ import { denyAll, isStaff } from './access'
 import * as facts from './collections/facts'
 import { Media } from './collections/Media'
 import { Users } from './collections/Users'
+import { staffTables } from './db/tables'
 import { factChecks } from './facts/checks'
 import { shallowQueries } from './facts/shallowQueries'
+import { RetentionSettings } from './globals/RetentionSettings'
+import { SiteSettings } from './globals/SiteSettings'
+import { logger } from './logger'
+import { bindTotpToSession } from './staff/totpSession'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -21,14 +26,16 @@ const env = (name: string): string => {
 const config = buildConfig({
   admin: { user: 'users', importMap: { baseDir: dirname } },
   collections: [Users, ...Object.values(facts), Media],
+  globals: [SiteSettings, RetentionSettings],
   secret: env('PAYLOAD_SECRET'),
   telemetry: false,
+  logger,
   typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
   db: postgresAdapter({
     idType: 'uuid', // D-143
     push: false, // schema changes only through migrations
     migrationDir: path.resolve(dirname, 'migrations'),
-    afterSchemaInit: [factChecks],
+    afterSchemaInit: [factChecks, staffTables],
     pool: { connectionString: env('DATABASE_URL') },
   }),
   plugins: [
@@ -62,5 +69,6 @@ export default config.then((c) => {
     }))
   }
   for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
+  bindTotpToSession(own('users'))
   return c
 })

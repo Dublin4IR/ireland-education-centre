@@ -1,0 +1,66 @@
+import config from '@payload-config'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHmac } from 'node:crypto'
+import { handleEndpoints } from 'payload'
+
+// A browser with its own cookies, talking to the real REST handler without a server.
+// payload-totp reads and writes cookies through next/headers, which only works inside Next, so a test file using this
+// starts with: vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+const current = new AsyncLocalStorage<Browser>()
+export const nextHeaders = {
+  cookies: async () => {
+    const jar = current.getStore()?.jar
+    if (!jar) throw new Error('cookies() outside a Browser request')
+    return {
+      get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) } : undefined),
+      set: (name: string, value: string) => void jar.set(name, value),
+      delete: (name: string) => void jar.delete(name),
+    }
+  },
+}
+
+export const PASSWORD = 'not-a-real-password-1' // the one newStaff sets
+const KEY = '12345678901234567890'
+export const SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' // KEY in base32, the example from RFC 6238
+export const code = () => {
+  const step = Buffer.alloc(8)
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)))
+  const mac = createHmac('sha1', KEY).update(step).digest()
+  const at = mac[19] & 15
+  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+export class Browser {
+  jar = new Map<string, string>()
+
+  async send(method: string, path: string, body?: unknown) {
+    const request = new Request(`http://localhost/api${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    const res = await current.run(this, () => handleEndpoints({ config, request }))
+    for (const line of res.headers.getSetCookie()) {
+      const [pair] = line.split(';')
+      const at = pair.indexOf('=')
+      this.jar.set(pair.slice(0, at), pair.slice(at + 1))
+    }
+    return { status: res.status, body: await res.json().catch(() => null) }
+  }
+
+  login(email: string, password = PASSWORD) {
+    return this.send('POST', '/users/login', { email, password })
+  }
+
+  // Password, then 2-step setup with the test secret.
+  async enrol(email: string) {
+    await this.login(email)
+    return this.send('POST', '/setup-totp', { secret: SECRET, token: code() })
+  }
+
+  // Which login this browser holds right now: 'totp', 'local-jwt' (password only) or null.
+  async strategy(): Promise<string | null> {
+    const { body } = await this.send('GET', '/users/me')
+    return body.user?._strategy ?? null
+  }
+}

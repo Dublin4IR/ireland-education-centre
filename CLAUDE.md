@@ -19,6 +19,9 @@ Planning docs live outside this repo and never go into it (D-104).
 - Six checks on every change: lint and types, fakes for every outside service (the test setup refuses non-loopback connections), unit, integration against the real database, a measured performance budget, and security tests for every role.
 - G14: every collection sets every operation's access rule explicitly, starting from `denyAll` (`src/access.ts`). `test/security.g14.test.ts` holds the expected table; a new collection fails until it is added there.
 - Every migration that creates a table ends with `await db.execute(lockdown)` (`src/db/lockdown.ts`); `test/security.rls.test.ts` fails otherwise.
+- Staff `role`, `deactivated_at` and `totp_secret` change only through `src/staff/rules.ts`; a database trigger refuses other writes (`src/db/staffGuard.ts` says why).
+- Tables outside Payload's collections are declared in `src/db/tables.ts`. Login collections log sign-ins with `signInLog` (`src/signInLog.ts`).
+- HTTP tests with cookies and 2-step: `Browser` in `test/http.ts`.
 - `payload-totp` stays the last plugin. Public collections opt out with `custom.totp.disableAccessWrapper` and wrap the staff branch with `totpAccess` (doc 07 G13).
 - Fake data only, locally and on preview. No secrets in the repo.
 - Required checks are strict: a PR behind `main` will not auto-merge. Run `gh pr update-branch <n>` (with the `idublinfourir-dotcom` token) and let CI rerun.
