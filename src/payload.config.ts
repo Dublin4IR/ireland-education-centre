@@ -4,7 +4,11 @@ import { buildConfig, type Access } from 'payload'
 import { payloadTotp } from 'payload-totp'
 import { fileURLToPath } from 'url'
 import { denyAll, isStaff } from './access'
+import * as facts from './collections/facts'
+import { Media } from './collections/Media'
 import { Users } from './collections/Users'
+import { factChecks } from './facts/checks'
+import { shallowQueries } from './facts/shallowQueries'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -16,7 +20,7 @@ const env = (name: string): string => {
 
 const config = buildConfig({
   admin: { user: 'users', importMap: { baseDir: dirname } },
-  collections: [Users],
+  collections: [Users, ...Object.values(facts), Media],
   secret: env('PAYLOAD_SECRET'),
   telemetry: false,
   typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
@@ -24,6 +28,7 @@ const config = buildConfig({
     idType: 'uuid', // D-143
     push: false, // schema changes only through migrations
     migrationDir: path.resolve(dirname, 'migrations'),
+    afterSchemaInit: [factChecks],
     pool: { connectionString: env('DATABASE_URL') },
   }),
   plugins: [
@@ -56,5 +61,6 @@ export default config.then((c) => {
       handler: (req) => (isStaff(req.user) ? e.handler(req) : Response.json({ message: 'Forbidden' }, { status: 403 })),
     }))
   }
+  for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
   return c
 })
