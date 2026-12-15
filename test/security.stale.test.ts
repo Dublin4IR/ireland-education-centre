@@ -294,6 +294,28 @@ describe('accounts: email change and profile', () => {
     expect((await new Browser().send('POST', '/accounts/login', { email: next, password: PASSWORD })).status).toBe(200)
   })
 
+  // The thief has the old password and an open session; the owner's reset lands right after the password check.
+  it.each([
+    ['/accounts/change-password', { newPassword: 'the-thiefs-password-9' }],
+    ['/accounts/change-email', { email: 'thief@test.invalid' }],
+  ])('%s cannot undo a password reset that lands after its password check', async (path, body) => {
+    const p = await newPerson('accounts')
+    const thief = await p.signedIn()
+    const real = payload.login
+    vi.spyOn(payload, 'login').mockImplementation((async (args: Parameters<typeof real>[0]) => {
+      try {
+        return await real.call(payload, args)
+      } finally {
+        await p.reset()
+      }
+    }) as typeof real)
+    const { status } = await thief.send('POST', path, { currentPassword: PASSWORD, ...body })
+    vi.restoreAllMocks()
+    expect(status).toBe(409)
+    expect((await stored('accounts', p.id)).pending_email).toBeNull()
+    expect((await p.login(NEW_PASSWORD)).status).toBe(200)
+  })
+
   it('two edits of different fields at once are both kept', async () => {
     const p = await newPerson('accounts')
     const b = await p.signedIn()
