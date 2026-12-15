@@ -50,7 +50,7 @@ export const Users: CollectionConfig = {
       name: 'resetTotp',
       type: 'ui',
       admin: {
-        condition: (data, _, { user }) => user?.role === 'admin' && !!data.id && data.id !== user.id,
+        condition: (data, _, { user }) => user?.collection === 'users' && user.role === 'admin' && !!data.id && data.id !== user.id,
         components: { Field: '/components/ResetTotpButton#ResetTotpButton' },
         disableListColumn: true,
       },

@@ -1,6 +1,7 @@
 import * as migration_20261214_084907_init from './20261214_084907_init';
 import * as migration_20261215_065527_facts from './20261215_065527_facts';
 import * as migration_20261215_071034_staff_settings from './20261215_071034_staff_settings';
+import * as migration_20261215_072016_accounts from './20261215_072016_accounts';
 
 export const migrations = [
   {
@@ -16,6 +17,11 @@ export const migrations = [
   {
     up: migration_20261215_071034_staff_settings.up,
     down: migration_20261215_071034_staff_settings.down,
-    name: '20261215_071034_staff_settings'
+    name: '20261215_071034_staff_settings',
+  },
+  {
+    up: migration_20261215_072016_accounts.up,
+    down: migration_20261215_072016_accounts.down,
+    name: '20261215_072016_accounts'
   },
 ];

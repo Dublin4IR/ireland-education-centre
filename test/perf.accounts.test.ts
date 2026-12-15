@@ -1,0 +1,52 @@
+import type { Payload } from 'payload'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { payloadInstance } from './helpers'
+
+// Budgets in 8 KB pages, with 5,000 accounts or counters in the table: an index lookup passes, a full scan does not.
+// The counter's write measured 10 to 13 pages; a scan of its table is over 50.
+const CASES = [
+  {
+    what: 'sign-in, sign-up and forgot-password lookup by email',
+    budget: 8,
+    seed: `INSERT INTO accounts (kind, name, email) SELECT 'student', 'p', 'perf-' || g || '@test.invalid' FROM generate_series(1, 5000) g`,
+    table: 'accounts',
+    query: `SELECT * FROM accounts WHERE email = 'perf-4321@test.invalid'`,
+  },
+  {
+    what: 'email change lookup by token',
+    budget: 8,
+    seed: `INSERT INTO accounts (kind, name, email, pending_email_token_hash)
+           SELECT 'student', 'p', 'perf-' || g || '@test.invalid', md5(g::text) FROM generate_series(1, 5000) g`,
+    table: 'accounts',
+    query: `SELECT id FROM accounts WHERE pending_email_token_hash = md5('4321')`,
+  },
+  {
+    what: 'form limit counter (one write)',
+    budget: 20,
+    seed: `INSERT INTO form_rate SELECT md5(g::text), date_trunc('hour', now()), 1 FROM generate_series(1, 5000) g`,
+    table: 'form_rate',
+    query: `INSERT INTO form_rate VALUES (md5('4321'), date_trunc('hour', now()), 1)
+            ON CONFLICT (key_hash, hour) DO UPDATE SET count = form_rate.count + 1 RETURNING count`,
+  },
+]
+
+let payload: Payload
+beforeAll(async () => {
+  payload = await payloadInstance()
+})
+afterAll(() => payload.destroy())
+
+it.each(CASES)('$what stays within $budget pages', async ({ budget, seed, table, query }) => {
+  const c = await payload.db.pool.connect()
+  try {
+    await c.query('BEGIN')
+    await c.query(seed)
+    await c.query(`ANALYZE ${table}`)
+    const { rows } = await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`)
+    const plan = rows[0]['QUERY PLAN'][0].Plan
+    expect(plan['Shared Hit Blocks'] + plan['Shared Read Blocks'], JSON.stringify(plan)).toBeLessThanOrEqual(budget)
+  } finally {
+    await c.query('ROLLBACK')
+    c.release()
+  }
+})
