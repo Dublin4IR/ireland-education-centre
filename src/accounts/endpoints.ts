@@ -152,9 +152,16 @@ const passwordIsRight = async (payload: Payload, email: string, password: unknow
   return false
 }
 
-const checkPassword = async (payload: Payload, email: string, password: unknown) => {
-  if (!(await passwordIsRight(payload, email, password))) invalid({ currentPassword: 'The current password is not right.' })
+// Returns the stored hash the password was checked against. The write that follows must ask for that same hash, or a
+// password reset landing in between is undone by someone who knows only the old password.
+const checkPassword = async (payload: Payload, { id, email }: Account, password: unknown): Promise<string> => {
+  const before = await payload.db.findOne<Account>({ collection: 'accounts', where: { id: { equals: id } } }) // read first: a later change fails the check or the write
+  if (!before?.hash || !(await passwordIsRight(payload, email, password))) {
+    throw new ValidationError({ collection: 'accounts', errors: [{ path: 'currentPassword', message: 'The current password is not right.' }] })
+  }
+  return before.hash
 }
+const changedMeanwhile = () => new APIError('Your account was changed just now. Sign in again and retry.', 409)
 
 // The link proves the address, the password proves it is the same person who signed up (D-188). Without it, a stranger
 // who signs up with your address after you did has you confirm their password.
@@ -180,15 +187,16 @@ const NO_PENDING_EMAIL = { pendingEmail: null, pendingEmailTokenHash: null, pend
 const changePassword = post('/change-password', async (req, body) => {
   const account = signedIn(req)
   invalid({ newPassword: passwordError(body.newPassword) })
-  await checkPassword(req.payload, account.email, body.currentPassword)
+  const hash = await checkPassword(req.payload, account, body.currentPassword)
   // Passing `req` keeps this session; Payload ends all the others.
-  await req.payload.update({
+  const { docs } = await req.payload.update({
     collection: 'accounts',
-    id: account.id,
+    where: { id: { equals: account.id }, hash: { equals: hash } },
     data: { password: body.newPassword as string, resetPasswordToken: null, ...NO_PENDING_EMAIL },
     req,
     overrideAccess: true,
   })
+  if (!docs.length) throw changedMeanwhile()
   return Response.json({ message: 'Your password was changed.' })
 })
 
@@ -200,18 +208,13 @@ const changeEmail = post('/change-email', async (req, body) => {
   const email = cleanEmail(body.email)
   invalid({ email: emailError(email, req) ?? (email === account.email ? 'This is already your email address.' : null) })
   if (await overLimit(req, '/change-email', { who: account.id })) return tooMany()
-  await checkPassword(payload, account.email, body.currentPassword)
+  const hash = await checkPassword(payload, account, body.currentPassword)
   const token = randomBytes(32).toString('hex')
-  await payload.db.updateOne({
-    collection: 'accounts',
-    id: account.id,
-    data: {
-      pendingEmail: email,
-      pendingEmailTokenHash: hashToken(token),
-      pendingEmailExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    },
-    returning: false,
-  })
+  const { rowCount } = await payload.db.drizzle.execute(sql`
+    UPDATE accounts SET pending_email = ${email}, pending_email_token_hash = ${hashToken(token)},
+      pending_email_expires_at = now() + interval '1 hour', updated_at = now()
+    WHERE id = ${account.id} AND hash = ${hash}`)
+  if (!rowCount) throw changedMeanwhile()
   later(payload, async () => {
     await payload.sendEmail({ to: account.email, ...emails.emailChangeAsked(account.name) })
     const taken = await findByEmail(payload, email)
