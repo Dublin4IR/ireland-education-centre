@@ -9,6 +9,7 @@ import * as facts from './collections/facts'
 import { Media } from './collections/Media'
 import { Users } from './collections/Users'
 import { addFormRate } from './db/formRate'
+import { guardStaleWrites } from './db/staleWrites'
 import { staffTables } from './db/tables'
 import { factChecks } from './facts/checks'
 import { shallowQueries } from './facts/shallowQueries'
@@ -43,13 +44,15 @@ const config = buildConfig({
   telemetry: false,
   logger,
   typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
-  db: postgresAdapter({
-    idType: 'uuid', // D-143
-    push: false, // schema changes only through migrations
-    migrationDir: path.resolve(dirname, 'migrations'),
-    afterSchemaInit: [factChecks, staffTables, addFormRate],
-    pool: { connectionString: env('DATABASE_URL') },
-  }),
+  db: guardStaleWrites(
+    postgresAdapter({
+      idType: 'uuid', // D-143
+      push: false, // schema changes only through migrations
+      migrationDir: path.resolve(dirname, 'migrations'),
+      afterSchemaInit: [factChecks, staffTables, addFormRate],
+      pool: { connectionString: env('DATABASE_URL') },
+    }),
+  ),
   plugins: [
     payloadTotp({ collection: 'users', forceSetup: true, totp: { issuer: 'IEC' } }), // must stay last (G13)
   ],
