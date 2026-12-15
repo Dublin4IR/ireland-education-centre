@@ -32,6 +32,7 @@ type Options = { cookie?: string; ip?: string; headers?: Record<string, string> 
 const headers = ({ cookie, ip = anyAddress(), headers: more }: Options) => ({
   'content-type': 'application/json',
   'x-vercel-forwarded-for': ip,
+  origin: 'http://localhost:3000',
   ...(cookie ? { cookie } : {}),
   ...more,
 })

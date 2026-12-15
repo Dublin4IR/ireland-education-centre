@@ -15,6 +15,7 @@ import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
 import { logger } from './logger'
+import { siteUrl } from './siteUrl'
 import { bindTotpToSession } from './staff/totpSession'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -30,6 +31,7 @@ const config = buildConfig({
   collections: [Users, Accounts, ...Object.values(facts), Media],
   globals: [SiteSettings, RetentionSettings],
   secret: env('PAYLOAD_SECRET'),
+  csrf: [new URL(siteUrl).origin], // the login cookie counts only on requests from our own pages
   telemetry: false,
   logger,
   typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
