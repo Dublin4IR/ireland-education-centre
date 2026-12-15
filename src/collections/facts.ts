@@ -1,6 +1,7 @@
 import type { CollectionConfig, Field, Where } from 'payload'
 import { PUBLISHED, contentAccess, contentStaffAccess, contentStaffField, livePartner } from '../facts/access'
-import { archivedAt, cents, factFields, https, richBody, slug, wholeNumber } from '../facts/fields'
+import { richBody } from '../facts/editor'
+import { archivedAt, cents, factFields, https, slug, wholeNumber } from '../facts/fields'
 import { neverDelete, refuseIfLinked } from '../facts/refuseDelete'
 
 // Public content (doc 07 4.2). "Required" means required to publish: drafts may be incomplete.

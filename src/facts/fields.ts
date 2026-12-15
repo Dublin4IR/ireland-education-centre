@@ -47,10 +47,6 @@ export const slug = (unique = true): Field => ({ name: 'slug', type: 'text', req
 
 export const cents = (name: string, required = false): Field => ({ name, type: 'number', required, min: 0, validate: wholeCents })
 
-// ponytail: plain JSON because no rich text editor package is installed. Same jsonb column, so adding
-// the editor later changes the field type here and needs no migration.
-export const richBody = (name: string): Field => ({ name, type: 'json', required: true })
-
 // Archiving takes a row off the public site and keeps it for old applications (D-145). Admin only.
 export const archivedAt: Field = {
   name: 'archivedAt',

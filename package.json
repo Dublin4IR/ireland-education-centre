@@ -19,6 +19,7 @@
   "dependencies": {
     "@payloadcms/db-postgres": "3.96.0",
     "@payloadcms/next": "3.96.0",
+    "@payloadcms/richtext-lexical": "3.96.0",
     "@payloadcms/ui": "3.96.0",
     "graphql": "16.15.0",
     "next": "16.4.6",
@@ -36,5 +37,8 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "happy-dom": "21.0.4"
   }
 }

@@ -333,15 +333,21 @@ export interface GuidePage {
   id: string;
   title: string;
   slug: string;
-  body:
-    | {
+  body: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
         [k: string]: unknown;
-      }
-    | unknown[]
-    | string
-    | number
-    | boolean
-    | null;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  };
   sourceUrl: string;
   checkedOn: string;
   reviewEveryMonths: number;
@@ -380,15 +386,21 @@ export interface Page {
   id: string;
   title: string;
   slug: string;
-  body:
-    | {
+  body: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
         [k: string]: unknown;
-      }
-    | unknown[]
-    | string
-    | number
-    | boolean
-    | null;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  };
   lastUpdated: string;
   updatedAt: string;
   createdAt: string;
@@ -422,15 +434,21 @@ export interface VisaStep {
   id: string;
   stepOrder: number;
   title: string;
-  text:
-    | {
+  text: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
         [k: string]: unknown;
-      }
-    | unknown[]
-    | string
-    | number
-    | boolean
-    | null;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  };
   officialUrl?: string | null;
   sourceUrl: string;
   checkedOn: string;

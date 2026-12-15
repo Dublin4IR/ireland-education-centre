@@ -13,6 +13,17 @@ const SOURCE = { sourceUrl: 'https://source.test.invalid/fact', checkedOn: '2026
 export const DUE = '2027-06-01T12:00:00.000Z' // SOURCE.checkedOn plus 6 months
 
 type Data = Record<string, unknown>
+// Rich text as the editor saves it: one paragraph, then any extra nodes.
+export const rich = (...extra: Data[]) => ({
+  root: {
+    type: 'root', format: '', indent: 0, version: 1, direction: null,
+    children: [{ type: 'paragraph', format: '', indent: 0, version: 1, direction: null, children: [textNode('Text'), ...extra] }],
+  },
+})
+const textNode = (text: string) => ({ type: 'text', text, detail: 0, format: 0, mode: 'normal', style: '', version: 1 })
+export const link = (fields: Data, type = 'link') => ({
+  type, id: uid(), format: '', indent: 0, version: 3, direction: null, fields: { newTab: false, ...fields }, children: [textNode('link')],
+})
 // Test rows are built from loose objects, so the generated types are stepped around in this one place.
 export type Doc = Data & { id: string; _status?: string; reviewDue?: string | null }
 type Opts = { user?: unknown; draft?: boolean; overrideAccess?: boolean; id?: string; where?: unknown; file?: unknown }
@@ -41,12 +52,12 @@ export const makeRow = async (payload: Payload, slug: string): Promise<Data> => 
     scholarships: async () => ({ title: 'S', giver: 'partner', partner: await partner() }),
     'cost-figures': async () => ({ area: 'Dublin', category: 'rent', amountCents: 90000, period: 'month' }),
     essentials: async () => ({ category: 'bank', provider: 'B' }),
-    'guide-pages': async () => ({ title: 'G', slug: `g-${key}`, body: { t: 1 } }),
+    'guide-pages': async () => ({ title: 'G', slug: `g-${key}`, body: rich() }),
     'visa-steps': async () => {
       const { docs } = await payload.find({ collection: 'visa-steps', sort: '-stepOrder', limit: 1, overrideAccess: true })
-      return { stepOrder: (docs[0]?.stepOrder ?? 0) + 1, title: 'V', text: { t: 1 } }
+      return { stepOrder: (docs[0]?.stepOrder ?? 0) + 1, title: 'V', text: rich() }
     },
-    pages: async () => ({ title: 'Privacy', slug: `l-${key}`, body: { t: 1 }, lastUpdated: SOURCE.checkedOn }),
+    pages: async () => ({ title: 'Privacy', slug: `l-${key}`, body: rich(), lastUpdated: SOURCE.checkedOn }),
   }
   return { ...(await own[slug]()), ...(slug === 'pages' ? {} : SOURCE) }
 }

@@ -11,7 +11,7 @@ export const Media: CollectionConfig = {
   upload: {
     // ponytail: local disk, because no cloud project exists yet. A serverless host loses these files,
     // so move to the Supabase Storage adapter before the first deploy that takes uploads.
-    staticDir: path.resolve(process.env.MEDIA_DIR || 'media'),
+    staticDir: path.resolve(/* turbopackIgnore: true */ process.env.MEDIA_DIR || 'media'),
     mimeTypes: ['image/png', 'image/jpeg', 'image/webp'], // no SVG: it can carry scripts
     pasteURL: false, // the server never fetches an address a user typed
     crop: false,
