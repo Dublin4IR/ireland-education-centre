@@ -84,6 +84,8 @@ export const newAccount = (payload: Payload, more: object = {}) =>
     },
   })
 
+export const confirm = (token: string, password = PASSWORD) => api('POST', '/accounts/confirm', { token, password })
+
 export const signIn = async (email: string, password = PASSWORD, collection = 'accounts') => {
   const { status, text, headers } = await api('POST', `/${collection}/login`, { email, password })
   const setCookie = headers.get('set-cookie') ?? ''
