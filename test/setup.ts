@@ -1,7 +1,12 @@
 import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 
 // Local defaults; CI sets its own.
 if (!process.env.DATABASE_URL) process.loadEnvFile('.env.example')
+
+// Uploaded test files stay out of the repo; the media test removes this folder.
+process.env.MEDIA_DIR = path.join(os.tmpdir(), `iec-media-test-${process.pid}`)
 
 // Mock-services rule: no test may reach the real network. Loopback and unix sockets only.
 const LOCAL = new Set(['127.0.0.1', '::1', 'localhost'])

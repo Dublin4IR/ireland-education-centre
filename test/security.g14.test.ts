@@ -24,6 +24,24 @@ const EXPECTED: Record<string, Record<string, Row>> = {
     admin: { default: 'all', ...OUTSIDE }, // who may open the admin panel at all
   },
 }
+// Content (doc 07 4.2, user model 2.1): everyone reads what the public reads ('own' = only those rows),
+// Admin and Editor write and see drafts and versions, only Admin deletes.
+const EDITORS: Row = { default: 'none', admin: 'all', editor: 'all' }
+const content = (publicRows: Result): Record<string, Row> => ({
+  create: EDITORS,
+  read: { default: publicRows, admin: 'all', editor: 'all' },
+  update: EDITORS,
+  delete: { default: 'none', admin: 'all' },
+  readVersions: EDITORS,
+  unlock: { default: 'none' },
+})
+const PUBLISHED_ONLY = ['partners', 'campuses', 'courses', 'offerings', 'scholarships', 'cost-figures', 'essentials', 'guide-pages', 'visa-steps', 'pages']
+for (const slug of PUBLISHED_ONLY) EXPECTED[slug] = content('own')
+EXPECTED.media = content('all')
+EXPECTED['short-links'] = content('none')
+// G13: the only operations open without signing in. Checked against the config below.
+const PUBLIC_OPS = [...PUBLISHED_ONLY, 'media'].map((slug) => `${slug}.read`)
+
 // Payload's and the 2-step add-on's own collections, listed so a change to their rules shows up here.
 const STAFF: Row = { default: 'all', ...OUTSIDE }
 const OWN: Row = { default: 'own', ...OUTSIDE }
@@ -82,8 +100,13 @@ const check = async (slug: string, table: Record<string, Row>, state: State) => 
       const req = { user: userFor(role, state), payload } as unknown as PayloadRequest
       const got = asResult(await (access[op] as (a: unknown) => unknown)({ req }))
       const open = state === 'not-enrolled' ? OPEN_NOT_ENROLLED : OPEN_WITHOUT_CODE
+      const isPublic = role === 'anonymous' && PUBLIC_OPS.includes(`${slug}.${op}`)
       const want =
-        state === 'verified' || isAccount(role) ? (row[role] ?? row.default) : role === 'anonymous' ? 'none' : (open[`${slug}.${op}`] ?? 'none')
+        state === 'verified' || isAccount(role) || isPublic
+          ? (row[role] ?? row.default)
+          : role === 'anonymous'
+            ? 'none'
+            : (open[`${slug}.${op}`] ?? 'none')
       expect(got, `${slug}.${op} as ${role} (${state})`).toBe(want)
     }
   }
@@ -93,6 +116,14 @@ it('every collection is in the expected table, and there are no globals yet', ()
   expect(Object.keys(payload.collections).sort()).toEqual(Object.keys(EXPECTED).sort())
   // When the first global lands (M1 settings), give it a table here and check read, update, readVersions.
   expect(payload.config.globals.map((g) => g.slug)).toEqual([])
+})
+
+it('only the listed operations opt out of the 2-step wrapper (G13)', () => {
+  const optedOut = Object.entries(payload.collections).flatMap(([slug, { config }]) => {
+    const off = config.custom?.totp?.disableAccessWrapper ?? {}
+    return off === true ? [`${slug}.*`] : Object.keys(off).filter((op) => off[op]).map((op) => `${slug}.${op}`)
+  })
+  expect(optedOut.sort()).toEqual([...PUBLIC_OPS].sort())
 })
 
 it('every role gets exactly its expected access, with 2-step passed', async () => {
