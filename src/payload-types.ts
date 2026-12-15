@@ -68,6 +68,18 @@ export interface Config {
   blocks: {};
   collections: {
     users: User;
+    campuses: Campus;
+    'cost-figures': CostFigure;
+    courses: Course;
+    essentials: Essential;
+    'guide-pages': GuidePage;
+    offerings: Offering;
+    pages: Page;
+    partners: Partner;
+    scholarships: Scholarship;
+    'short-links': ShortLink;
+    'visa-steps': VisaStep;
+    media: Media;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -77,6 +89,18 @@ export interface Config {
   collectionsJoins: {};
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
+    campuses: CampusesSelect<false> | CampusesSelect<true>;
+    'cost-figures': CostFiguresSelect<false> | CostFiguresSelect<true>;
+    courses: CoursesSelect<false> | CoursesSelect<true>;
+    essentials: EssentialsSelect<false> | EssentialsSelect<true>;
+    'guide-pages': GuidePagesSelect<false> | GuidePagesSelect<true>;
+    offerings: OfferingsSelect<false> | OfferingsSelect<true>;
+    pages: PagesSelect<false> | PagesSelect<true>;
+    partners: PartnersSelect<false> | PartnersSelect<true>;
+    scholarships: ScholarshipsSelect<false> | ScholarshipsSelect<true>;
+    'short-links': ShortLinksSelect<false> | ShortLinksSelect<true>;
+    'visa-steps': VisaStepsSelect<false> | VisaStepsSelect<true>;
+    media: MediaSelect<false> | MediaSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -149,6 +173,265 @@ export interface User {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "campuses".
+ */
+export interface Campus {
+  id: string;
+  partner: string | Partner;
+  name: string;
+  city?: string | null;
+  county?: string | null;
+  address?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "partners".
+ */
+export interface Partner {
+  id: string;
+  name: string;
+  slug: string;
+  logo?: (string | null) | Media;
+  website: string;
+  /**
+   * Internal. Never write rates here.
+   */
+  agreementNote?: string | null;
+  logoPermissionOn?: string | null;
+  /**
+   * Set and publish to take this off the public site. Clear it to bring it back.
+   */
+  archivedAt?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "media".
+ */
+export interface Media {
+  id: string;
+  alt: string;
+  uploadedBy?: (string | null) | User;
+  updatedAt: string;
+  createdAt: string;
+  url?: string | null;
+  thumbnailURL?: string | null;
+  filename?: string | null;
+  mimeType?: string | null;
+  filesize?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "cost-figures".
+ */
+export interface CostFigure {
+  id: string;
+  area: string;
+  category: 'rent' | 'food' | 'transport' | 'utilities' | 'phone' | 'other';
+  amountCents: number;
+  period: 'week' | 'month' | 'year';
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "courses".
+ */
+export interface Course {
+  id: string;
+  partner: string | Partner;
+  title: string;
+  slug: string;
+  level: 'bachelor' | 'master' | 'diploma' | 'short';
+  subject?: string | null;
+  duration?: string | null;
+  mode?: ('full_time' | 'part_time' | 'online') | null;
+  officialUrl: string;
+  visaStatus?: ('on_list' | 'not_on_list' | 'adviser_checks') | null;
+  visaListName?: string | null;
+  /**
+   * Set and publish to take this off the public site. Clear it to bring it back.
+   */
+  archivedAt?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "essentials".
+ */
+export interface Essential {
+  id: string;
+  category: 'accommodation' | 'insurance' | 'bank' | 'sim' | 'loans' | 'money_transfer';
+  provider: string;
+  shortLink?: (string | null) | ShortLink;
+  disclosureText?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "short-links".
+ */
+export interface ShortLink {
+  id: string;
+  slug: string;
+  targetUrl: string;
+  kind?: ('partner_course' | 'essentials' | 'other' | 'fineanswer') | null;
+  urlTag?: string | null;
+  pillar?: ('1' | '2' | '3' | '4' | '5') | null;
+  course?: (string | null) | Course;
+  partner?: (string | null) | Partner;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "guide-pages".
+ */
+export interface GuidePage {
+  id: string;
+  title: string;
+  slug: string;
+  body:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "offerings".
+ */
+export interface Offering {
+  id: string;
+  course: string | Course;
+  campus: string | Campus;
+  intakeMonth: number;
+  intakeYear: number;
+  feeNonEuCents: number;
+  feeEuCents?: number | null;
+  currency: 'EUR';
+  applicationDeadline?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "pages".
+ */
+export interface Page {
+  id: string;
+  title: string;
+  slug: string;
+  body:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  lastUpdated: string;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "scholarships".
+ */
+export interface Scholarship {
+  id: string;
+  title: string;
+  giver: 'government' | 'partner';
+  partner?: (string | null) | Partner;
+  amountText?: string | null;
+  whoCanApply?: string | null;
+  deadline?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "visa-steps".
+ */
+export interface VisaStep {
+  id: string;
+  stepOrder: number;
+  title: string;
+  text:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  officialUrl?: string | null;
+  sourceUrl: string;
+  checkedOn: string;
+  reviewEveryMonths: number;
+  reviewDue?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts".
  */
 export interface TotpAttempt {
@@ -179,10 +462,59 @@ export interface PayloadKv {
  */
 export interface PayloadLockedDocument {
   id: string;
-  document?: {
-    relationTo: 'users';
-    value: string | User;
-  } | null;
+  document?:
+    | ({
+        relationTo: 'users';
+        value: string | User;
+      } | null)
+    | ({
+        relationTo: 'campuses';
+        value: string | Campus;
+      } | null)
+    | ({
+        relationTo: 'cost-figures';
+        value: string | CostFigure;
+      } | null)
+    | ({
+        relationTo: 'courses';
+        value: string | Course;
+      } | null)
+    | ({
+        relationTo: 'essentials';
+        value: string | Essential;
+      } | null)
+    | ({
+        relationTo: 'guide-pages';
+        value: string | GuidePage;
+      } | null)
+    | ({
+        relationTo: 'offerings';
+        value: string | Offering;
+      } | null)
+    | ({
+        relationTo: 'pages';
+        value: string | Page;
+      } | null)
+    | ({
+        relationTo: 'partners';
+        value: string | Partner;
+      } | null)
+    | ({
+        relationTo: 'scholarships';
+        value: string | Scholarship;
+      } | null)
+    | ({
+        relationTo: 'short-links';
+        value: string | ShortLink;
+      } | null)
+    | ({
+        relationTo: 'visa-steps';
+        value: string | VisaStep;
+      } | null)
+    | ({
+        relationTo: 'media';
+        value: string | Media;
+      } | null);
   globalSlug?: string | null;
   user: {
     relationTo: 'users';
@@ -251,6 +583,220 @@ export interface UsersSelect<T extends boolean = true> {
         createdAt?: T;
         expiresAt?: T;
       };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "campuses_select".
+ */
+export interface CampusesSelect<T extends boolean = true> {
+  partner?: T;
+  name?: T;
+  city?: T;
+  county?: T;
+  address?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "cost-figures_select".
+ */
+export interface CostFiguresSelect<T extends boolean = true> {
+  area?: T;
+  category?: T;
+  amountCents?: T;
+  period?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "courses_select".
+ */
+export interface CoursesSelect<T extends boolean = true> {
+  partner?: T;
+  title?: T;
+  slug?: T;
+  level?: T;
+  subject?: T;
+  duration?: T;
+  mode?: T;
+  officialUrl?: T;
+  visaStatus?: T;
+  visaListName?: T;
+  archivedAt?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "essentials_select".
+ */
+export interface EssentialsSelect<T extends boolean = true> {
+  category?: T;
+  provider?: T;
+  shortLink?: T;
+  disclosureText?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "guide-pages_select".
+ */
+export interface GuidePagesSelect<T extends boolean = true> {
+  title?: T;
+  slug?: T;
+  body?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "offerings_select".
+ */
+export interface OfferingsSelect<T extends boolean = true> {
+  course?: T;
+  campus?: T;
+  intakeMonth?: T;
+  intakeYear?: T;
+  feeNonEuCents?: T;
+  feeEuCents?: T;
+  currency?: T;
+  applicationDeadline?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "pages_select".
+ */
+export interface PagesSelect<T extends boolean = true> {
+  title?: T;
+  slug?: T;
+  body?: T;
+  lastUpdated?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "partners_select".
+ */
+export interface PartnersSelect<T extends boolean = true> {
+  name?: T;
+  slug?: T;
+  logo?: T;
+  website?: T;
+  agreementNote?: T;
+  logoPermissionOn?: T;
+  archivedAt?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "scholarships_select".
+ */
+export interface ScholarshipsSelect<T extends boolean = true> {
+  title?: T;
+  giver?: T;
+  partner?: T;
+  amountText?: T;
+  whoCanApply?: T;
+  deadline?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "short-links_select".
+ */
+export interface ShortLinksSelect<T extends boolean = true> {
+  slug?: T;
+  targetUrl?: T;
+  kind?: T;
+  urlTag?: T;
+  pillar?: T;
+  course?: T;
+  partner?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "visa-steps_select".
+ */
+export interface VisaStepsSelect<T extends boolean = true> {
+  stepOrder?: T;
+  title?: T;
+  text?: T;
+  officialUrl?: T;
+  sourceUrl?: T;
+  checkedOn?: T;
+  reviewEveryMonths?: T;
+  reviewDue?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "media_select".
+ */
+export interface MediaSelect<T extends boolean = true> {
+  alt?: T;
+  uploadedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  url?: T;
+  thumbnailURL?: T;
+  filename?: T;
+  mimeType?: T;
+  filesize?: T;
+  width?: T;
+  height?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
