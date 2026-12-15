@@ -39,6 +39,22 @@ no email came, look in the log for `accounts: work after the answer failed`.
 
 The form limit is 10 calls an hour per address and form. To clear it: `DELETE FROM form_rate;`
 
+## Scheduled jobs
+
+`vercel.json` lists them, in Irish time. Vercel sends `CRON_SECRET` (random, 16 characters or more, set in the Vercel
+project); without it every run answers 401 and nothing is deleted or sent. A changed secret counts only after a new
+deployment. On preview branches schedules are off until someone turns them on.
+
+- `clear-old-logs`, daily 03:00: form counters older than a day, sign-in log older than the retention setting.
+- `unconfirmed-accounts`, daily 03:30: students who never confirmed their email within the retention setting.
+- `overdue-facts-email`, Monday 08:00: published facts past their review date, to every active Editor (to Admins if
+  there is none). Nothing overdue, no email.
+- `run-queued-jobs`, every 5 minutes: tries failed jobs again, up to 2 more times.
+
+To start one by hand: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/jobs/clear-old-logs`.
+A job that failed for good stays in the table `payload_jobs` with its error. Vercel does not retry a missed run: a
+missed clean-up is caught the next night, a missed Monday email has to be started by hand.
+
 ## Not set up yet
 
 - Supabase project `iec-preview`: waiting for the Supabase plan decision (Q-035).

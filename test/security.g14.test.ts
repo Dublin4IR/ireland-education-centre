@@ -58,6 +58,7 @@ const OWN: Row = { default: 'own', ...OUTSIDE }
 const NONE: Row = { default: 'none' }
 // `unlock` only does anything on login collections; these are not, so their open `unlock` is inert.
 EXPECTED['totp-attempts'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: STAFF }
+EXPECTED['payload-jobs'] = { create: NONE, read: NONE, update: NONE, delete: NONE, readVersions: NONE, unlock: NONE } // locked in payload.config.ts
 EXPECTED['payload-kv'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: STAFF }
 EXPECTED['payload-migrations'] = { create: NONE, read: NONE, update: NONE, delete: NONE, unlock: NONE } // locked in payload.config.ts
 EXPECTED['payload-preferences'] = { create: STAFF, read: OWN, update: OWN, delete: OWN, unlock: STAFF }

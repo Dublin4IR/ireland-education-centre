@@ -1,6 +1,6 @@
 import { siteUrl } from '../siteUrl'
 
-const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 // Pages the designer builds later. Each reads `token` from its address and posts it to the matching endpoint on a
 // button press, never on load: mail scanners open links.
