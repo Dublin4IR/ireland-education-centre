@@ -1,6 +1,7 @@
 import config from '@payload-config'
 import { GRAPHQL_POST } from '@payloadcms/next/routes'
 import { handleEndpoints, type Payload } from 'payload'
+import { checkAnswer } from './openapi'
 
 export const PASSWORD = 'not-a-real-password-1'
 export const newEmail = () => `s-${crypto.randomUUID()}@test.invalid`
@@ -48,7 +49,9 @@ export const api = async (method: string, path: string, body?: unknown, options:
     }),
   })
   const text = await res.text()
-  return { status: res.status, headers: res.headers, text, json: JSON.parse(text) }
+  const json = JSON.parse(text)
+  checkAnswer(method, path, res.status, json)
+  return { status: res.status, headers: res.headers, text, json }
 }
 
 // The app has no GraphQL route; this proves the rules would hold if one were added.

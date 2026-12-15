@@ -1,0 +1,2050 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ireland Education Centre API",
+    "version": "0.1.0",
+    "description": "Our own endpoints, and the Payload ones that student pages use. Not listed: Payload's other routes and the 2-step add-on's.\n\nBodies and answers are JSON. Any endpoint can also answer 500 with the `Error` shape when something breaks on our side. Login cookies count only on requests from our own site.\n\nThe tests compare this file with the routes in the code and with every answer they get (`test/openapi.ts`)."
+  },
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Student accounts"
+    },
+    {
+      "name": "Saved items"
+    },
+    {
+      "name": "Staff"
+    },
+    {
+      "name": "Scheduled jobs"
+    }
+  ],
+  "paths": {
+    "/accounts/sign-up": {
+      "post": {
+        "operationId": "signUp",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Make a student account",
+        "description": "Sends an email with a confirmation link. Signing up again with an address that is not confirmed yet replaces the first try. The person cannot sign in until the address is confirmed.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "dateOfBirth",
+                  "password",
+                  "privacyNotice"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "No control characters.",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "examples": [
+                      "Test Student"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "student@example.com"
+                    ]
+                  },
+                  "dateOfBirth": {
+                    "type": "string",
+                    "description": "18 or older today in Ireland, and from 1900 on.",
+                    "format": "date",
+                    "examples": [
+                      "2000-01-31"
+                    ]
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 200,
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  },
+                  "privacyNotice": {
+                    "const": true,
+                    "description": "The person says they have read the privacy notice.",
+                    "examples": [
+                      true
+                    ]
+                  },
+                  "marketingConsent": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Only `true` counts as consent."
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Trap for bots: a field people never see. Leave it out or empty. If it is filled, the answer looks the same and nothing happens.",
+                    "maxLength": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same message, so the answer never says whether the address has an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or fields are wrong (one entry per field).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/accounts/confirm": {
+      "post": {
+        "operationId": "confirmEmail",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Confirm the email address after sign-up",
+        "description": "The page must send this when a button is pressed, not when it loads, because mail scanners open links. Wrong passwords count towards the lock-out: 5 tries, then 10 minutes.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token",
+                  "password"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "From the link in the email.",
+                    "examples": [
+                      "0123456789abcdef0123456789abcdef01234567"
+                    ]
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "The password from the newest sign-up.",
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed. The person can sign in now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object; the link was used, replaced or is unknown; or the password is wrong or the account is locked (field `password`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/accounts/resend-confirmation": {
+      "post": {
+        "operationId": "resendConfirmation",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Send the confirmation link again",
+        "description": "Sends an email only if the address has an account that is not confirmed yet.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "student@example.com"
+                    ]
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Trap for bots: a field people never see. Leave it out or empty. If it is filled, the answer looks the same and nothing happens.",
+                    "maxLength": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same message, so the answer never says whether the address has an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or the email address is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/accounts/forgot-password": {
+      "post": {
+        "operationId": "forgotPassword",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Ask for a password reset link",
+        "description": "The link works for 1 hour. An account that is not confirmed yet gets the confirmation link instead. At most one email per 15 seconds per account.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "student@example.com"
+                    ]
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Trap for bots: a field people never see. Leave it out or empty. If it is filled, the answer looks the same and nothing happens.",
+                    "maxLength": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same message, so the answer never says whether the address has an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or the email address is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/accounts/reset-password": {
+      "post": {
+        "operationId": "resetPassword",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Set a new password with a reset link",
+        "description": "The page must send this when a button is pressed, not when it loads, because mail scanners open links. Ends every other login of this account and cancels a waiting email change.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token",
+                  "password"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "From the link in the email.",
+                    "examples": [
+                      "0123456789abcdef0123456789abcdef01234567"
+                    ]
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "The new password.",
+                    "minLength": 12,
+                    "maxLength": 200,
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed, and the person is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "user"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/Account"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The login cookie `payload-token` (HttpOnly, SameSite=Lax, 2 hours).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The new password is too short or too long (field `password`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link was used, has run out or is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangedMeanwhile"
+          }
+        }
+      }
+    },
+    "/accounts/login": {
+      "post": {
+        "operationId": "signIn",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Sign in",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "student@example.com"
+                    ]
+                  },
+                  "password": {
+                    "type": "string",
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "exp",
+                    "user"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "exp": {
+                      "type": "integer",
+                      "description": "When the login ends, in seconds since 1970."
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/Account"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The login cookie `payload-token` (HttpOnly, SameSite=Lax, 2 hours).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is empty.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong password, unknown email, locked, or not confirmed yet. All four give the same text, so the page must mention the 10 minute lock after 5 wrong tries and offer to send the confirmation link again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The account was deleted at the same moment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/logout": {
+      "post": {
+        "operationId": "signOut",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Sign out",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "allSessions",
+            "in": "query",
+            "description": "`true` signs out on every device.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "Clears the login cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This is a staff login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/me": {
+      "get": {
+        "operationId": "whoAmI",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Who is signed in",
+        "security": [
+          {},
+          {
+            "login": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account, or `user: null` when no student or company person is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "user",
+                    "message"
+                  ],
+                  "properties": {
+                    "user": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Account"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "const": "accounts"
+                    },
+                    "strategy": {
+                      "type": "string"
+                    },
+                    "exp": {
+                      "type": "integer",
+                      "description": "When the login ends, in seconds since 1970."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/refresh-token": {
+      "post": {
+        "operationId": "refreshLogin",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Make the login last 2 hours again",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Refreshed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "exp",
+                    "user"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "exp": {
+                      "type": "integer",
+                      "description": "When the login ends, in seconds since 1970."
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/Account"
+                    },
+                    "setCookie": {
+                      "type": "boolean"
+                    },
+                    "strategy": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The login cookie `payload-token` (HttpOnly, SameSite=Lax, 2 hours).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login was ended at the same moment, for example by a password reset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{id}": {
+      "patch": {
+        "operationId": "updateAccount",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Change your own details",
+        "description": "Other fields are ignored. Email and password have their own endpoints.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
+                  },
+                  "country": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "levelWanted": {
+                    "$ref": "#/components/schemas/LevelWanted"
+                  },
+                  "intakeWanted": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 50
+                  },
+                  "marketingConsent": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "doc"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "doc": {
+                      "$ref": "#/components/schemas/Account"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fields are wrong (one entry per field).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in, not your own account, or `password` was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangedMeanwhile"
+          }
+        }
+      }
+    },
+    "/accounts/change-password": {
+      "post": {
+        "operationId": "changePassword",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Change the password while signed in",
+        "description": "Wrong passwords count towards the lock-out. Cancels a waiting email change.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 200,
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed. Every other login of this account has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object; `currentPassword` is wrong or the account is locked; or `newPassword` is too short or too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangedMeanwhile"
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/accounts/change-email": {
+      "post": {
+        "operationId": "changeEmail",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Ask for another email address",
+        "description": "Sends a link to the new address (works for 1 hour) and a warning to the old one. The address changes when the link is confirmed.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "currentPassword"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "The new address.",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "student@example.com"
+                    ]
+                  },
+                  "currentPassword": {
+                    "type": "string",
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same message, so the answer never says whether the address has an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object; `email` is not valid or is the present one; or `currentPassword` is wrong or the account is locked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangedMeanwhile"
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/accounts/confirm-email-change": {
+      "post": {
+        "operationId": "confirmEmailChange",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Confirm the new email address",
+        "description": "The page must send this when a button is pressed, not when it loads, because mail scanners open links. No sign-in needed: the link may be opened on another device.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "From the link in the email.",
+                    "examples": [
+                      "0123456789abcdef0123456789abcdef01234567"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object; or the link was used, has run out, is unknown, or someone took the address meanwhile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/delete": {
+      "post": {
+        "operationId": "deleteAccount",
+        "tags": [
+          "Student accounts"
+        ],
+        "summary": "Delete your own account",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "examples": [
+                      "not-a-real-password"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted, at once and for good. One email confirms it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "Clears the login cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object; or `currentPassword` is wrong or the account is locked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangedMeanwhile"
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/saved-items": {
+      "get": {
+        "operationId": "listSaved",
+        "tags": [
+          "Saved items"
+        ],
+        "summary": "Your saved courses and scholarships",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of saved items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "docs",
+                    "totalDocs",
+                    "limit",
+                    "totalPages",
+                    "page",
+                    "pagingCounter",
+                    "hasPrevPage",
+                    "hasNextPage",
+                    "prevPage",
+                    "nextPage"
+                  ],
+                  "properties": {
+                    "docs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SavedItem"
+                      }
+                    },
+                    "totalDocs": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "totalPages": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pagingCounter": {
+                      "type": "integer"
+                    },
+                    "hasPrevPage": {
+                      "type": "boolean"
+                    },
+                    "hasNextPage": {
+                      "type": "boolean"
+                    },
+                    "prevPage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "nextPage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nobody is signed in, or this is a staff login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/saved-items/save": {
+      "post": {
+        "operationId": "saveItem",
+        "tags": [
+          "Saved items"
+        ],
+        "summary": "Save a course or scholarship",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "One course or one scholarship, never both.",
+                "properties": {
+                  "course": {
+                    "type": "string",
+                    "description": "Course id.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "scholarship": {
+                    "type": "string",
+                    "description": "Scholarship id.",
+                    "format": "uuid"
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "course"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "scholarship"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved, also when it already was.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or it does not name exactly one id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It does not exist or is not on the site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/saved-items/unsave": {
+      "post": {
+        "operationId": "unsaveItem",
+        "tags": [
+          "Saved items"
+        ],
+        "summary": "Remove a saved course or scholarship",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "One course or one scholarship, never both.",
+                "properties": {
+                  "course": {
+                    "type": "string",
+                    "description": "Course id.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "scholarship": {
+                    "type": "string",
+                    "description": "Scholarship id.",
+                    "format": "uuid"
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "course"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "scholarship"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Removed, also when it was not saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or it does not name exactly one id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/users/{id}/reset-2fa": {
+      "post": {
+        "operationId": "resetStaffTwoStep",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Reset the 2-step login of a staff member who lost their phone",
+        "description": "No body. The person sets up 2-step again at the next sign-in.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The staff member.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The 2-step secret and every login of that person are gone, and the reset is logged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Admin who passed 2-step in this login, or the Admin's own id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone else changed this person at the same moment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong, for example the log could not be written. Nothing was reset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{task}": {
+      "post": {
+        "operationId": "startJob",
+        "tags": [
+          "Scheduled jobs"
+        ],
+        "summary": "Start a scheduled job",
+        "description": "Called by Vercel Schedules (`vercel.json`). No body.",
+        "security": [
+          {
+            "cron": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "clear-old-logs",
+                "unconfirmed-accounts",
+                "overdue-facts-email"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job ran.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "success"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The secret is missing or wrong. A signed-in person, even an Admin, gets this too.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The job failed, or is waiting for another try.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "login": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "payload-token",
+        "description": "Set by signing in. One browser holds either a student or a staff login."
+      },
+      "twoStep": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "payload-totp",
+        "description": "Set when a staff member passes 2-step."
+      },
+      "cron": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The server's `CRON_SECRET`."
+      }
+    },
+    "parameters": {
+      "AccountId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Your own account id.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "responses": {
+      "NotJson": {
+        "description": "The content type is not `application/json`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotSignedIn": {
+        "description": "No student or company person is signed in.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ChangedMeanwhile": {
+        "description": "The account was changed at the same moment, for example by a password reset. Sign in again and retry.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooMany": {
+        "description": "More than 10 tries in this clock hour, from this address (for an email change: by this account).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait.",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "3600"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Message": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Text for the person."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "message"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "errors"
+                  ],
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "description": "One entry per wrong field.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path",
+                          "message"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "description": "The field."
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "LevelWanted": {
+        "enum": [
+          "bachelor",
+          "master",
+          "diploma",
+          "short",
+          "not_sure",
+          null
+        ]
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "email",
+          "marketingConsent",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "student",
+              "company"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "dateOfBirth": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Midnight UTC of the day. Null for company people.",
+            "format": "date-time"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "levelWanted": {
+            "$ref": "#/components/schemas/LevelWanted"
+          },
+          "intakeWanted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "marketingConsent": {
+            "type": "boolean"
+          },
+          "marketingConsentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastSigninAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dormantWarnedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "pendingEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new address that is not confirmed yet."
+          },
+          "pendingEmailExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null in the answer to a sign-in.",
+            "format": "date-time"
+          },
+          "_strategy": {
+            "type": "string",
+            "description": "How the person is signed in. Payload adds it."
+          },
+          "_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The email address is confirmed."
+          },
+          "sessions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "expiresAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "collection": {
+            "const": "accounts"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The signed-in person's own row. Closed on purpose: a new field in an answer fails the tests until it is written here."
+      },
+      "SavedItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account": {
+            "type": "string",
+            "description": "Your own account id.",
+            "format": "uuid"
+          },
+          "course": {
+            "description": "The course as the public sees it; only its id when it has left the site (show \"no longer offered\"); or null.",
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scholarship": {
+            "description": "The scholarship as the public sees it; only its id when it has left the site (show \"no longer offered\"); or null.",
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

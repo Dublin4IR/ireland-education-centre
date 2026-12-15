@@ -22,6 +22,7 @@ Planning docs live outside this repo and never go into it (D-104).
 - Staff `role`, `deactivated_at` and `totp_secret` change only through `src/staff/rules.ts`; a database trigger refuses other writes (`src/db/staffGuard.ts` says why).
 - Payload writes whole login rows back from an old read; `src/db/staleWrites.ts` turns those writes into what the request really changed. After a Payload upgrade, run `test/security.stale.test.ts` first.
 - Tables outside Payload's collections are declared in `src/db/tables.ts`. Login collections log sign-ins with `signInLog` (`src/signInLog.ts`).
+- `openapi.json` describes our endpoints and the Payload ones student pages use. Change it with the endpoint: `test/security.openapi.test.ts` fails on a missing route, and `test/openapi.ts` checks every answer that `api` and `Browser` get in any test.
 - HTTP tests with cookies and 2-step: `Browser` in `test/http.ts`.
 - `payload-totp` stays the last plugin. Public collections opt out with `custom.totp.disableAccessWrapper` and wrap the staff branch with `totpAccess` (doc 07 G13).
 - Fake data only, locally and on preview. No secrets in the repo.
