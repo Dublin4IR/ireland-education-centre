@@ -37,7 +37,7 @@ const measure = async (run: (req: PayloadRequest, explain: (query: string) => Pr
       SELECT (ARRAY['started', 'sent_to_iec', 'documents_needed', 'sent_to_university', 'offer', 'enrolled', 'refused', 'withdrawn'])[g % 8 + 1], CASE WHEN g <= 20 THEN '${studentId}'::uuid END,
         'Perf', 'perf@test.invalid', 'P', 'C', 'C', 9, 2027, jsonb_build_object('note', (SELECT string_agg(md5(g::text || i), '') FROM generate_series(1, 64) i)), now(),
         now(), 'other', now() - g * interval '1 minute' FROM generate_series(1, 9000) g`)
-    await db.execute(`INSERT INTO application_events (application_id, from_status, to_status, by_user_id) SELECT id, 'a', 'b', (SELECT id FROM users LIMIT 1) FROM applications, generate_series(1, 5) WHERE student_email = 'perf@test.invalid'`)
+    await db.execute(`INSERT INTO application_events (application_id, from_status, to_status, by_user_id, created_at) SELECT id, 'a', 'b', (SELECT id FROM users LIMIT 1), now() - interval '1 day' FROM applications, generate_series(1, 5) WHERE student_email = 'perf@test.invalid'`)
     await db.execute('ANALYZE applications; ANALYZE application_events')
     const req = await createLocalReq({}, payload)
     req.transactionID = transactionID
@@ -98,8 +98,8 @@ it('one application with a long history: each staff member is looked up once', a
     expect(doc.history!.docs!.filter((e) => typeof e === 'object' && e.byName)).not.toHaveLength(0)
   }, id)
   // Measured: 178 pages. The first query is the one above; then the application, its history and each person
-  // once, with the one of the five steps every application here has.
-  expect(got.queries, JSON.stringify(got)).toBe(3 + people.length + 1)
+  // once: the 50 steps shown are the new ones, not the five older ones every application here has.
+  expect(got.queries, JSON.stringify(got)).toBe(3 + people.length)
   expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(300)
 })
 
