@@ -265,7 +265,7 @@ export const StartForm = ({ intakes }: { intakes: { id: string; label: string }[
       {intakes.map(({ id, label }) => (
         <p key={id}>
           <label>
-            <input type="radio" name="offering" value={id} required defaultChecked={intakes.length === 1} /> {label}
+            <input type="radio" name="offering" value={id} autoComplete="off" required defaultChecked={intakes.length === 1} /> {label}
           </label>
         </p>
       ))}

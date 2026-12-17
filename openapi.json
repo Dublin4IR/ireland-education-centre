@@ -3,7 +3,7 @@
   "info": {
     "title": "Ireland Education Centre API",
     "version": "0.1.0",
-    "description": "Our own endpoints, and the Payload ones that student pages use. Not listed: Payload's other routes and the 2-step add-on's.\n\nBodies and answers are JSON, except the PDF of a data download. Any endpoint can also answer 500 with the `Error` shape when something breaks on our side. Login cookies count only on requests from our own site.\n\nThe tests compare this file with the routes in the code and with every answer they get (`test/openapi.ts`)."
+    "description": "Our own endpoints, and the Payload ones that student pages use. Not listed: Payload's other routes and the 2-step add-on's.\n\nBodies and answers are JSON, except the PDF of a data download. A student page sends the header x-iec-student with the id of the student it was made for; an endpoint that needs a signed-in student answers 403 when it differs from the session, and accepts a request without it. Any endpoint can also answer 500 with the `Error` shape when something breaks on our side. Login cookies count only on requests from our own site.\n\nThe tests compare this file with the routes in the code and with every answer they get (`test/openapi.ts`)."
   },
   "servers": [
     {

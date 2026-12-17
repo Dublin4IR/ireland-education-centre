@@ -63,7 +63,8 @@ export const ask = async (browser: Browser, address: string): Promise<Seen> => {
   try {
     const body = await browser.visit(async () => page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) } as never))
     // The layout is an async server component, so it is run here, as Next does, and not by React's test renderer.
-    return { status: 200, page: await browser.visit(() => AccountLayout({ children: OPEN[pathname] ? body : <StudentLayout>{body}</StudentLayout> })) }
+    const inner = OPEN[pathname] ? body : await browser.visit(() => StudentLayout({ children: body }))
+    return { status: 200, page: await browser.visit(() => AccountLayout({ children: inner })) }
   } catch (error) {
     const digest = String((error as { digest?: string }).digest)
     if (digest.startsWith('NEXT_REDIRECT')) return { status: 307, redirect: digest.split(';').slice(2, -2).join(';') }
@@ -102,14 +103,14 @@ export const openWindow = async () => {
   let browser = new Browser()
   const sent: string[] = []
   const answers: (((path: string) => Promise<Response>) | undefined)[] = [] // undefined: the real one
-  vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string }) => {
+  vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string; headers?: Record<string, string> }) => {
     // A page of ours, with the status Next gives it.
     if (!url.startsWith('/api/')) {
       const seen = await ask(browser, url).catch(() => ({ status: 500, redirect: undefined }))
       return Object.defineProperty(new Response(null, { status: seen.redirect ? 200 : seen.status }), 'redirected', { value: Boolean(seen.redirect) })
     }
     sent.push(`${init.method} ${url.slice(4)}`)
-    return answers.shift()?.(url) ?? browser.fetch(init.method, url.slice(4), init.body)
+    return answers.shift()?.(url) ?? browser.fetch(init.method, url.slice(4), init.body, init.headers)
   })
   const $ = <T extends HTMLElement = HTMLElement>(selector: string, at = 0): T => {
     const found = window.document.querySelectorAll(selector)[at]
