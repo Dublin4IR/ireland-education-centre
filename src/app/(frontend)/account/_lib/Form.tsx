@@ -21,10 +21,10 @@ export const call = async (path: string, body: unknown, method = 'POST'): Promis
 }
 
 // The API says "not signed in" when the database is down as well. The sign-in page tells the two apart (session.ts): it
-// fails then, and it sends someone who is still signed in on to their account.
-const sessionEnded = async () => {
+// fails then, and it sends someone who is signed in (maybe as somebody else, on this browser) on to their account.
+const sessionState = async () => {
   const page = await fetch('/account/sign-in').catch(() => null)
-  return Boolean(page?.ok && !page.redirected)
+  return !page?.ok ? 'down' : page.redirected ? 'other' : 'ended'
 }
 
 const Errors = createContext<Record<string, string>>({})
@@ -126,7 +126,8 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
     const to = answer.ok && typeof go === 'function' ? go(await answer.res.json().catch(() => ({})), pressed) : go
     if (answer.ok && to) return leave(to as string) // stays busy until the page is gone
     const refused = !answer.ok && !open && (answer.status === 401 || answer.status === 403)
-    const ended = refused && (await sessionEnded())
+    const state = refused ? await sessionState() : 'down'
+    const ended = state === 'ended'
     busy.current = false
     setSending(false)
     if (answer.ok) {
@@ -136,6 +137,7 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
       return router.refresh()
     }
     if (answer.saved) markStored(el, data)
+    if (refused && state === 'other') return setProblem({ message: text.form.otherSession })
     if (refused && !ended) return setProblem({ message: text.form.notNow })
     if (ended) {
       const signIn = signInPath(window.location.pathname + window.location.search)

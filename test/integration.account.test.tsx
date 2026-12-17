@@ -332,6 +332,25 @@ it('when the session has ended: typed text is kept and the loss is told, otherwi
   expect(await w.goes()).toBe(`/account/sign-in?next=${encodeURIComponent(`/account/saved?course=${course}`)}`)
 })
 
+it('refused while another student is signed in on this browser: not saved, told to copy and reload, no wait-and-retry, no word of the other', async () => {
+  const a = await studentBrowser(payload)
+  await w.open(a, '/account/messages')
+  w.fill({ body: 'a long story' })
+  const b = await studentBrowser(payload)
+  a.jar.clear()
+  for (const [name, value] of b.jar) a.jar.set(name, value) // somebody else signs in on the same browser
+  w.answerWith(async () => Response.json({ errors: [{ message: 'Sign in again and retry.' }] }, { status: 403 }))
+  const sent = w.sent.length
+  w.press('Send')
+  await w.says('This was not saved. Copy what you typed, then reload this page.')
+  expect(w.text()).not.toContain('try again')
+  expect(w.text()).not.toContain('not signed in')
+  expect(w.$('[role=alert]').querySelector('a')).toBeNull()
+  expect(w.assign).not.toHaveBeenCalled()
+  expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
+  expect(w.sent.length - sent).toBe(1) // the one save only
+})
+
 it('refused while the database is down: no word of a lost session, and the text stays', async () => {
   const s = await studentBrowser(payload)
   await w.open(s, '/account/messages')
@@ -348,11 +367,11 @@ it('refused while the database is down: no word of a lost session, and the text 
   expect(w.text()).not.toContain('not signed in')
   expect(w.assign).not.toHaveBeenCalled()
   expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
-  // The database is back before the second question: still signed in, so still no word of it.
+  // The database is back before the second question: somebody is signed in, so the page says copy and reload, still no word of a lost session.
   w.answerWith(async () => Response.json({ errors: [{ message: 'x' }] }, { status: 401 }))
   w.press('Send')
   await vi.waitFor(() => expect(w.button('Send').getAttribute('aria-disabled')).toBe('false'))
-  await w.says('Please wait a moment and try again.')
+  await w.says('This was not saved. Copy what you typed, then reload this page.')
   expect(w.text()).not.toContain('not signed in')
   w.press('Send')
   await w.says('Your message was sent.')
