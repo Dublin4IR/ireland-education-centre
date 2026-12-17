@@ -1,0 +1,4 @@
+partner name,course title,campus name,intake month,intake year,fee non-EU (EUR),fee EU (EUR),application deadline,source URL,checked on
+Example College,"MSc Data, Applied",Main,9,2027,"12,500.50",9000,2027-06-30,https://college.test.invalid/fees,2026-12-01
+Example College,"The ""Quoted"" Diploma",Main,1,2027,4000,,2026-12-20,https://college.test.invalid/fees,2026-12-01
+Café Université,Écologie appliquée,Cork Centre,9,2027,15000,,2027-07-01,https://cafe.test.invalid/fees,2026-12-01

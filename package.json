@@ -11,6 +11,7 @@
     "build": "next build",
     "start": "next start",
     "payload": "payload",
+    "load": "payload run scripts/load.ts --",
     "migrate": "payload migrate",
     "lint": "eslint . --max-warnings 0 && tsc --noEmit",
     "test": "vitest run",

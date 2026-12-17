@@ -1,0 +1,4 @@
+partner name,course title,level,subject,duration,mode,official course URL,visa list status,list name,source URL,checked on
+Example College,"MSc Data, Applied",Master's,Data,1 year,full-time,https://college.test.invalid/msc,on list,Fake list,https://college.test.invalid/msc,2026-12-01
+Example College,"The ""Quoted"" Diploma",Diploma,Arts,6 months,part-time,https://college.test.invalid/dip,adviser checks,,https://college.test.invalid/dip,2026-12-01
+Café Université,Écologie appliquée,Bachelor's,Science,3 years,online,https://cafe.test.invalid/eco,not on list,,https://cafe.test.invalid/eco,2026-12-01
