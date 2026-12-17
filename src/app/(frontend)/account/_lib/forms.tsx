@@ -5,12 +5,18 @@ import { useEffect, type ReactNode } from 'react'
 import { ENGLISH, PAYMENT, type Answers } from '../../../../applications/answers'
 import { call, Field, Form, Trap, type Answer } from './Form'
 import { dayIn, timeIn, useZone, ZoneNote } from './Time'
-import { recall, remember, withNext } from './next'
+import { forget, recall, remember, withNext } from './next'
 import { text } from './text'
 
 // The forms of the account pages. Each sends JSON to one endpoint of openapi.json.
 
 const f = text.fields
+// Signing in or out ends what this browser remembered for someone who signed up (next.ts).
+const andForget = async (doing: Promise<Answer>): Promise<Answer> => {
+  const answer = await doing
+  if (answer.ok) forget()
+  return answer
+}
 const ticked = (data: FormData, name: string) => data.get(name) === 'on'
 const CurrentPassword = () => <Field name="currentPassword" label={f.currentPassword} type="password" autoComplete="current-password" required />
 // The limits of src/accounts/rules.ts, so the browser says it before a try is counted.
@@ -87,7 +93,7 @@ export const ConfirmForm = ({ token }: { token: string }) => (
   </Form>
 )
 export const ResetForm = ({ token }: { token: string }) => (
-  <Form open button={text.reset.button} run={(d) => call('/accounts/reset-password', { token, password: d.get('password') })} go="/account">
+  <Form open button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go="/account">
     <Field name="password" label={f.newPassword} hint={f.passwordHint} {...newPassword} />
   </Form>
 )
@@ -113,7 +119,7 @@ export const SignInForm = ({ next }: { next: string }) => (
   <Form
     open
     button={text.signIn.button}
-    run={(d) => call('/accounts/login', { email: d.get('email'), password: d.get('password') })}
+    run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
     go={next}
     onError={
       <>
@@ -135,6 +141,7 @@ export const SignOut = ({ everywhere }: { everywhere?: boolean }) => (
   <Form
     button={everywhere ? text.profile.signOutAll : text.profile.signOut}
     run={async (): Promise<Answer> => {
+      forget()
       const answer = await call(`/accounts/logout${everywhere ? '?allSessions=true' : ''}`, {})
       if (answer.ok || answer.status !== 400) return answer
       // There was no session any more. Fine for this device; for all of them, the person has to sign in to end the others.
@@ -227,7 +234,7 @@ export const DeleteAccountForm = () => (
   <Form
     button={text.profile.removeButton}
     ask={() => text.profile.removeAsk}
-    run={(d) => call('/accounts/delete', { currentPassword: d.get('currentPassword') })}
+    run={(d) => andForget(call('/accounts/delete', { currentPassword: d.get('currentPassword') }))}
     go="/account/sign-in?done=account-deleted"
   >
     <CurrentPassword />

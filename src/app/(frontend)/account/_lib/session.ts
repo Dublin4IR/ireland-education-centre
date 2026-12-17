@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { sql } from '@payloadcms/db-postgres'
 import { headers } from 'next/headers.js'
 import { redirect } from 'next/navigation'
 import { getPayload, type Payload } from 'payload'
@@ -8,7 +9,11 @@ import { signInPath } from './next'
 
 export const whoIsHere = async (): Promise<{ payload: Payload; user: Account | User | null }> => {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: await headers() })
+  const sent = await headers()
+  const { user } = await payload.auth({ headers: sent })
+  // Payload answers "nobody" when the database is down too. Someone who sent a login cookie then gets the error page and
+  // not the sign-in form: this throws if the database still does not answer.
+  if (!user && sent.get('cookie')?.includes(`${payload.config.cookiePrefix}-token=`)) await payload.db.drizzle.execute(sql`SELECT 1`)
   return { payload, user: user as Account | User | null }
 }
 

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { takesApplications } from '../../../../../../collections/Applications'
 import { getCourse } from '../../../../../../site/data'
 import { isSlug } from '../../../../../../site/rules'
 import { CourseView } from '../../../../../../site/views'
@@ -16,5 +17,5 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function Page(props: Props) {
   const course = await load(props)
   if (!course) notFound()
-  return <CourseView course={course} />
+  return <CourseView course={course} apply={course.offerings.some((o) => takesApplications(o))} />
 }

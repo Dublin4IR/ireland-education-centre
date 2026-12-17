@@ -16,22 +16,32 @@ export const signInPath = (next: string): string => `/account/sign-in?next=${enc
 export const withNext = (path: string, next: string): string => (next === HOME ? path : `${path}${path.includes('?') ? '&' : '?'}next=${encodeURIComponent(next)}`)
 
 // A new person leaves the site to open the email, and its link knows nothing of where they came from. So this browser
-// remembers the path from the sign-up until they confirm. Checked again when read. In another browser they start at
+// remembers the path from the sign-up until they confirm, for a day at most, and any sign-in or sign-out ends it: the next
+// person at a shared device must not be sent there. Checked again when read. In another browser they start at
 // the overview, and so they do when the browser keeps nothing.
 const KEY = 'iec-next'
+const DAY = 24 * 60 * 60 * 1000
+export const forget = (): void => {
+  try {
+    window.localStorage.removeItem(KEY)
+  } catch {
+    // storage is switched off
+  }
+}
 export const remember = (next: string): void => {
   try {
-    if (next === HOME) window.localStorage.removeItem(KEY)
-    else window.localStorage.setItem(KEY, next)
+    if (next === HOME) forget()
+    else window.localStorage.setItem(KEY, `${Date.now()} ${next}`)
   } catch {
     // storage is switched off
   }
 }
 export const recall = (): string => {
   try {
-    const next = safeNext(window.localStorage.getItem(KEY))
-    window.localStorage.removeItem(KEY)
-    return next
+    const [, at, next] = window.localStorage.getItem(KEY)?.match(/^(\d+) (.*)$/) ?? []
+    forget()
+    const age = Date.now() - Number(at)
+    return age >= 0 && age < DAY ? safeNext(next) : HOME
   } catch {
     return HOME
   }

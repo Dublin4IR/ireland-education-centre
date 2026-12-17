@@ -14,6 +14,22 @@ See `CLAUDE.md`, Commands.
 
 Pull requests merge by squash, automatically once both are green (D-176).
 
+## After the first preview, and after each upgrade of Next or Payload
+
+Check that pages and API routes share one copy of Payload (`serverExternalPackages` in `next.config.mjs`). No test can see
+this: it shows only in a built site, and only when a page was opened before the first API call. Do it in both orders, each
+on a fresh start (locally `npm run build && npx next start -p 3105` with `SITE_URL=http://localhost:3105`; on Vercel right
+after a deployment):
+
+1. Page first: open `/courses`, then run the command. 2. Restart. API first: run the command, open `/courses`, run it again.
+
+```
+curl -s -X POST $SITE_URL/api/accounts/sign-up -H 'content-type: application/json' -H "origin: $SITE_URL" -d '{"email":"x"}'
+```
+
+Every answer must have `"name":"ValidationError"` and a `data.errors` list with a message for each field. An answer with
+only `"The following fields are invalid: ..."` means two copies: forms no longer show which field is wrong.
+
 ## Staff access
 
 - **First Admin:** on an empty database, `/admin` offers a form to create the first person, who always becomes an Admin. Anyone who can open the site can use it, so fill it in right after the first migration, before the address is shared. That Admin then adds the second one.

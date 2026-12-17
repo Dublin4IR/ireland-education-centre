@@ -67,13 +67,13 @@ export function Shell({ settings, footerPages, children }: { settings: Settings;
 }
 
 // Behind one switch (portal.ts). `course`: its id, so that Save and Apply open with that course.
-const Buttons = ({ course, children }: { course?: string; children?: ReactNode }) =>
+const Buttons = ({ course, apply, children }: { course?: string; apply?: boolean; children?: ReactNode }) =>
   PORTAL.open ? (
     <p>
       {children}
       {course ? (
         <>
-          <a href={PORTAL.save('course', course)}>{text.save}</a> <a href={PORTAL.apply(course)}>{text.apply}</a>{' '}
+          <a href={PORTAL.save('course', course)}>{text.save}</a> {apply ? <a href={PORTAL.apply(course)}>{text.apply}</a> : null}{' '}
         </>
       ) : null}
       <a href={PORTAL.book}>{text.book}</a>
@@ -333,7 +333,8 @@ export function PartnerView({ partner, campuses, filter, listing, now }: { partn
   )
 }
 
-export function CourseView({ course, now }: { course: CourseDoc; now?: Date }) {
+// `apply`: an intake takes applications today. The page decides it, because the course comes from the cache.
+export function CourseView({ course, apply, now }: { course: CourseDoc; apply: boolean; now?: Date }) {
   const official = safeHref(course.officialUrl)
   return (
     <>
@@ -396,7 +397,7 @@ export function CourseView({ course, now }: { course: CourseDoc; now?: Date }) {
           </div>
         </>
       ) : null}
-      <Buttons course={course.id} />
+      <Buttons course={course.id} apply={apply} />
     </>
   )
 }

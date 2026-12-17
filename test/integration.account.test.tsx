@@ -1,4 +1,5 @@
 import type { Payload } from 'payload'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { a11yProblems } from './a11y'
 import { ask, htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
@@ -8,8 +9,10 @@ import { op, publish, rich } from './facts.helpers'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { newSlot } from './portal.helpers'
-import { CoursePage, document, GuidePage, HomePage, ScholarshipsPage, seed } from './public.helpers'
+import { CoursePage, document, GuidePage, HomePage, ScholarshipsPage, routes, seed, withSettings } from './public.helpers'
+import GlobalNotFound from '../src/app/global-not-found'
 import { getCourse } from '../src/site/data'
+import { PORTAL } from '../src/site/portal'
 
 const refresh = vi.hoisted(() => vi.fn())
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -178,6 +181,41 @@ describe('from the public site', () => {
     expect(await w.goes()).toBe(wanted)
     expect(w.window.localStorage.length).toBe(0) // used once
     expect((await ask(me, wanted)).status).toBe(200)
+  })
+
+  it('with the portal switched off, no public page has a link to the account pages', async () => {
+    const s = await seed(payload)
+    const pages = async () => [...(await Promise.all(routes(s).map(([, Page, props]) => document(Page, props)))), renderToStaticMarkup(GlobalNotFound())].join('')
+    const restore = await withSettings(payload) // the pillar pages need them
+    try {
+      expect(await pages()).toContain('href="/account')
+      PORTAL.open = false
+      expect(await pages()).not.toContain('/account')
+    } finally {
+      PORTAL.open = true
+      await restore()
+    }
+  })
+
+  it('a way back left by one person is not used for the next', async () => {
+    const s = await studentBrowser(payload)
+    const leave = () => w.window.localStorage.setItem('iec-next', `${Date.now()} /courses`)
+    const left = () => w.window.localStorage.getItem('iec-next')
+    leave()
+    await w.open(new Browser(), '/account/sign-in')
+    w.fill({ email: s.email, password: 'wrong-password-123' })
+    w.press('Sign in')
+    await w.says('After 5 wrong tries')
+    expect(left()).toContain('/courses') // nobody signed in
+    w.fill({ password: PASSWORD })
+    w.press('Sign in')
+    expect(await w.goes()).toBe('/account')
+    expect(left()).toBeNull()
+    leave()
+    await w.open(s, '/account/profile')
+    w.press('Sign out')
+    await w.goes()
+    expect(left()).toBeNull()
   })
 
   it('the privacy notice is linked when it is published, and only then', async () => {

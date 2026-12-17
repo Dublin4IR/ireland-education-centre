@@ -77,6 +77,16 @@ describe('who sees a page', () => {
     await payload.db.pool.query('DELETE FROM accounts_sessions WHERE _parent_id = $1', [gone.id])
     expect((await ask(gone, '/account')).redirect).toBe(back('/account'))
   })
+  it('when the database does not answer, a student gets the error page and not the sign-in form', async () => {
+    const down = () => Promise.reject(new Error('connect ECONNREFUSED'))
+    const spies = [vi.spyOn(payload, 'findByID').mockImplementation(down), vi.spyOn(payload.db.drizzle, 'execute').mockImplementation(down as never)]
+    try {
+      for (const path of ['/account', '/account/sign-in']) await expect(ask(student, path), path).rejects.toThrow('ECONNREFUSED')
+      expect((await ask(new Browser(), '/account')).redirect).toBe(back('/account')) // no cookie, so nothing to ask
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
   it('anyone sees the pages for signing in, except that a student skips the sign-in itself', async () => {
     for (const browser of [new Browser(), student, company, adviser]) {
       for (const path of openPages) {

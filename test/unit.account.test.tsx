@@ -1,7 +1,7 @@
 import { unstable_getResponseFromNextConfig } from 'next/experimental/testing/server.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import nextConfig from '../next.config.mjs'
-import { one, recall, remember, safeNext, signInPath, withNext } from '../src/app/(frontend)/account/_lib/next'
+import { forget, one, recall, remember, safeNext, signInPath, withNext } from '../src/app/(frontend)/account/_lib/next'
 import { dayIn, timeIn } from '../src/app/(frontend)/account/_lib/Time'
 
 describe('"return to" after signing in', () => {
@@ -59,7 +59,10 @@ describe('"return to" after signing in', () => {
   })
 
   describe('kept in the browser during sign-up', () => {
-    afterEach(() => vi.unstubAllGlobals())
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
     const storage = () => {
       const kept = new Map<string, string>()
       vi.stubGlobal('window', { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } })
@@ -76,12 +79,28 @@ describe('"return to" after signing in', () => {
     it('is checked again when read', () => {
       const kept = storage()
       remember('/courses')
-      kept.set([...kept.keys()][0], '//evil.invalid')
+      for (const odd of ['//evil.invalid', 'x', '/courses', `${Date.now() + 60_000} /courses`]) {
+        kept.set('iec-next', odd.startsWith('//') ? `${Date.now()} ${odd}` : odd)
+        expect(recall(), odd).toBe('/account')
+      }
+    })
+    it('is gone after a day, and after a sign-in or sign-out', () => {
+      vi.useFakeTimers()
+      storage()
+      remember('/courses')
+      vi.advanceTimersByTime(23 * 3600_000)
+      expect(recall()).toBe('/courses')
+      remember('/courses')
+      vi.advanceTimersByTime(24 * 3600_000)
+      expect(recall()).toBe('/account')
+      remember('/courses')
+      forget()
       expect(recall()).toBe('/account')
     })
     it('a browser that keeps nothing is no error', () => {
       vi.stubGlobal('window', { get localStorage() { throw new Error('denied') } })
       expect(() => remember('/courses')).not.toThrow()
+      expect(forget).not.toThrow()
       expect(recall()).toBe('/account')
     })
   })

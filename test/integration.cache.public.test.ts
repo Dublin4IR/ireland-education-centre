@@ -5,7 +5,7 @@ import { GET as sitemap } from '../src/app/(frontend)/sitemap.xml/route'
 import { cached, forgetSeenVersion } from '../src/site/versioned'
 import { op, publish, rich } from './facts.helpers'
 import { payloadInstance } from './helpers'
-import { make, word } from './public.helpers'
+import { CoursePage, document, make, word } from './public.helpers'
 
 // A cache that behaves like Next's unstable_cache for what matters here: the key is the key parts plus the arguments,
 // a stored answer is returned as it is, and a call that throws stores nothing.
@@ -47,6 +47,29 @@ describe('a read that began before a change', () => {
     expect(await inflight).toBe('Old name') // it began before the change
     expect(await read(partner.id), 'a request after the change must not get the answer saved by the slow read').toBe('New name')
   })
+})
+
+// Whether a deadline has passed changes with the clock and not with the data, so it must not be part of what is kept.
+it('"Apply" leaves the course page when the last deadline passes, with the same kept course; "Save" stays', async () => {
+  const k = word()
+  const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid' })
+  const campus = await make(payload, 'campuses', { partner: partner.id, name: 'Main', city: 'Testville' })
+  const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+  const links = async () => [...(await document(CoursePage, { params: { partner: `u-${k}`, course: `c-${k}` } })).matchAll(/href="(\/account\/(?:saved|applications)[^"]*)"/g)].map((m) => m[1])
+  const [save, apply] = [`/account/saved?course=${course.id}`, `/account/applications/new?course=${course.id}`]
+  expect(await links(), 'no intake at all').toEqual([save])
+  await make(payload, 'offerings', { course: course.id, campus: campus.id, intakeMonth: 9, intakeYear: 2090, feeNonEuCents: 100, applicationDeadline: '2090-03-01T12:00:00.000Z' })
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime('2090-03-01T20:00:00.000Z')
+    expect(await links()).toEqual([save, apply])
+    const size = store.size
+    vi.setSystemTime('2090-03-02T09:00:00.000Z')
+    expect(await links()).toEqual([save])
+    expect(store.size, 'the same kept answers').toBe(size)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 describe('answers that found nothing are not kept', () => {
