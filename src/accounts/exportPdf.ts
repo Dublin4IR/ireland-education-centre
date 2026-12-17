@@ -8,6 +8,7 @@ import type { PersonExport } from './exportPerson'
 
 export const PDF_SIGN_INS = 100
 export const PDF_MESSAGES = 200
+export const PDF_QUOTES = 5
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 const words = (key: string) => {
@@ -34,7 +35,7 @@ const forPaper = (newest: PersonExport['messages']['newest'], applications: stri
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, consultations, applications, messages, sessions, signIns }: PersonExport): Section[] => {
+export const sections = ({ account, savedItems, consultations, applications, messages, quoteRequests, signups, sessions, signIns }: PersonExport): Section[] => {
   const aboutApplications = applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
     {
       title: `Application ${i + 1}: ${facts.course}`,
@@ -53,7 +54,7 @@ export const sections = ({ account, savedItems, consultations, applications, mes
       rows: history.map((e) => [time(e.at), e.from, e.to, e.by, show(e.note)]),
     },
   ])
-  const shown = forPaper(messages.newest, aboutApplications.flatMap((s) => s.rows.flat()))
+  const shown = forPaper(messages.newest, [...aboutApplications.flatMap((s) => s.rows.flat()), ...quoteRequests.newest.slice(0, PDF_QUOTES).flatMap((q) => [q.companyName, q.contactName, q.topicOther ?? q.topic, q.status, q.message ?? ''])])
   return [
     { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
     {
@@ -72,6 +73,18 @@ export const sections = ({ account, savedItems, consultations, applications, mes
       head: ['Sent', 'From', 'Read', 'Text'],
       rows: shown.map((m) => [time(m.sentAt), m.from === 'you' ? 'You' : `${m.senderName ?? 'Staff'} (IEC)`, m.readAt ? time(m.readAt) : 'No', m.text]),
       ...(messages.total > shown.length ? { note: `The newest ${shown.length} of ${messages.total}. The JSON file lists more.` } : {}),
+    },
+    // Step 7 of doc 07 7.2, after the messages.
+    {
+      title: 'Quote requests you sent',
+      head: ['Sent', 'Company', 'Contact', 'Team size', 'Topic', 'Status', 'Text'], // the message last: that column is the wide one
+      rows: quoteRequests.newest.slice(0, PDF_QUOTES).map((q) => [time(q.createdAt), q.companyName, q.contactName, show(q.teamSize), q.topicOther ?? q.topic, words(q.status), show(q.message)]),
+      ...(quoteRequests.total > Math.min(PDF_QUOTES, quoteRequests.newest.length) ? { note: `The newest ${Math.min(PDF_QUOTES, quoteRequests.newest.length)} of ${quoteRequests.total}. The JSON file lists more.` } : {}),
+    },
+    {
+      title: 'News sign-ups',
+      head: ['Signed up', 'List', 'Email confirmed', 'Marketing emails'],
+      rows: signups.map((s) => [time(s.createdAt), `List ${s.pillar}`, time(s.confirmedAt), show(s.marketingConsent)]),
     },
     { title: 'Sessions', head: ['Signed in', 'Ends'], rows: sessions.map((s) => [time(s.createdAt), time(s.expiresAt)]) },
     {

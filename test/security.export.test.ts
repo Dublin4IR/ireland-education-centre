@@ -121,7 +121,7 @@ describe('download my data', () => {
     await newSlot(payload, adviser.id, undefined, s.id)
     await s.post('/messages/send', { body: 'Own words' })
     const { json } = await s.post('/accounts/export', ask)
-    expect(Object.keys(json).slice(2)).toEqual(['account', 'savedItems', 'consultations', 'applications', 'messages', 'sessions', 'signIns'])
+    expect(Object.keys(json).slice(2)).toEqual(['account', 'savedItems', 'consultations', 'applications', 'messages', 'quoteRequests', 'signups', 'sessions', 'signIns'])
     expect(json).toMatchObject({ applications: [{ id, answers: ANSWERS, history: [{}, {}] }], consultations: [{ adviserName: 'adviser' }], messages: { total: 1, newest: [{ text: 'Own words' }] } })
     expect((await s.post('/accounts/export', { ...ask, format: 'pdf' })).status).toBe(200)
   })

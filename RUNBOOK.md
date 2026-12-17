@@ -80,11 +80,26 @@ deployment. On preview branches schedules are off until someone turns them on.
 - `unconfirmed-accounts`, daily 03:30: students who never confirmed their email within the retention setting.
 - `overdue-facts-email`, Monday 08:00: published facts past their review date, to every active Editor (to Admins if
   there is none). Nothing overdue, no email.
+- `delete-old-leads`, daily 03:00: quote requests and notify-me sign-ups older than the leads retention setting (12
+  months, at least 3). **Cap (doc 07 4.6 guard 3):** a run that would delete more than 50 rows or 10% of a table,
+  whichever is larger, in either table, deletes nothing, fails (so Vercel shows it), and emails every active Admin the
+  counts only (no names or addresses). It is not retried by the queue, so there is one email a night. Tomorrow's run looks
+  again. Until M11 builds the screen to confirm a paused run, the way through is: check the retention setting, and if the
+  run is right, have the engineer delete in batches. M11 also owns guard 2 (typing the number of rows when a period is
+  lowered). Neither screen exists yet.
 - `run-queued-jobs`, every 5 minutes: tries failed jobs again, up to 2 more times.
 
 To start one by hand: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/jobs/clear-old-logs`.
 A job that failed for good stays in the table `payload_jobs` with its error. Vercel does not retry a missed run: a
 missed clean-up is caught the next night, a missed Monday email has to be started by hand.
+
+## Leads (quote requests and notify-me sign-ups)
+
+- `SALES_ALERT_EMAIL`: where a new quote request is announced (a link to the staff list, no personal data in the mail).
+  Unset: nothing is sent and a warning is logged, the request is still saved. Set it in Vercel and in `.env.local`.
+- Privacy requests from people with no account: Admin with 2-step opens `/admin/leads-privacy` (find, export, delete with
+  a second step). M11 builds the screen for people with accounts.
+- Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step).
 
 ## Not set up yet
 

@@ -91,6 +91,12 @@ EXPECTED['payload-locked-documents'] = { create: STAFF, read: STAFF, update: STA
 
 // Globals: read, update, readVersions (G14). Nothing here is open to staff before 2-step, except what the public sees too.
 const ADMIN: Row = { default: 'none', admin: 'all' }
+// Leads (doc 07 4.3, 4.10): written only by the form endpoints, read by Admin and Sales (quotes) or Admin alone (sign-ups),
+// never deleted one by one (G12). Sales and Admin change a quote's status; nobody changes a sign-up.
+const SALES_AND_ADMIN: Row = { default: 'none', admin: 'all', sales: 'all' }
+EXPECTED['quote-requests'] = { create: NONE, read: SALES_AND_ADMIN, update: SALES_AND_ADMIN, delete: NONE, readVersions: NONE, unlock: NONE }
+EXPECTED.signups = { create: NONE, read: ADMIN, update: NONE, delete: NONE, readVersions: NONE, unlock: NONE }
+
 const EXPECTED_GLOBALS: Record<string, Record<string, Row>> = {
   'site-settings': { read: { default: 'all' }, update: ADMIN, readVersions: ADMIN }, // the status list has its own rule, tested below
   'retention-settings': { read: ADMIN, update: ADMIN, readVersions: ADMIN },

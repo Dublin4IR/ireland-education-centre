@@ -31,6 +31,9 @@
     },
     {
       "name": "Scheduled jobs"
+    },
+    {
+      "name": "Leads"
     }
   ],
   "paths": {
@@ -2336,6 +2339,7 @@
               "type": "string",
               "enum": [
                 "clear-old-logs",
+                "delete-old-leads",
                 "unconfirmed-accounts",
                 "overdue-facts-email"
               ]
@@ -3675,6 +3679,525 @@
           }
         }
       }
+    },
+    "/quote-requests/submit": {
+      "post": {
+        "operationId": "requestQuote",
+        "tags": [
+          "Leads"
+        ],
+        "summary": "Send a corporate quote request",
+        "description": "The topic is one of the labels staff keep in site settings, or `Other` with `topicOther`. Staff get an email that says only that a request arrived. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "companyName",
+                  "contactName",
+                  "email",
+                  "teamSize",
+                  "topic"
+                ],
+                "properties": {
+                  "companyName": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "examples": [
+                      "Example Ltd"
+                    ]
+                  },
+                  "contactName": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "examples": [
+                      "Sam Example"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "sam@example.com"
+                    ]
+                  },
+                  "teamSize": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "examples": [
+                      20
+                    ]
+                  },
+                  "topic": {
+                    "type": "string",
+                    "examples": [
+                      "Other"
+                    ]
+                  },
+                  "topicOther": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Required when `topic` is `Other`."
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Trap for bots: a field people never see. Leave it out or empty. If it is filled, the answer looks the same and nothing happens.",
+                    "maxLength": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "Form post: back to the page."
+          },
+          "400": {
+            "description": "The body is not a JSON object, or a field is wrong: one entry per field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJsonOrForm"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyForms"
+          }
+        }
+      }
+    },
+    "/signups/subscribe": {
+      "post": {
+        "operationId": "subscribeNotify",
+        "tags": [
+          "Leads"
+        ],
+        "summary": "Ask to be told when a pillar opens",
+        "description": "Pillars 2, 3 and 5. A confirmation email follows. The answer is the same whether or not the address is already listed. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "pillar",
+                  "isAdult"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "sam@example.com"
+                    ]
+                  },
+                  "pillar": {
+                    "enum": [
+                      "2",
+                      "3",
+                      "5"
+                    ],
+                    "examples": [
+                      "5"
+                    ]
+                  },
+                  "isAdult": {
+                    "const": true,
+                    "description": "The 18 or older tick."
+                  },
+                  "marketingConsent": {
+                    "type": "boolean",
+                    "description": "A separate box, unticked by default."
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Trap for bots: a field people never see. Leave it out or empty. If it is filled, the answer looks the same and nothing happens.",
+                    "maxLength": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "Form post: back to the page."
+          },
+          "400": {
+            "description": "The body is not a JSON object, or a field is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJsonOrForm"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyForms"
+          }
+        }
+      }
+    },
+    "/signups/confirm": {
+      "post": {
+        "operationId": "confirmSignup",
+        "tags": [
+          "Leads"
+        ],
+        "summary": "Confirm a sign-up address",
+        "description": "The page behind the email link shows a button that sends the token here; opening the link alone changes nothing. The same token serves both. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "From the link in the email."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed. Using the link again also answers 200.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "Form post: back to the page."
+          },
+          "400": {
+            "description": "The body is not a JSON object, or the token is wrong, used or missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJsonOrForm"
+          }
+        }
+      }
+    },
+    "/signups/unsubscribe": {
+      "post": {
+        "operationId": "unsubscribeSignup",
+        "tags": [
+          "Leads"
+        ],
+        "summary": "Leave a list: deletes the sign-up row",
+        "description": "The page behind the email link shows a button that sends the token here; opening the link alone changes nothing. The same token serves both. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "From the link in the email."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The row is deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "Form post: back to the page."
+          },
+          "400": {
+            "description": "The body is not a JSON object, or the token is wrong, used or missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJsonOrForm"
+          }
+        }
+      }
+    },
+    "/leads/counts": {
+      "get": {
+        "operationId": "leadCounts",
+        "tags": [
+          "Leads"
+        ],
+        "summary": "Counts of quote requests and sign-ups",
+        "description": "Numbers only: no names, no money. Admin, Adviser, Editor and Sales who passed 2-step. Clicks are added when they are counted.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "quotesByStatus",
+                    "signupsByPillar"
+                  ],
+                  "properties": {
+                    "quotesByStatus": {
+                      "type": "object",
+                      "required": [
+                        "new",
+                        "contacted",
+                        "won",
+                        "lost"
+                      ],
+                      "properties": {
+                        "new": {
+                          "type": "integer"
+                        },
+                        "contacted": {
+                          "type": "integer"
+                        },
+                        "won": {
+                          "type": "integer"
+                        },
+                        "lost": {
+                          "type": "integer"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "signupsByPillar": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "total",
+                          "confirmed"
+                        ],
+                        "properties": {
+                          "total": {
+                            "type": "integer"
+                          },
+                          "confirmed": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in, not one of those roles, or 2-step not passed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leads/privacy": {
+      "post": {
+        "operationId": "leadsPrivacy",
+        "tags": [
+          "Leads"
+        ],
+        "summary": "Find, export or delete what we hold for an email address with no account",
+        "description": "For someone who only sent a quote request or signed up. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company will stay with the company once companies exist.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "action",
+                  "requestCameFromThisAddress"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "sam@example.com"
+                    ]
+                  },
+                  "action": {
+                    "enum": [
+                      "find",
+                      "export",
+                      "delete"
+                    ],
+                    "examples": [
+                      "find"
+                    ]
+                  },
+                  "requestCameFromThisAddress": {
+                    "const": true,
+                    "examples": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`find`: ids and dates only. `export`: everything held. `delete`: how many rows went.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LeadsFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LeadRows"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LeadsDeleted"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or a field is wrong, or the tick is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJsonOrForm"
+          },
+          "500": {
+            "description": "Something went wrong, for example the database refused a delete. Then nothing was deleted: both tables go in one transaction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3752,6 +4275,37 @@
       },
       "TooMany": {
         "description": "Too many tries in this clock hour: more than 10 unless the endpoint says otherwise, from this address (when signed in, mostly: by this account).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait.",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "3600"
+              ]
+            }
+          }
+        }
+      },
+      "NotJsonOrForm": {
+        "description": "The content type is neither `application/json` nor `application/x-www-form-urlencoded`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooManyForms": {
+        "description": "Too many tries in this clock hour from this address (5 quote requests, 10 sign-ups).",
         "content": {
           "application/json": {
             "schema": {
@@ -4123,7 +4677,9 @@
           "sessions",
           "signIns",
           "consultations",
-          "messages"
+          "messages",
+          "quoteRequests",
+          "signups"
         ],
         "properties": {
           "exportedAt": {
@@ -4601,6 +5157,33 @@
               }
             },
             "additionalProperties": false
+          },
+          "quoteRequests": {
+            "type": "object",
+            "required": [
+              "total",
+              "newest"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "description": "All quote requests sent from the account's email address."
+              },
+              "newest": {
+                "type": "array",
+                "description": "The newest 100. Anyone can send one in another person's name, so the list is bounded like the messages, which lose room to it.",
+                "items": {
+                  "$ref": "#/components/schemas/LeadQuote"
+                }
+              }
+            }
+          },
+          "signups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadSignup"
+            },
+            "description": "News sign-ups with the account's email address."
           }
         },
         "additionalProperties": false,
@@ -4925,6 +5508,248 @@
               "null"
             ],
             "description": "Staff only, never sent to a student."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LeadQuote": {
+        "type": "object",
+        "required": [
+          "id",
+          "companyName",
+          "contactName",
+          "email",
+          "teamSize",
+          "topic",
+          "topicOther",
+          "message",
+          "status",
+          "pillar",
+          "actedOn",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "contactName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "teamSize": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "topic": {
+            "type": "string"
+          },
+          "topicOther": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "new",
+              "contacted",
+              "won",
+              "lost"
+            ]
+          },
+          "pillar": {
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ]
+          },
+          "actedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LeadSignup": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "pillar",
+          "isAdult",
+          "marketingConsent",
+          "confirmedAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "pillar": {
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ]
+          },
+          "isAdult": {
+            "type": "boolean"
+          },
+          "marketingConsent": {
+            "type": "boolean"
+          },
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LeadRows": {
+        "type": "object",
+        "required": [
+          "quoteRequests",
+          "signups"
+        ],
+        "properties": {
+          "quoteRequests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadQuote"
+            }
+          },
+          "signups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadSignup"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "description": "Quote requests and news sign-ups sent from one email address. The secret in the sign-up links is never included."
+      },
+      "LeadsFound": {
+        "type": "object",
+        "required": [
+          "quoteRequests",
+          "signups"
+        ],
+        "properties": {
+          "quoteRequests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "createdAt",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "signups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "pillar",
+                "createdAt",
+                "confirmed"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "pillar": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "confirmed": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "LeadsDeleted": {
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "object",
+            "required": [
+              "quoteRequests",
+              "signups"
+            ],
+            "properties": {
+              "quoteRequests": {
+                "type": "integer"
+              },
+              "signups": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false

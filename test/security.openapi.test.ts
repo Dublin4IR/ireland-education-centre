@@ -88,7 +88,7 @@ describe('the file and the code list the same endpoints', () => {
 })
 
 describe('security', () => {
-  const PUBLIC = ['confirmEmail', 'confirmEmailChange', 'forgotPassword', 'resendConfirmation', 'resetPassword', 'signIn', 'signUp']
+  const PUBLIC = ['confirmEmail', 'confirmEmailChange', 'confirmSignup', 'forgotPassword', 'requestQuote', 'resendConfirmation', 'resetPassword', 'signIn', 'signUp', 'subscribeNotify', 'unsubscribeSignup']
 
   it('only these need no login', () => {
     const open = operations.filter(({ operation }) => !(operation as unknown as { security: unknown[] }).security.length)

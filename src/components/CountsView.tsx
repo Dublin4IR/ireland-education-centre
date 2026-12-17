@@ -1,0 +1,47 @@
+import type { AdminViewServerProps } from 'payload'
+import { Gutter } from '@payloadcms/ui'
+import { DefaultTemplate } from '@payloadcms/next/templates'
+import { hasRole } from '../access'
+import { leadCounts } from '../leads/data'
+import { canSeeCounts, COUNT_ROLES } from '../leads/rules'
+
+// The counts screen (T1-21): numbers only, no names and no money. Admin, Adviser, Editor and Sales, with 2-step passed.
+// A custom view skips the access rules, so it asks for itself. Clicks join when the click table exists.
+export async function CountsView({ initPageResult, params, searchParams }: AdminViewServerProps) {
+  const { req, permissions, locale, visibleEntities } = initPageResult
+  const counts = canSeeCounts(req.user) ? await leadCounts(req.payload) : null
+  return (
+    <DefaultTemplate i18n={req.i18n} locale={locale} params={params} payload={req.payload} permissions={permissions} searchParams={searchParams} user={req.user ?? undefined} visibleEntities={visibleEntities}>
+      <Gutter>
+        <h1>Counts</h1>
+        {!counts ? (
+          <p>You do not have access to this page.</p>
+        ) : (
+          <>
+            <h2>Quote requests by status</h2>
+            <ul>
+              {Object.entries(counts.quotesByStatus).map(([status, n]) => (
+                <li key={status}>
+                  {status}: {n}
+                </li>
+              ))}
+            </ul>
+            <h2>News sign-ups by list</h2>
+            <ul>
+              {Object.entries(counts.signupsByPillar).map(([pillar, { total, confirmed }]) => (
+                <li key={pillar}>
+                  List {pillar}: {total} ({confirmed} confirmed)
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Gutter>
+    </DefaultTemplate>
+  )
+}
+
+// A link in the side menu, for the roles that may open it.
+export function CountsLink({ user }: { user?: { role?: string } | null }) {
+  return hasRole(user as never, ...COUNT_ROLES) ? <a href="/admin/counts">Counts</a> : null
+}

@@ -29,6 +29,11 @@ export const deletePerson = async (payload: Payload, id: string, { hash = null }
     await tx.execute(sql`DELETE FROM saved_items WHERE account_id = ${id}`)
     await tx.execute(sql`DELETE FROM messages WHERE student_id = ${id}`)
     await tx.execute(sql`DELETE FROM signin_log WHERE account_id = ${id}`)
+    // Step 7: quotes and sign-ups with this address, only for a student who confirmed it, so that opening an account
+    // with someone else's address cannot delete their sign-ups. Company accounts leave their quotes (D-153).
+    const address = sql`(SELECT lower(email) FROM accounts WHERE id = ${id} AND kind = 'student' AND _verified = true)`
+    await tx.execute(sql`DELETE FROM quote_requests WHERE email = ${address}`)
+    await tx.execute(sql`DELETE FROM signups WHERE email = ${address}`)
     await tx.execute(sql`DELETE FROM accounts WHERE id = ${id}`) // its sessions go with it
     return bookings
   })

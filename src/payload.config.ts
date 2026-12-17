@@ -10,7 +10,9 @@ import { ConsultationSlots, slotIndexes } from './collections/ConsultationSlots'
 import * as facts from './collections/facts'
 import { Media } from './collections/Media'
 import { messageChecks, Messages } from './collections/Messages'
+import { QuoteRequests, quoteIndexes } from './collections/QuoteRequests'
 import { SavedItems, savedItemChecks } from './collections/SavedItems'
+import { Signups, signupIndexes } from './collections/Signups'
 import { Users } from './collections/Users'
 import { addFormRate } from './db/formRate'
 import { guardStaleWrites } from './db/staleWrites'
@@ -21,7 +23,9 @@ import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
 import { clearOldLogs, unconfirmedAccounts } from './jobs/cleanUp'
 import { isCron, startJob } from './jobs/cron'
+import { deleteOldLeadsTask } from './jobs/leads'
 import { overdueFactsEmail } from './jobs/overdueFacts'
+import { countsEndpoint, privacyEndpoint } from './leads/endpoints'
 import { logger } from './logger'
 import { siteUrl } from './siteUrl'
 import { bindTotpToSession } from './staff/totpSession'
@@ -35,12 +39,22 @@ const env = (name: string): string => {
 }
 
 const config = buildConfig({
-  admin: { user: 'users', importMap: { baseDir: dirname } },
-  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages],
+  admin: {
+    user: 'users',
+    importMap: { baseDir: dirname },
+    components: {
+      views: {
+        counts: { Component: '/components/CountsView#CountsView', path: '/counts' },
+        leadsPrivacy: { Component: '/components/LeadsPrivacyView#LeadsPrivacyView', path: '/leads-privacy' },
+      },
+      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink'],
+    },
+  },
+  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups],
   globals: [SiteSettings, RetentionSettings],
-  endpoints: [startJob],
+  endpoints: [startJob, countsEndpoint, privacyEndpoint],
   jobs: {
-    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail],
+    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, deleteOldLeadsTask],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
   },
   secret: env('PAYLOAD_SECRET'),
@@ -53,7 +67,7 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),

@@ -1,0 +1,138 @@
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
+import type { Payload } from 'payload'
+import { cleanEmail } from '../accounts/rules'
+
+type Db = Pick<PostgresAdapter['drizzle'], 'execute'>
+
+// Everything held about one email address in the two lead tables, for the privacy tool (T1-22, doc 07 7.1) and the
+// student's own data download (7.2 step 7). Column lists are written out: a new column is not shown until added here
+// (test/security.leads.test.ts fails on one).
+export type LeadRows = {
+  quoteRequests: {
+    id: string
+    companyName: string
+    contactName: string
+    email: string
+    teamSize: number | null
+    topic: string
+    topicOther: string | null
+    message: string | null
+    status: string
+    pillar: string
+    actedOn: string | null
+    createdAt: string
+  }[]
+  signups: { id: string; email: string; pillar: string; isAdult: boolean; marketingConsent: boolean; confirmedAt: string | null; createdAt: string }[]
+}
+
+const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null)
+
+// `newestQuotes`: only that many quote requests, the newest first (the student's download has a size budget). Without it
+// all of them, oldest first.
+export const leadsOf = async (db: Db, address: string, newestQuotes?: number): Promise<LeadRows> => {
+  const email = cleanEmail(address)
+  const quotes = await db.execute<Record<string, string | number | null>>(sql`
+    SELECT id, company_name, contact_name, email, team_size, topic, topic_other, message, status, pillar, acted_on, created_at
+    FROM quote_requests WHERE email = ${email}
+    ${newestQuotes === undefined ? sql`ORDER BY created_at` : sql`ORDER BY created_at DESC, id DESC LIMIT ${newestQuotes}`}`)
+  const signups = await db.execute<Record<string, string | boolean | null>>(sql`
+    SELECT id, email, pillar, is_adult, marketing_consent, confirmed_at, created_at FROM signups WHERE email = ${email} ORDER BY created_at`)
+  return {
+    quoteRequests: quotes.rows.map((r) => ({
+      id: String(r.id),
+      companyName: String(r.company_name),
+      contactName: String(r.contact_name),
+      email: String(r.email),
+      teamSize: r.team_size === null ? null : Number(r.team_size),
+      topic: String(r.topic),
+      topicOther: (r.topic_other as string | null) ?? null,
+      message: (r.message as string | null) ?? null,
+      status: String(r.status),
+      pillar: String(r.pillar),
+      actedOn: iso(r.acted_on),
+      createdAt: iso(r.created_at)!,
+    })),
+    signups: signups.rows.map((r) => ({
+      id: String(r.id),
+      email: String(r.email),
+      pillar: String(r.pillar),
+      isAdult: r.is_adult === true,
+      marketingConsent: r.marketing_consent === true,
+      confirmedAt: iso(r.confirmed_at),
+      createdAt: iso(r.created_at)!,
+    })),
+  }
+}
+
+// Inside the caller's transaction. A quote that has become a company stays with it (doc 07 7.1): that column
+// (`company_id`) arrives with the companies table, and this statement then gains `AND company_id IS NULL`.
+export const deleteLeadsOf = async (db: Db, address: string): Promise<{ quoteRequests: number; signups: number }> => {
+  const email = cleanEmail(address)
+  const quoteRequests = (await db.execute(sql`DELETE FROM quote_requests WHERE email = ${email}`)).rowCount ?? 0
+  const signups = (await db.execute(sql`DELETE FROM signups WHERE email = ${email}`)).rowCount ?? 0
+  return { quoteRequests, signups }
+}
+
+export const eraseLeadsOf = (payload: Payload, address: string) => payload.db.drizzle.transaction((tx) => deleteLeadsOf(tx, address))
+
+const PILLARS = ['2', '3', '5'] // the lists that exist now; any other pillar with rows is added to the answer
+const STATUSES = ['new', 'contacted', 'won', 'lost']
+
+// The counts screen (T1-21): numbers only, no names and no money. Clicks join when the click table exists.
+export const leadCounts = async (payload: Payload) => {
+  const db = payload.db.drizzle
+  const quotes = await db.execute<{ status: string; n: number }>(sql`SELECT status, count(*)::int AS n FROM quote_requests GROUP BY status`)
+  const lists = await db.execute<{ pillar: string; total: number; confirmed: number }>(
+    sql`SELECT pillar, count(*)::int AS total, count(confirmed_at)::int AS confirmed FROM signups GROUP BY pillar`,
+  )
+  const quotesByStatus = Object.fromEntries(STATUSES.map((s) => [s, quotes.rows.find((r) => r.status === s)?.n ?? 0]))
+  const signupsByPillar = Object.fromEntries(
+    [...new Set([...PILLARS, ...lists.rows.map((r) => r.pillar)])].sort().map((p) => {
+      const row = lists.rows.find((r) => r.pillar === p)
+      return [p, { total: row?.total ?? 0, confirmed: row?.confirmed ?? 0 }]
+    }),
+  )
+  return { quotesByStatus, signupsByPillar }
+}
+
+type Table = 'quote_requests' | 'signups'
+type Found = { found: number; limit: number; rows: number }
+
+// Doc 07 4.6 guard 3. Carries numbers only: the message ends up in the job table and in an email. The limit is a tenth of
+// the table, so it can be 101.2; words show it rounded down (a run of 101 passes, 102 stops), the comparison uses the exact one.
+export class TooManyToDelete extends Error {
+  override name = 'TooManyToDelete'
+  constructor(public counts: Record<'quoteRequests' | 'signups', Found>) {
+    super(
+      `Nothing was deleted: the run would remove ${counts.quoteRequests.found} of ${counts.quoteRequests.rows} quote requests (limit ${Math.floor(counts.quoteRequests.limit)}) and ${counts.signups.found} of ${counts.signups.rows} sign-ups (limit ${Math.floor(counts.signups.limit)}).`,
+    )
+  }
+}
+
+const MOST_AT_ONCE = 50 // or this share of the table, whichever is larger (doc 07 4.6 guard 3)
+
+// The leads job (doc 07 4.3, D-146, D-162). Older than the limit, not "at" it: a row exactly `leadsMonths` old stays
+// until the next day's run. Un-actioned quotes count from `created_at`, answered ones from `acted_on`. A sign-up
+// counts from its confirmation, or from `created_at` if never confirmed (what "not acted on" means for a confirmed
+// one is still open, Q-023). `company_id` is left out until the companies table exists (M10).
+// The cap: more than 50 rows or a tenth of the table, whichever is larger, in either table, and the whole run is rolled
+// back. Each table is counted in the very statement that deletes from it, so the number checked is the number removed
+// even when rows arrive meanwhile. Confirming a paused run is a screen for M11; until then Admin is emailed.
+export const deleteOldLeads = async (payload: Payload, now = new Date()) => {
+  const { leadsMonths } = await payload.findGlobal({ slug: 'retention-settings' })
+  const limit = sql`${now.toISOString()}::timestamptz - make_interval(months => ${leadsMonths}::int)`
+  return payload.db.drizzle.transaction(async (tx) => {
+    const run = async (table: Table, where: ReturnType<typeof sql>): Promise<Found> => {
+      const name = sql.identifier(table)
+      const { rows } = await tx.execute<{ found: number; rows: number }>(sql`
+        WITH total AS (SELECT count(*)::int AS n FROM ${name}),
+             gone AS (DELETE FROM ${name} WHERE ${where} RETURNING 1)
+        SELECT (SELECT count(*) FROM gone)::int AS found, (SELECT n FROM total) AS rows`)
+      return { found: rows[0].found, rows: rows[0].rows, limit: Math.max(MOST_AT_ONCE, rows[0].rows / 10) }
+    }
+    const quoteRequests = await run('quote_requests', sql`(acted_on IS NULL AND created_at < ${limit}) OR acted_on < ${limit}`)
+    const signups = await run('signups', sql`coalesce(confirmed_at, created_at) < ${limit}`)
+    if (quoteRequests.found > quoteRequests.limit || signups.found > signups.limit) throw new TooManyToDelete({ quoteRequests, signups }) // rolls both back
+    return { quoteRequests: quoteRequests.found, signups: signups.found }
+  })
+}
