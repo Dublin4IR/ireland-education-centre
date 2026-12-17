@@ -6,7 +6,7 @@ import { leadCounts } from '../leads/data'
 import { canSeeCounts, COUNT_ROLES } from '../leads/rules'
 
 // The counts screen (T1-21): numbers only, no names and no money. Admin, Adviser, Editor and Sales, with 2-step passed.
-// A custom view skips the access rules, so it asks for itself. Clicks join when the click table exists.
+// A custom view skips the access rules, so it asks for itself.
 export async function CountsView({ initPageResult, params, searchParams }: AdminViewServerProps) {
   const { req, permissions, locale, visibleEntities } = initPageResult
   const counts = canSeeCounts(req.user) ? await leadCounts(req.payload) : null
@@ -31,6 +31,14 @@ export async function CountsView({ initPageResult, params, searchParams }: Admin
               {Object.entries(counts.signupsByPillar).map(([pillar, { total, confirmed }]) => (
                 <li key={pillar}>
                   List {pillar}: {total} ({confirmed} confirmed)
+                </li>
+              ))}
+            </ul>
+            <h2>Clicks on short links by kind</h2>
+            <ul>
+              {Object.entries(counts.clicksByKind).map(([kind, { total, last30Days }]) => (
+                <li key={kind}>
+                  {kind}: {total} ({last30Days} in the last 30 days)
                 </li>
               ))}
             </ul>

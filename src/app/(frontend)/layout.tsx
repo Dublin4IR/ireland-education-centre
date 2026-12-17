@@ -1,8 +1,14 @@
+import type { Metadata } from 'next'
 import type React from 'react'
+import { text } from '../../site/text'
 
-export const metadata = { title: 'Ireland Education Centre' }
+export const metadata: Metadata = { title: { default: text.siteName, template: `%s | ${text.siteName}` } }
+// Pages are made per request from cached data (site/versioned.ts), so the build needs no database and a change shows at once.
+export const dynamic = 'force-dynamic'
 
-export default function Layout({ children }: { children: React.ReactNode }) {
+// Only the document. The menu and footer are in (site)/layout.tsx, so that not-found and error pages, which Next draws
+// inside the nearest layout below this one, come out as whole pages with the menu and footer.
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>{children}</body>

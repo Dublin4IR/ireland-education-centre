@@ -1,12 +1,12 @@
-import { text } from '../../../../leads/text'
-import { TokenButton } from '../../../../leads/ui'
+import { text } from '../../../../../leads/text'
+import { TokenButton } from '../../../../../leads/ui'
 
-export const metadata = { title: text.unsubscribe.title, referrer: 'no-referrer' as const } // the token must not leak in a Referer header
+export const metadata = { title: text.unsubscribe.title, referrer: 'no-referrer' as const, robots: { index: false } } // the token must not leak in a Referer header
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { token, done, error } = await searchParams
   return (
-    <main>
+    <>
       <h1>{text.unsubscribe.title}</h1>
       {done === '1' ? (
         <p role="status">{text.unsubscribe.done}</p>
@@ -20,6 +20,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       ) : (
         <p role="alert">{text.wrongLink}</p>
       )}
-    </main>
+    </>
   )
 }

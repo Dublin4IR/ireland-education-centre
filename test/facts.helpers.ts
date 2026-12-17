@@ -50,7 +50,7 @@ export const makeRow = async (payload: Payload, slug: string): Promise<Data> => 
       }
     },
     scholarships: async () => ({ title: 'S', giver: 'partner', partner: await partner() }),
-    'cost-figures': async () => ({ area: 'Dublin', category: 'rent', amountCents: 90000, period: 'month' }),
+    'cost-figures': async () => ({ area: 'dublin', category: 'rent', accommodationType: 'shared_room', amountCents: 90000, period: 'month' }),
     essentials: async () => ({ category: 'bank', provider: 'B' }),
     'guide-pages': async () => ({ title: 'G', slug: `g-${key}`, body: rich() }),
     'visa-steps': async () => {

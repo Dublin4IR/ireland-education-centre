@@ -1,8 +1,8 @@
 import config from '@payload-config'
 import { getPayload } from 'payload'
-import { Field, Problems, Trap } from '../../../../leads/ui'
-import { text } from '../../../../leads/text'
-import { OTHER } from '../../../../leads/rules'
+import { Field, Problems, Trap } from '../../../../../leads/ui'
+import { text } from '../../../../../leads/text'
+import { OTHER } from '../../../../../leads/rules'
 
 export const metadata = { title: text.quote.title }
 export const dynamic = 'force-dynamic' // reads the topic list, which staff edit
@@ -14,7 +14,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   const topics = (trainingTopics ?? []).map((t) => t.label)
   const { labels } = text.quote
   return (
-    <main>
+    <>
       <h1>{text.quote.title}</h1>
       {query.done === '1' ? (
         <p role="status">{text.quote.done}</p>
@@ -61,6 +61,6 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
           </form>
         </>
       )}
-    </main>
+    </>
   )
 }

@@ -7,3 +7,11 @@ it('passes the path to payload-totp in x-pathname', () => {
   const res = proxy(new NextRequest('http://localhost/admin/setup-totp?back=%2Fadmin'))
   expect(res.headers.get('x-pathname')).toBe('/admin/setup-totp')
 })
+
+// A broken percent sign in the address gave a bare 500 (checked on the running site, 17 Dec 2026).
+it.each(['/pages/%ZZ', '/universities/%E0%A4%A', '/courses/%/x', '/%C0%80%'])('answers %s with 400, not 500', (path) => {
+  expect(proxy(new NextRequest(`http://localhost${path}`)).status).toBe(400)
+})
+it.each(['/pages/privacy', '/courses/a%20b/c', '/search', '/admin'])('lets %s through', (path) => {
+  expect(proxy(new NextRequest(`http://localhost${path}`)).status).toBe(200)
+})
