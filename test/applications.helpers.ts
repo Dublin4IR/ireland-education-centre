@@ -1,7 +1,7 @@
 import type { Payload } from 'payload'
 import { signedIn } from './accountItems.helpers'
 import { api } from './accounts.helpers'
-import { publish } from './facts.helpers'
+import { op, publish } from './facts.helpers'
 import { newStaff } from './helpers'
 import { Browser } from './http'
 
@@ -19,7 +19,16 @@ export const ANSWERS = {
   payment: 'family',
 }
 
-export const offering = async (payload: Payload, extra: object = {}) => (await publish(payload, 'offerings', { ...extra })).id
+// Another intake of one course for each call, so many tests do not leave thousands of partners behind: the page budgets
+// in perf.facts.test.ts are measured over what is in the table.
+let first: ReturnType<typeof publish> | undefined
+let intakes = 0
+export const offering = async (payload: Payload, extra: object = {}) => {
+  const { course, campus } = await (first ??= publish(payload, 'offerings'))
+  const n = intakes++
+  const intake = { course, campus, intakeMonth: (n % 12) + 1, intakeYear: 2028 + Math.floor(n / 12) }
+  return (await op(payload, 'create', 'offerings', { ...intake, feeNonEuCents: 1250000, sourceUrl: 'https://source.test.invalid/fact', checkedOn: '2026-12-01T12:00:00.000Z', _status: 'published', ...extra })).id
+}
 
 export const applicant = async (payload: Payload, more: object = {}) => {
   const s = await signedIn(payload, more)

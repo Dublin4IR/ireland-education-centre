@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { deletePerson } from '../src/accounts/deletePerson'
 import { ANSWERS, applicant, offering, staffBrowser } from './applications.helpers'
 import { PASSWORD, api, fakeMail, graphql, settle, waiting } from './accounts.helpers'
+import { publish } from './facts.helpers'
 import { payloadInstance } from './helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -282,7 +283,7 @@ describe('delete my account', () => {
 describe('download my data', () => {
   it('holds the applications with answers, steps and notes, in words, and no staff name', async () => {
     const [s, other] = [await applicant(payload), await applicant(payload)]
-    const id = await s.sent()
+    const id = await s.sent((await publish(payload, 'offerings')).id)
     const theirs = await other.sent()
     await adviser.change(id, { status: 'refused', statusNote: 'Grade too low' })
     const { json, text } = await s.post('/accounts/export', { format: 'json', currentPassword: PASSWORD })
