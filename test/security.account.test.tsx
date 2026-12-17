@@ -226,6 +226,40 @@ describe('a link from an email changes nothing until the button is pressed', () 
     }
   })
 
+  it('done, but the answer is lost: the page sends them to sign in, because the link works only once', async () => {
+    const [email, moved] = [newEmail(), newEmail()]
+    const visitor = new Browser()
+    const token = async (path: string, body: object, to = email) => {
+      mail.length = 0
+      expect((await visitor.send('POST', path, body)).status).toBe(200)
+      await settle()
+      return tokenIn(mail.find((m) => m.to === to))
+    }
+    const w = await openWindow()
+    const lose = async (page: string, button: string, says: string, password?: string) => {
+      await w.open(visitor, page)
+      if (password) w.fill({ password }, 'form')
+      w.answerWith(async (url) => {
+        expect((await visitor.fetch('POST', url.slice(4), JSON.stringify({ token: new URL(page, 'http://x').searchParams.get('token'), password }))).status).toBe(200)
+        throw new TypeError('Failed to fetch')
+      })
+      w.press(button)
+      await w.says(says)
+      expect(w.text()).not.toContain('try again')
+      expect(w.$('[role=alert] a').getAttribute('href')).toBe('/account/sign-in')
+    }
+    try {
+      await lose(`/account/confirm?token=${await token('/accounts/sign-up', signUpBody(email))}`, 'Confirm', 'may be confirmed all the same. Try to sign in.', 'not-a-real-password-1')
+      await lose(`/account/reset-password?token=${await token('/accounts/forgot-password', { email })}`, 'Save the new password', 'may be saved all the same. Try to sign in with it.', 'another-password-22')
+      await visitor.send('POST', '/accounts/login', { email, password: 'another-password-22' })
+      const move = await token('/accounts/change-email', { email: moved, currentPassword: 'another-password-22' }, moved)
+      await lose(`/account/confirm-email-change?token=${move}`, 'Confirm', 'may be changed all the same. Try to sign in with the new one.')
+      expect((await visitor.send('POST', '/accounts/login', { email: moved, password: 'another-password-22' })).status).toBe(200)
+    } finally {
+      await w.close()
+    }
+  })
+
   it('a new password, and a new email address', async () => {
     const s = await studentBrowser(payload)
     const visitor = new Browser()

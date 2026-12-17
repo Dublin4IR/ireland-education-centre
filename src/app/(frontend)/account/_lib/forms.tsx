@@ -88,18 +88,19 @@ export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.but
 
 // The three below act on the button only: mail scanners open the links too.
 export const ConfirmForm = ({ token }: { token: string }) => (
-  <Form open button={text.confirm.button} run={(d) => call('/accounts/confirm', { token, password: d.get('password') })} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
+  <Form open lost={text.confirm.lost} button={text.confirm.button} run={(d) => call('/accounts/confirm', { token, password: d.get('password') })} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
     <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
   </Form>
 )
 export const ResetForm = ({ token }: { token: string }) => (
-  <Form open button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go="/account">
+  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go="/account">
     <Field name="password" label={f.newPassword} hint={f.passwordHint} {...newPassword} />
   </Form>
 )
 export const ConfirmEmailForm = ({ token }: { token: string }) => (
   <Form
     open
+    lost={text.confirmChange.lost}
     button={text.confirmChange.button}
     run={() => call('/accounts/confirm-email-change', { token })}
     after={
