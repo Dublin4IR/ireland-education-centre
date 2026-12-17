@@ -58,9 +58,23 @@ export const emails = {
       `If it was not you, choose a new password now, which also cancels the change: ${link('forgot-password')}`,
     ),
   }),
+  // Nothing about what changed: the email provider keeps a copy (T1-27).
+  somethingChanged: () => ({
+    subject: 'Something changed in your account',
+    html: page('Hello,', `Something changed in your account. Sign in to see it: ${link('sign-in')}`),
+  }),
+  applicationWaits: () => ({
+    subject: 'A new application is waiting',
+    html: page('Hello,', `A student sent an application. Sign in to see it: <a href="${siteUrl}/admin/collections/applications">${siteUrl}/admin/collections/applications</a>`),
+  }),
   accountDeleted: (name: string) => ({
     subject: 'Your account was deleted',
-    html: page(hello(name), 'Your account and your saved courses were deleted, as asked. If it was not you, contact us.'),
+    html: page(
+      hello(name),
+      'Your account, your saved courses and any applications you had not sent were deleted, as asked.',
+      'Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
+      'If it was not you, contact us.',
+    ),
   }),
   emailChanged: (name: string) => ({
     subject: 'Your email address was changed',

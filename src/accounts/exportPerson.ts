@@ -1,5 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { PayloadRequest } from 'payload'
+import type { Answers } from '../applications/answers'
 import type { Account, SavedItem } from '../payload-types'
 import { siteUrl } from '../siteUrl'
 
@@ -14,6 +15,15 @@ type Row = Record<string, string | boolean | null> & {
   sign_ins: { at: string; success: boolean }[]
   sign_ins_total: number
 }
+type ApplicationRow = Record<'id' | 'partner_name' | 'course_title' | 'campus_name' | 'status' | 'created_at' | 'updated_at', string> &
+  Record<'submitted_at' | 'closed_at' | 'outcome' | 'papers_deleted_at', string | null> & {
+    intake_month: string
+    intake_year: string
+    answers: Answers | null
+    history: { at: string; from: string; to: string; by_student: boolean; note: string | null }[]
+  }
+// The words for a status, as the student sees them; the key itself if it has none.
+const label = (column: string) => sql`coalesce((SELECT label FROM site_settings_application_statuses WHERE key = ${sql.raw(column)} LIMIT 1), ${sql.raw(column)})`
 const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null)
 
 // `hash`: only while this is still the stored password. Null when it is not, or the account is gone.
@@ -52,6 +62,14 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
     }
   }
 
+  const { rows: applications } = await req.payload.db.drizzle.execute<ApplicationRow>(sql`
+    SELECT id, partner_name, course_title, campus_name, intake_month, intake_year, ${label('status')} AS status, answers,
+      submitted_at, closed_at, outcome, papers_deleted_at, created_at, updated_at,
+      (SELECT coalesce(json_agg(json_build_object('at', e.created_at, 'from', ${label('e.from_status')}, 'to', ${label('e.to_status')},
+        'by_student', e.by_account_id IS NOT NULL, 'note', e.note) ORDER BY e.created_at), '[]')
+        FROM application_events e WHERE e.application_id = applications.id) AS history
+    FROM applications WHERE student_id = ${id} ORDER BY created_at DESC`)
+
   return {
     exportedAt: new Date().toISOString(),
     privacyInformation: `Why IEC holds this data, who receives it, how long it is kept and your rights are in the privacy notice on ${siteUrl}`,
@@ -77,6 +95,25 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       passwordResetRequestedAt: iso(a.reset_password_requested_at),
     },
     savedItems: docs.map(saved),
+    // Not listed: the copies of the name and email, which are always those of the account.
+    applications: applications.map((p) => ({
+      id: p.id,
+      university: p.partner_name,
+      course: p.course_title,
+      campus: p.campus_name,
+      intakeMonth: Number(p.intake_month),
+      intakeYear: Number(p.intake_year),
+      status: p.status,
+      outcome: p.outcome,
+      startedAt: iso(p.created_at),
+      sentAt: iso(p.submitted_at),
+      closedAt: iso(p.closed_at),
+      papersDeletedAt: iso(p.papers_deleted_at),
+      updatedAt: iso(p.updated_at),
+      answers: p.answers ?? {},
+      // Who at IEC made a change is not the student's data; the note is.
+      history: p.history.map((e) => ({ at: iso(e.at), from: e.from, to: e.to, by: e.by_student ? 'you' : 'IEC', note: e.note })),
+    })),
     sessions: a.sessions.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),
     signIns: { total: a.sign_ins_total, newest: a.sign_ins.map((s) => ({ at: iso(s.at), success: s.success })) },
   }

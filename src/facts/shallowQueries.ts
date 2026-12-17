@@ -8,9 +8,14 @@ const deepPath = (path: string) => path.split(/\.|__/).length > 2
 // Every key at any level, so `and`, `or` and nested filters are covered; values are never read as paths.
 const deepWhere = (where: unknown): boolean =>
   !!where && typeof where === 'object' && Object.entries(where).some(([key, value]) => deepPath(key) || deepWhere(value))
+// A sort can be text, a list, or anything a visitor puts in the address: what is not text is refused too.
+const deepSort = (sort: unknown) => [sort ?? []].flat().some((s) => typeof s !== 'string' || s.split(',').some(deepPath))
+type Query = { where?: unknown; sort?: unknown } | false | null | undefined
+const deep = (query: Query) => !!query && (deepWhere(query.where) || deepSort(query.sort))
 
 export const shallowQueries: CollectionBeforeOperationHook = ({ args, overrideAccess, req }) => {
   if (overrideAccess || isStaff(req.user)) return
-  const { where, sort } = args as { where?: unknown; sort?: string | string[] }
-  if (deepWhere(where) || [sort ?? []].flat().some((s) => s.split(',').some(deepPath))) throw new APIError('Filters can follow one link at most.', 400, undefined, true)
+  const query = args as Query & { joins?: Record<string, Query> | false }
+  // Each join field takes a filter and a sort of its own.
+  if ([query, ...Object.values(query.joins || {})].some(deep)) throw new APIError('Filters can follow one link at most.', 400, undefined, true)
 }

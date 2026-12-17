@@ -18,6 +18,9 @@
       "name": "Saved items"
     },
     {
+      "name": "Applications"
+    },
+    {
       "name": "Staff"
     },
     {
@@ -1274,7 +1277,8 @@
           "415": {
             "$ref": "#/components/responses/NotJson"
           }
-        }
+        },
+        "description": "Saved items and unsent applications go. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn."
       }
     },
     "/saved-items": {
@@ -1575,6 +1579,645 @@
         }
       }
     },
+    "/applications": {
+      "get": {
+        "operationId": "listApplications",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Your applications",
+        "description": "Open and closed ones. An application is open while `closedAt` is null.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of applications, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "docs",
+                    "totalDocs",
+                    "limit",
+                    "totalPages",
+                    "page",
+                    "pagingCounter",
+                    "hasPrevPage",
+                    "hasNextPage",
+                    "prevPage",
+                    "nextPage"
+                  ],
+                  "properties": {
+                    "docs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Application"
+                      }
+                    },
+                    "totalDocs": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "totalPages": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pagingCounter": {
+                      "type": "integer"
+                    },
+                    "hasPrevPage": {
+                      "type": "boolean"
+                    },
+                    "hasNextPage": {
+                      "type": "boolean"
+                    },
+                    "prevPage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "nextPage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter or sort that cannot be used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nobody is signed in, or this login may not see applications (company people, Editor, Sales).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/statuses": {
+      "get": {
+        "operationId": "listStatuses",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "The words for each status",
+        "description": "In the order staff gave them. Show `label` for the `status`, `fromStatus` and `toStatus` keys.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "statuses"
+                  ],
+                  "properties": {
+                    "statuses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "label"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "examples": [
+                              "sent_to_iec"
+                            ]
+                          },
+                          "label": {
+                            "type": "string",
+                            "examples": [
+                              "Sent to IEC"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/start": {
+      "post": {
+        "operationId": "startApplication",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Start an application for one course intake",
+        "description": "At most 3 can be open at once, unsent ones included, and one for each course intake.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "offering"
+                ],
+                "properties": {
+                  "offering": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Offering id: a course at one campus and intake.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Started. The answers can follow later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "id"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "The new application."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `offering` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The intake does not exist, is not on the site, is past its deadline or has begun and gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "3 applications are open already, or one for this intake is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/applications/{id}": {
+      "get": {
+        "operationId": "readApplication",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "One of your applications",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter or sort for the history that cannot be used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nobody is signed in, or this login may not see applications (company people, Editor, Sales).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "You have no application with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{id}/answers": {
+      "post": {
+        "operationId": "saveAnswers",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Save the answers so far",
+        "description": "Only before it is sent. Send the whole set each time: it replaces what was stored. Any question may be left out.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "answers"
+                ],
+                "properties": {
+                  "answers": {
+                    "$ref": "#/components/schemas/ApplicationAnswers"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or answers are wrong (one entry per question).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "You have no application with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was already sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/applications/{id}/send": {
+      "post": {
+        "operationId": "sendApplication",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Send the application to IEC",
+        "description": "Every question but the note must be answered. It cannot be changed or taken back by the student afterwards.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "An empty object: `{}`.",
+                "required": [],
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sent. The student and IEC each get an email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or questions are still open (one entry per question).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "You have no application with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was already sent or was changed just now, or the intake takes no applications any more.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/applications/{id}/delete": {
+      "post": {
+        "operationId": "deleteApplication",
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Delete an application you have not sent",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "An empty object: `{}`.",
+                "required": [],
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted for good.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "You have no application with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was already sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
     "/users/{id}/reset-2fa": {
       "post": {
         "operationId": "resetStaffTwoStep",
@@ -1786,6 +2429,16 @@
           "type": "string",
           "format": "uuid"
         }
+      },
+      "ApplicationId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Application id.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       }
     },
     "responses": {
@@ -1877,39 +2530,59 @@
                   "type": "string"
                 },
                 "data": {
-                  "type": "object",
-                  "required": [
-                    "errors"
-                  ],
-                  "properties": {
-                    "collection": {
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "errors"
+                      ],
+                      "properties": {
+                        "collection": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "description": "One entry per wrong field.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "The field."
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "additionalProperties": false
                     },
-                    "id": {
-                      "type": "string"
-                    },
-                    "errors": {
+                    {
                       "type": "array",
-                      "description": "One entry per wrong field.",
+                      "description": "The fields a filter or sort may not use.",
                       "items": {
                         "type": "object",
                         "required": [
-                          "path",
-                          "message"
+                          "path"
                         ],
                         "properties": {
                           "path": {
-                            "type": "string",
-                            "description": "The field."
-                          },
-                          "message": {
                             "type": "string"
                           }
-                        }
+                        },
+                        "additionalProperties": false
                       }
                     }
-                  },
-                  "additionalProperties": false
+                  ]
                 }
               },
               "additionalProperties": false
@@ -2168,6 +2841,7 @@
           "privacyInformation",
           "account",
           "savedItems",
+          "applications",
           "sessions",
           "signIns"
         ],
@@ -2349,6 +3023,136 @@
               "additionalProperties": false
             }
           },
+          "applications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "university",
+                "course",
+                "campus",
+                "intakeMonth",
+                "intakeYear",
+                "status",
+                "outcome",
+                "startedAt",
+                "sentAt",
+                "closedAt",
+                "papersDeletedAt",
+                "updatedAt",
+                "answers",
+                "history"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "university": {
+                  "type": "string"
+                },
+                "course": {
+                  "type": "string"
+                },
+                "campus": {
+                  "type": "string"
+                },
+                "intakeMonth": {
+                  "type": "integer"
+                },
+                "intakeYear": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "In words."
+                },
+                "outcome": {
+                  "enum": [
+                    "offer",
+                    "refused",
+                    "withdrawn",
+                    "enrolled",
+                    "other",
+                    null
+                  ],
+                  "description": "Set when the application is closed."
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "sentAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "closedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "papersDeletedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "answers": {
+                  "$ref": "#/components/schemas/ApplicationAnswers"
+                },
+                "history": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "at",
+                      "from",
+                      "to",
+                      "by",
+                      "note"
+                    ],
+                    "properties": {
+                      "at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "enum": [
+                          "you",
+                          "IEC"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
           "sessions": {
             "type": "array",
             "items": {
@@ -2415,6 +3219,329 @@
         },
         "additionalProperties": false,
         "description": "Everything held about the person. Passwords, tokens and lock-out counters are left out."
+      },
+      "ApplicationAnswers": {
+        "type": "object",
+        "properties": {
+          "nationality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "qualification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Highest qualification."
+          },
+          "qualificationGrade": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "qualificationYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1950,
+            "description": "To next year at most."
+          },
+          "englishTest": {
+            "enum": [
+              "taken",
+              "not_yet",
+              null
+            ]
+          },
+          "englishTestName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Needed when a test was taken; dropped otherwise."
+          },
+          "englishTestScore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50,
+            "description": "Needed when a test was taken; dropped otherwise."
+          },
+          "workExperience": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "Someone without any writes so."
+          },
+          "studyGaps": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "Someone without any writes so."
+          },
+          "payment": {
+            "enum": [
+              "self",
+              "family",
+              "loan",
+              "scholarship",
+              "employer",
+              "other",
+              null
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "Optional."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "nationality": "Example",
+            "qualification": "BSc Example",
+            "qualificationGrade": "2.1",
+            "qualificationYear": 2024,
+            "englishTest": "taken",
+            "englishTestName": "Example Test",
+            "englishTestScore": "7.0",
+            "workExperience": "None",
+            "studyGaps": "None",
+            "payment": "family"
+          }
+        ]
+      },
+      "Application": {
+        "type": "object",
+        "description": "The names of the university, course and campus are those on the day it was started.",
+        "required": [
+          "id",
+          "status",
+          "student",
+          "offering",
+          "studentName",
+          "studentEmail",
+          "partnerName",
+          "courseTitle",
+          "campusName",
+          "intakeMonth",
+          "intakeYear",
+          "answers",
+          "submittedAt",
+          "closedAt",
+          "outcome",
+          "papersDeletedAt",
+          "history",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "A key from `/applications/statuses`."
+          },
+          "student": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Your own account id. Null only for staff, once the account is deleted."
+          },
+          "offering": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentName": {
+            "type": "string"
+          },
+          "studentEmail": {
+            "type": "string",
+            "format": "email"
+          },
+          "partnerName": {
+            "type": "string"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "campusName": {
+            "type": "string"
+          },
+          "intakeMonth": {
+            "type": "integer"
+          },
+          "intakeYear": {
+            "type": "integer"
+          },
+          "answers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationAnswers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was sent to IEC. Null: it can still be changed or deleted."
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while it is open. IEC can open a closed one again; then this and `outcome` are null again."
+          },
+          "outcome": {
+            "enum": [
+              "offer",
+              "refused",
+              "withdrawn",
+              "enrolled",
+              "other",
+              null
+            ],
+            "description": "Set while the application is closed."
+          },
+          "papersDeletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "history": {
+            "type": "object",
+            "description": "Newest first, 50 at most.",
+            "required": [
+              "docs",
+              "hasNextPage"
+            ],
+            "properties": {
+              "docs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "fromStatus",
+                    "toStatus",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "application": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "fromStatus": {
+                      "type": "string",
+                      "description": "The same as `toStatus` in the first entry."
+                    },
+                    "toStatus": {
+                      "type": "string",
+                      "description": "A key from `/applications/statuses`."
+                    },
+                    "byAccount": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "Your own account id when you did it, null when IEC did."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Staff only, never sent to a student."
+                    },
+                    "byUser": {
+                      "description": "Staff only, never sent to a student."
+                    },
+                    "byName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Staff only, never sent to a student."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "hasNextPage": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "statusNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Staff only, never sent to a student."
+          },
+          "loadedStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Staff only, never sent to a student."
+          }
+        },
+        "additionalProperties": false
       }
     }
   }
