@@ -8,9 +8,18 @@ import { text } from './text'
 // `saved`: it failed, but what was typed is stored.
 export type Answer = { ok: true; res: Response } | { ok: false; status: number; message: string; errors: Record<string, string>; saved?: boolean }
 
+// The student this page was made for, kept from the first draw. Not read again from props: after `router.refresh()` the
+// layout brings the id of whoever is signed in now, and the typed text is still the old student's. The server only
+// refuses when it differs from the session (PAGE_HEADER in src/accounts/endpoints.ts).
+let pageFor: string | undefined
+export const ForStudent = ({ id }: { id?: string }) => {
+  useState(() => void (pageFor = id))
+  return null
+}
+
 // One call to our own API. Never throws.
 export const call = async (path: string, body: unknown, method = 'POST'): Promise<Answer> => {
-  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
+  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...(pageFor ? { 'x-iec-student': pageFor } : {}) }, body: JSON.stringify(body) }).catch(() => null)
   if (!res) return { ok: false, status: 0, message: text.form.network, errors: {} }
   if (res.ok) return { ok: true, res }
   const error = (await res.json().catch(() => null))?.errors?.[0] as { message?: string; data?: { errors?: { path: string; message: string }[] } } | undefined
@@ -28,6 +37,9 @@ const sessionState = async () => {
 }
 
 const Errors = createContext<Record<string, string>>({})
+// A signed-in form: the browser must not fill it again with what an earlier student typed ("Back" after somebody else
+// signed in). Fields lose their autocomplete token there, on purpose, for shared computers (WCAG 1.3.5 is waived for it).
+const Signed = createContext(false)
 
 // What the student changed and did not save yet: every field that differs from its stored value. Passwords do not count:
 // they are never kept.
@@ -164,8 +176,10 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
   }
   // method="post": should the browser ever send it by itself, the fields must not be in the address.
   return (
-    <form ref={form} method="post" onSubmit={submit}>
-      <Errors value={errors}>{children}</Errors>
+    <form ref={form} method="post" autoComplete={open ? undefined : 'off'} onSubmit={submit}>
+      <Signed value={!open}>
+        <Errors value={errors}>{children}</Errors>
+      </Signed>
       <div role="alert">
         {problem ? (
           <p>
@@ -207,6 +221,7 @@ type FieldProps = {
 // A label, its control, and its hint and error tied to it.
 export const Field = ({ name, label, hint, type = 'text', value = '', checked, children, ...rest }: FieldProps) => {
   const error = useContext(Errors)[name]
+  const signed = useContext(Signed)
   const id = useId()
   // The page was read again and the stored value is another one: show it, unless the student changed this field.
   const control = useRef<Control>(null)
@@ -226,7 +241,7 @@ export const Field = ({ name, label, hint, type = 'text', value = '', checked, c
     stored.set(field, next)
   }, [value, checked])
   const described = [hint && `${id}h`, error && `${id}e`].filter(Boolean).join(' ') || undefined
-  const common = { ...rest, id, name, 'aria-describedby': described, 'aria-invalid': error ? true : undefined }
+  const common = { ...rest, autoComplete: signed && type !== 'password' ? 'off' : rest.autoComplete, id, name, 'aria-describedby': described, 'aria-invalid': error ? true : undefined }
   const size = { display: 'block', width: '100%', maxWidth: '30em', boxSizing: 'border-box' } as const
   return (
     <div style={{ margin: '1em 0' }}>

@@ -14,7 +14,7 @@ import {
 } from 'payload'
 import { adminOrOwnAccount, denyAll, ownAccount } from '../access'
 import { emails } from '../accounts/emails'
-import { accountEndpoints, PasswordIsRight } from '../accounts/endpoints'
+import { accountEndpoints, PasswordIsRight, refuseOtherPage } from '../accounts/endpoints'
 import { birthDateError, cleanEmail, nameError, passwordError } from '../accounts/rules'
 import { signInLog } from '../signInLog'
 import { siteUrl } from '../siteUrl'
@@ -28,6 +28,8 @@ const system = { create: never, update: never }
 // These rules sit on the operation, not on a route, so REST, GraphQL and server code all pass through them.
 const guard: CollectionBeforeOperationHook = async ({ args, operation, overrideAccess, req }) => {
   const data = (args as { data?: Record<string, unknown> }).data ?? {}
+
+  if (operation === 'update' && !overrideAccess) refuseOtherPage(req) // PATCH /accounts/:id: the profile form
 
   if (operation === 'forgotPassword' && !overrideAccess) throw new Forbidden(req.t) // only our endpoint, which has the limit
 

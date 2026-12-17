@@ -122,8 +122,19 @@ const forgotPassword = publicForm('/forgot-password', (req, body) => {
   }
 })
 
+export const PAGE_HEADER = 'x-iec-student'
+
+// The page says which student it was made for (`call` in account/_lib/Form.tsx). It only ever refuses: the session
+// chooses the account. Missing is allowed (the API used directly has no page; so has our own server code).
+export const refuseOtherPage = (req: PayloadRequest) => {
+  const page = req.headers?.get(PAGE_HEADER)
+  const id = accountId(req.user)
+  if (page != null && id && page !== String(id)) throw new APIError('This page was made for somebody else. Reload it.', 403)
+}
+
 const signedIn = (req: PayloadRequest): Account => {
   if (!accountId(req.user)) throw new UnauthorizedError(req.t)
+  refuseOtherPage(req)
   return req.user as unknown as Account
 }
 

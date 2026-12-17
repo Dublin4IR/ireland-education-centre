@@ -2,7 +2,7 @@ import type { Payload } from 'payload'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { a11yProblems } from './a11y'
-import { ask, htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
+import { ask, htmlOf, openWindow, studentBrowser, studentPages } from './accountPages.helpers'
 import { fakeMail, newEmail, PASSWORD, row, settle, tokenIn, waiting } from './accounts.helpers'
 import { ANSWERS, staffBrowser } from './applications.helpers'
 import { op, publish, rich } from './facts.helpers'
@@ -332,23 +332,90 @@ it('when the session has ended: typed text is kept and the loss is told, otherwi
   expect(await w.goes()).toBe(`/account/sign-in?next=${encodeURIComponent(`/account/saved?course=${course}`)}`)
 })
 
-it('refused while another student is signed in on this browser: not saved, told to copy and reload, no wait-and-retry, no word of the other', async () => {
-  const a = await studentBrowser(payload)
-  await w.open(a, '/account/messages')
-  w.fill({ body: 'a long story' })
-  const b = await studentBrowser(payload)
-  a.jar.clear()
-  for (const [name, value] of b.jar) a.jar.set(name, value) // somebody else signs in on the same browser
-  w.answerWith(async () => Response.json({ errors: [{ message: 'Sign in again and retry.' }] }, { status: 403 }))
-  const sent = w.sent.length
+it('a page made for one student is refused when another is signed in: nothing stored, no email, the right student still works', async () => {
+  const [a, b] = [await studentBrowser(payload), await studentBrowser(payload)]
+  const { course, offering, title } = await oneIntake()
+  const slot = await newSlot(payload, (await staffBrowser(payload, 'adviser')).id, `now() + interval '${600 + Math.floor(Math.random() * 10_000)} days'`)
+  const wrong = `a story for the wrong student ${Date.now()}`
+  const count = async () =>
+    JSON.stringify(
+      (await payload.db.pool.query(`SELECT (SELECT count(*) FROM messages) m, (SELECT count(*) FROM saved_items) s, (SELECT count(*) FROM applications) p, (SELECT booked_by_id FROM consultation_slots WHERE id = $1) b`, [slot])).rows,
+    )
+  const sameBrowser = (as: typeof a) => { // somebody else signs in on the browser A's tab is in
+    a.jar.clear()
+    for (const [name, value] of as.jar) a.jar.set(name, value)
+  }
+  const refused = async (page: string, fill: Record<string, string>, button: string) => {
+    a.jar.clear()
+    await a.send('POST', '/accounts/login', { email: a.email, password: PASSWORD })
+    await w.open(a, page)
+    w.fill(fill)
+    sameBrowser(b)
+    const before = await count()
+    mail.length = 0
+    w.press(button)
+    await w.says('This was not saved. Copy what you typed, then reload this page.')
+    expect(w.text()).not.toContain('try again')
+    expect(w.$('[role=alert]').querySelector('a')).toBeNull()
+    expect(w.assign).not.toHaveBeenCalled()
+    expect(await count()).toBe(before)
+    await settle()
+    expect(mail).toEqual([])
+    return before
+  }
+  await refused('/account/messages', { body: wrong }, 'Send')
+  expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe(wrong)
+  // The page read again in place after B signed in: the text is still A's, and so is the id.
+  await w.redraw('/account/messages')
   w.press('Send')
-  await w.says('This was not saved. Copy what you typed, then reload this page.')
-  expect(w.text()).not.toContain('try again')
-  expect(w.text()).not.toContain('not signed in')
-  expect(w.$('[role=alert]').querySelector('a')).toBeNull()
-  expect(w.assign).not.toHaveBeenCalled()
-  expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
-  expect(w.sent.length - sent).toBe(1) // the one save only
+  await vi.waitFor(() => expect(w.button('Send').getAttribute('aria-disabled')).toBe('false'))
+  await w.says('This was not saved.')
+  expect((await payload.db.pool.query('SELECT count(*) FROM messages WHERE body = $1', [wrong])).rows[0].count).toBe('0')
+  await refused(`/account/saved?course=${course}`, {}, `Save: ${title}`)
+  await refused(`/account/applications/new?course=${course}`, { offering }, 'Start the application')
+  await refused('/account/consultations', { slot }, 'Book')
+  // A malformed or made-up value is refused cleanly, without a server error.
+  for (const id of ['', 'x'.repeat(5000), '00000000-0000-0000-0000-000000000000', a.id.toUpperCase() + ' ']) {
+    expect((await b.fetch('POST', '/messages/send', JSON.stringify({ body: 'hi' }), { 'x-iec-student': id })).status, id).toBe(403)
+  }
+  // The profile form after a refresh in place: B's id in the path, A's in the header. Refused, and nothing changes.
+  const phone = async () => (await payload.db.pool.query('SELECT phone FROM accounts WHERE id = $1', [b.id])).rows[0].phone
+  const patch = (header: string) => b.fetch('PATCH', `/accounts/${b.id}`, JSON.stringify({ phone: '+353 1 555 0100' }), { 'x-iec-student': header })
+  const before = await phone()
+  expect((await patch(a.id)).status).toBe(403)
+  expect(await phone()).toBe(before)
+  expect((await patch(b.id)).status).toBe(200)
+  expect(await phone()).toBe('+353 1 555 0100')
+  // The right student, with the right page, still works.
+  a.jar.clear()
+  await a.send('POST', '/accounts/login', { email: a.email, password: PASSWORD })
+  await w.open(a, '/account/messages')
+  w.fill({ body: `for me ${wrong}` })
+  w.press('Send')
+  await w.says('Your message was sent.')
+  expect((await payload.db.pool.query('SELECT student_id FROM messages WHERE body = $1', [`for me ${wrong}`])).rows[0].student_id).toBe(a.id)
+})
+
+it('every signed-in form and field switches autocomplete off, except the password ones', async () => {
+  const s = await studentBrowser(payload)
+  const { course, offering } = await oneIntake()
+  const { id } = await s.post('/applications/start', { offering })
+  const pages = [...studentPages, `/account/saved?course=${course}`, `/account/applications/new?course=${course}`, `/account/applications/${id}`]
+  let forms = 0
+  for (const page of pages) {
+    const html = await htmlOf(s, page)
+    for (const tag of html.match(/<form\b[^>]*>/g) ?? []) {
+      forms++
+      expect(tag, page).toMatch(/autoComplete="off"/i)
+    }
+    for (const tag of html.match(/<(input|textarea|select)\b[^>]*>/g) ?? []) {
+      if (/type="(password|hidden)"/.test(tag)) continue
+      expect(tag, page).toMatch(/autoComplete="off"/i)
+    }
+  }
+  expect(forms).toBeGreaterThan(8)
+  // The open forms keep their tokens, for people who are not signed in.
+  expect(await htmlOf(new Browser(), '/account/sign-in')).toMatch(/autoComplete="email"/i)
 })
 
 it('refused while the database is down: no word of a lost session, and the text stays', async () => {

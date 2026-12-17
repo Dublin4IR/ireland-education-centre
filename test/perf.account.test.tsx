@@ -73,10 +73,12 @@ it('the overview, one application and the messages stay within their budgets', a
     const cases: [string, number, number, RegExp][] = [
       // Measured: 25, 100 and 11 pages.
       // address, pages at most, queries at most besides the shell's, proof that the rows were there
-      ['/account', 60, 5, /See or cancel it.*Open applications.*(offer|Offer).*25 or more unread/s],
-      [`/account/applications/${one}`, 200, 5, /Steps(.*<time){8}/s],
-      ['/account/messages', 40, 2, /Older messages/],
+      ['/account', 60, 6, /See or cancel it.*Open applications.*(offer|Offer).*25 or more unread/s],
+      [`/account/applications/${one}`, 200, 6, /Steps(.*<time){8}/s],
+      ['/account/messages', 60, 3, /Older messages/],
     ]
+    // The student layout asks who is here too (the sign-in check, once more here; once in real life: React's `cache` keeps
+    // it for the request), so each count below has one more than the page itself needs.
     // The menu and footer: the site's version twice (once in real life: React keeps it for the request), the settings
     // and the list of legal pages (both from the site's cache in real life). Counted apart from what each page asks.
     const shell = await visit('/account/forgot-password')
@@ -97,4 +99,32 @@ it('the overview, one application and the messages stay within their budgets', a
     await c.query('ROLLBACK')
     c.release()
   }
+})
+
+// The page id the server compares is read from a header: no query of its own, for the right student or the wrong one.
+it('the student id a page sends costs the server no query', async () => {
+  const c = (await payload.db.pool.connect()) as unknown as Client
+  let proto = Object.getPrototypeOf(c)
+  while (!Object.hasOwn(proto, 'query')) proto = Object.getPrototypeOf(proto)
+  c.release()
+  const real = proto.query as Client['query']
+  const used = async (more: Record<string, string>) => {
+    let n = 0
+    const spy = vi.spyOn(proto, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      n++
+      return real.apply(this, args as never)
+    })
+    try {
+      const res = await student.fetch('POST', '/messages/read', JSON.stringify({ upTo: '00000000-0000-0000-0000-000000000000' }), more)
+      return { n, status: res.status }
+    } finally {
+      spy.mockRestore()
+    }
+  }
+  const without = await used({})
+  const right = await used({ 'x-iec-student': student.id })
+  expect(right.n).toBe(without.n)
+  const wrong = await used({ 'x-iec-student': '00000000-0000-0000-0000-000000000000' })
+  expect(wrong.status).toBe(403)
+  expect(wrong.n).toBeLessThanOrEqual(without.n)
 })

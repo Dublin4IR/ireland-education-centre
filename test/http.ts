@@ -51,9 +51,9 @@ export class Browser {
     return current.run(this, run)
   }
 
-  async fetch(method: string, path: string, body?: string) {
+  async fetch(method: string, path: string, body?: string, more: Record<string, string> = {}) {
     // The address only counts when a test sets VERCEL (src/db/formRate.ts).
-    const headers = this.headers({ 'content-type': 'application/json', 'x-vercel-forwarded-for': this.address })
+    const headers = this.headers({ 'content-type': 'application/json', 'x-vercel-forwarded-for': this.address, ...more })
     const request = new Request(`http://localhost/api${path}`, { method, headers, body })
     const res = await this.visit(() => handleEndpoints({ config, request }))
     for (const line of res.headers.getSetCookie()) {
