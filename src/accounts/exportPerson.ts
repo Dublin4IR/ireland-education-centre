@@ -2,6 +2,7 @@ import { sql } from '@payloadcms/db-postgres'
 import type { PayloadRequest } from 'payload'
 import type { Answers } from '../applications/answers'
 import type { Account, SavedItem } from '../payload-types'
+import { leadsOf } from '../leads/data'
 import { siteUrl } from '../siteUrl'
 
 // Everything held about a person, for themselves (doc 07 7.2, T1-33; GDPR Articles 15 and 20). Grows with deletePerson:
@@ -12,6 +13,9 @@ export const MAX_SIGN_INS = 10_000
 // Same reason: the newest messages, up to this many bytes of text, less what the applications take. Line breaks and quotes
 // take two bytes each in JSON.
 export const MAX_MESSAGE_BYTES = 900_000
+// Quote requests with this address are bounded the same way: anyone can send one in a stranger's name, so there is no
+// natural limit. The newest, up to this many; each holds up to 2,000 letters of 3 bytes. They take from the room of the messages.
+export const MAX_QUOTES = 100
 const ONE_MESSAGE = 15_000 // 5,000 letters of 3 bytes, the most one can take, so the newest is always there
 
 type Row = Record<string, string | boolean | null> & {
@@ -77,7 +81,12 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
         'by_student', e.by_account_id IS NOT NULL, 'note', e.note) ORDER BY e.created_at), '[]')
         FROM application_events e WHERE e.application_id = applications.id) AS history
     FROM applications WHERE student_id = ${id} ORDER BY created_at DESC`)
-  const room = Math.max(ONE_MESSAGE, MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(applications)))
+  // Quotes and sign-ups with this address (doc 07 7.2 step 7): the same rule as the delete, a confirmed student only.
+  const ours = a.kind === 'student' && a._verified === true
+  const address = String(a.email).toLowerCase()
+  const leads = ours ? await leadsOf(req.payload.db.drizzle, address, MAX_QUOTES) : { quoteRequests: [], signups: [] }
+  const quoteTotal = ours ? (await req.payload.db.drizzle.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM quote_requests WHERE email = ${address}`)).rows[0].n : 0
+  const room = Math.max(ONE_MESSAGE, MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(applications)) - Buffer.byteLength(JSON.stringify(leads)))
   const { rows: messages } = await req.payload.db.drizzle.execute<{ created_at: string; own: boolean; staff: string | null; body: string; read_at: string | null }>(sql`
     SELECT * FROM (
       SELECT m.id, m.created_at, m.sender_account_id IS NOT NULL AS own, u.name AS staff, m.body, m.read_at,
@@ -142,6 +151,9 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       total,
       newest: messages.map((m) => ({ from: m.own ? 'you' : 'iec', senderName: m.staff, sentAt: iso(m.created_at), readAt: iso(m.read_at), text: m.body })),
     },
+    // Doc 07 7.2 step 7, after the messages: the same address, a confirmed student only.
+    quoteRequests: { total: quoteTotal, newest: leads.quoteRequests },
+    signups: leads.signups,
     sessions: a.sessions.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),
     signIns: { total: a.sign_ins_total, newest: a.sign_ins.map((s) => ({ at: iso(s.at), success: s.success })) },
   }

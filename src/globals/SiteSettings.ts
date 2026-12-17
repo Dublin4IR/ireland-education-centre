@@ -59,6 +59,29 @@ export const SiteSettings: GlobalConfig = {
       ],
     },
     {
+      // The topics on the corporate quote form (D-200, doc 07 4.6). "Other" is always offered by the form itself.
+      // Empty to start with: the real list is typed in the admin panel after the owner has checked it.
+      name: 'trainingTopics',
+      type: 'array',
+      maxRows: 50,
+      admin: { description: 'Topics shown on the corporate quote form. The form adds "Other" by itself.' },
+      validate: (rows) => {
+        const labels = ((rows ?? []) as { label?: string }[]).map((r) => (r.label ?? '').trim().toLowerCase())
+        if (repeated(labels)) return 'Each topic can be listed once.'
+        return !labels.includes('other') || 'Leave out "Other": the form adds it.'
+      },
+      fields: [
+        {
+          name: 'label',
+          type: 'text',
+          required: true,
+          maxLength: 100,
+          // Spaces at the ends and runs of spaces are tidied, so the label on the page is the label that is stored.
+          hooks: { beforeValidate: [({ value }) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value)] },
+        },
+      ],
+    },
+    {
       name: 'applicationStatuses',
       type: 'array',
       // Signed-in staff only, with 2-step passed. Students get the labels from GET /api/applications/statuses.

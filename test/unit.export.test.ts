@@ -1,6 +1,6 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
-import { exportPdf, PDF_MESSAGES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
+import { exportPdf, PDF_MESSAGES, PDF_QUOTES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
 import type { PersonExport } from '../src/accounts/exportPerson'
 
 const started = vi.hoisted(() => [] as ExecFileOptions[])
@@ -17,6 +17,8 @@ const person = (account: object = {}, more: object = {}) =>
     account: { name: 'Test Student', dateOfBirth: '2000-01-31', phone: null, marketingConsent: false, lastSigninAt: AT, ...account },
     savedItems: [],
     applications: [],
+    quoteRequests: { total: 0, newest: [] },
+    signups: [],
     sessions: [],
     signIns: { total: 0, newest: [] },
     consultations: [],
@@ -40,9 +42,9 @@ it('says so when a saved item has left the site, and when sign-ins are cut', () 
   const newest = Array.from({ length: PDF_SIGN_INS + 1 }, () => ({ at: AT, success: true }))
   const all = sections(person({}, { savedItems: [{ kind: 'course', id: null, title: null, savedAt: AT }], signIns: { total: 5000, newest } }))
   expect(all[1].rows[0].slice(0, 2)).toEqual(['Course', 'No longer offered'])
-  expect(all.map((s) => s.title)).toEqual(['Your account', 'Saved courses and scholarships', 'Consultations', 'Applications', 'Messages', 'Sessions', 'Sign-ins'])
-  expect(all[6].rows).toHaveLength(PDF_SIGN_INS)
-  expect(all[6].note).toContain('100 of 5000')
+  expect(all.map((s) => s.title)).toEqual(['Your account', 'Saved courses and scholarships', 'Consultations', 'Applications', 'Messages', 'Quote requests you sent', 'News sign-ups', 'Sessions', 'Sign-ins'])
+  expect(all[8].rows).toHaveLength(PDF_SIGN_INS)
+  expect(all[8].note).toContain('100 of 5000')
 })
 
 it('prints each application with every question, its steps and the notes', () => {
@@ -98,4 +100,15 @@ it('uses a shipped font for each script', async () => {
   for (const [name, font] of [['মোহাম্মদ', 'Bengali'], ['श्रीकृष्ण', 'Devanagari'], ['محمد عبد الله', 'Arabic'], ['王小明 歐陽龘', 'SC']]) {
     expect(await pdf(name), font).toContain(`NotoSans${font}-Regular`)
   }
+})
+
+it('lists the quote requests and sign-ups after the messages, newest few on paper, and says when it cut', () => {
+  const quote = { id: 'q', companyName: 'Example Ltd', contactName: 'Sam', email: 'a@test.invalid', teamSize: 5, topic: 'Other', topicOther: null, message: 'Hello', status: 'new', pillar: '4', actedOn: null, createdAt: AT }
+  const all = sections(person({}, { quoteRequests: { total: 40, newest: Array.from({ length: 12 }, () => quote) }, signups: [{ id: 's', email: 'a@test.invalid', pillar: '5', isAdult: true, marketingConsent: true, confirmedAt: null, createdAt: AT }] }))
+  const quotes = all.find((s) => s.title === 'Quote requests you sent')!
+  expect(all.map((s) => s.title).slice(4, 7)).toEqual(['Messages', 'Quote requests you sent', 'News sign-ups'])
+  expect(quotes.rows).toHaveLength(PDF_QUOTES)
+  expect(quotes.note).toBe(`The newest ${PDF_QUOTES} of 40. The JSON file lists more.`)
+  expect(quotes.rows[0].at(-1)).toBe('Hello') // the message is in the wide, last column
+  expect(all.find((s) => s.title === 'News sign-ups')!.rows).toEqual([[expect.any(String), 'List 5', 'Not given', 'Yes']])
 })

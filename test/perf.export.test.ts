@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { exportPdf } from '../src/accounts/exportPdf'
-import { exportPerson, MAX_MESSAGE_BYTES, MAX_SIGN_INS } from '../src/accounts/exportPerson'
+import { exportPerson, MAX_MESSAGE_BYTES, MAX_QUOTES, MAX_SIGN_INS } from '../src/accounts/exportPerson'
 import { newAccount } from './accounts.helpers'
 import { ANSWERS } from './applications.helpers'
 import { publish } from './facts.helpers'
@@ -37,8 +37,9 @@ const q = async (text: string, values: unknown[] = []) => (await payload.db.pool
 
 // An account someone attacks for months (its sign-in log has no limit), that also saved 2,000 courses, wrote 1,000
 // messages of the greatest length, and sent 10 applications (3 can be
-// open at once) with the longest answers and 10 steps each with the longest notes.
-it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages and 10 full applications stay under 3 seconds, 300 MB in the server, 300 MB in the PDF process and the 4.5 MB answer limit', async () => {
+// open at once) with the longest answers and 10 steps each with the longest notes. Anyone can send a quote request in
+// this address's name, so 300 of them with the longest message (2,000 letters of 3 bytes) are sent, and 3 sign-ups.
+it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full applications and 300 long quote requests stay under 3 seconds, 300 MB in the server, 300 MB in the PDF process and the 4.5 MB answer limit', async () => {
   const { id } = await newAccount(payload)
   const course = await publish(payload, 'courses')
   const mark = `perf-export-${id}`
@@ -53,6 +54,10 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages and 10 full a
     await q(`WITH a AS (INSERT INTO applications (student_id, status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, answers, submitted_at, closed_at, outcome)
         SELECT $1, 'refused', 'Test', $2, 'Partner', 'MSc Data', 'Dublin', 9, 2028, $3, now(), now(), 'refused' FROM generate_series(1, 10) RETURNING id)
       INSERT INTO application_events (application_id, from_status, to_status, note) SELECT a.id, 'offer', 'refused', repeat('A "word" ', 55) FROM a, generate_series(1, 10)`, [id, mark, JSON.stringify(answers)])
+    const [{ email }] = await q('SELECT email FROM accounts WHERE id = $1', [id])
+    await q(`INSERT INTO quote_requests (company_name, contact_name, email, team_size, topic, message, created_at)
+      SELECT 'Perf Ltd', 'Perf Person', lower($1), 20, 'Other', repeat('€', 2000), now() - g * interval '1 minute' FROM generate_series(1, 300) g`, [email])
+    await q(`INSERT INTO signups (email, pillar, is_adult, unsubscribe_token_hash) SELECT lower($1), p::enum_signups_pillar, true, $2 || p FROM unnest(ARRAY['2','3','5']) p`, [email, mark])
     const req = await createLocalReq({ user: { id, collection: 'accounts' } as never }, payload)
     const memory = process.memoryUsage.rss()
     const start = performance.now()
@@ -69,8 +74,12 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages and 10 full a
     expect(data.savedItems).toHaveLength(2000)
     expect(data.applications.map((a) => a.history.length)).toEqual(Array(10).fill(10))
     expect(data.messages.total).toBe(1000)
+    expect(data.quoteRequests.total).toBe(300)
+    expect(data.quoteRequests.newest).toHaveLength(MAX_QUOTES)
+    expect(data.signups).toHaveLength(3)
     // What the applications take is left out of the messages. The stored rows are written a little shorter than the exported ones.
-    const fit = Math.floor((MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(data.applications))) / 4500)
+    const leads = JSON.stringify({ quoteRequests: data.quoteRequests.newest, signups: data.signups })
+    const fit = Math.floor((MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(data.applications)) - Buffer.byteLength(leads)) / 4500)
     expect(Math.abs(data.messages.newest.length - fit), `${data.messages.newest.length} of ${fit}`).toBeLessThanOrEqual(2)
     expect(data.savedItems[0].title, 'read as the student').toBeTruthy()
     expect(json, measured).toBeLessThan(2_500_000)
@@ -85,6 +94,8 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages and 10 full a
     await q('DELETE FROM applications WHERE student_id = $1', [id])
     await q('DELETE FROM messages WHERE student_id = $1', [id])
     await q('DELETE FROM saved_items WHERE account_id = $1', [id])
+    await q('DELETE FROM quote_requests WHERE company_name = $1 AND contact_name = $2', ['Perf Ltd', 'Perf Person'])
+    await q('DELETE FROM signups WHERE unsubscribe_token_hash LIKE $1 || $2', [mark, '%'])
     await q(`DELETE FROM courses WHERE slug LIKE $1 || '-%'`, [mark])
   }
 })

@@ -87,6 +87,8 @@ export interface Config {
     'application-events': ApplicationEvent;
     'consultation-slots': ConsultationSlot;
     messages: Message;
+    'quote-requests': QuoteRequest;
+    signups: Signup;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -119,6 +121,8 @@ export interface Config {
     'application-events': ApplicationEventsSelect<false> | ApplicationEventsSelect<true>;
     'consultation-slots': ConsultationSlotsSelect<false> | ConsultationSlotsSelect<true>;
     messages: MessagesSelect<false> | MessagesSelect<true>;
+    'quote-requests': QuoteRequestsSelect<false> | QuoteRequestsSelect<true>;
+    signups: SignupsSelect<false> | SignupsSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -148,6 +152,7 @@ export interface Config {
       'clear-old-logs': TaskClearOldLogs;
       'unconfirmed-accounts': TaskUnconfirmedAccounts;
       'overdue-facts-email': TaskOverdueFactsEmail;
+      'delete-old-leads': TaskDeleteOldLeads;
       inline: {
         input: unknown;
         output: unknown;
@@ -648,6 +653,40 @@ export interface Message {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "quote-requests".
+ */
+export interface QuoteRequest {
+  id: string;
+  companyName: string;
+  contactName: string;
+  email: string;
+  teamSize?: number | null;
+  topic: string;
+  topicOther?: string | null;
+  message?: string | null;
+  status: 'new' | 'contacted' | 'won' | 'lost';
+  actedOn?: string | null;
+  createdAt: string;
+  pillar: '1' | '2' | '3' | '4' | '5';
+  updatedAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "signups".
+ */
+export interface Signup {
+  id: string;
+  email: string;
+  pillar: '1' | '2' | '3' | '4' | '5';
+  isAdult: boolean;
+  marketingConsent: boolean;
+  confirmedAt?: string | null;
+  unsubscribeTokenHash: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts".
  */
 export interface TotpAttempt {
@@ -724,7 +763,7 @@ export interface PayloadJob {
     | {
         executedAt: string;
         completedAt: string;
-        taskSlug: 'inline' | 'clear-old-logs' | 'unconfirmed-accounts' | 'overdue-facts-email';
+        taskSlug: 'inline' | 'clear-old-logs' | 'unconfirmed-accounts' | 'overdue-facts-email' | 'delete-old-leads';
         taskID: string;
         input?:
           | {
@@ -757,7 +796,7 @@ export interface PayloadJob {
         id?: string | null;
       }[]
     | null;
-  taskSlug?: ('inline' | 'clear-old-logs' | 'unconfirmed-accounts' | 'overdue-facts-email') | null;
+  taskSlug?: ('inline' | 'clear-old-logs' | 'unconfirmed-accounts' | 'overdue-facts-email' | 'delete-old-leads') | null;
   queue?: string | null;
   waitUntil?: string | null;
   processing?: boolean | null;
@@ -846,6 +885,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'messages';
         value: string | Message;
+      } | null)
+    | ({
+        relationTo: 'quote-requests';
+        value: string | QuoteRequest;
+      } | null)
+    | ({
+        relationTo: 'signups';
+        value: string | Signup;
       } | null);
   globalSlug?: string | null;
   user:
@@ -1263,6 +1310,38 @@ export interface MessagesSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "quote-requests_select".
+ */
+export interface QuoteRequestsSelect<T extends boolean = true> {
+  companyName?: T;
+  contactName?: T;
+  email?: T;
+  teamSize?: T;
+  topic?: T;
+  topicOther?: T;
+  message?: T;
+  status?: T;
+  actedOn?: T;
+  createdAt?: T;
+  pillar?: T;
+  updatedAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "signups_select".
+ */
+export interface SignupsSelect<T extends boolean = true> {
+  email?: T;
+  pillar?: T;
+  isAdult?: T;
+  marketingConsent?: T;
+  confirmedAt?: T;
+  unsubscribeTokenHash?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts_select".
  */
 export interface TotpAttemptsSelect<T extends boolean = true> {
@@ -1361,6 +1440,15 @@ export interface SiteSetting {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Topics shown on the corporate quote form. The form adds "Other" by itself.
+   */
+  trainingTopics?:
+    | {
+        label: string;
+        id?: string | null;
+      }[]
+    | null;
   applicationStatuses?:
     | {
         /**
@@ -1429,6 +1517,12 @@ export interface SiteSettingsSelect<T extends boolean = true> {
         brandName?: T;
         id?: T;
       };
+  trainingTopics?:
+    | T
+    | {
+        label?: T;
+        id?: T;
+      };
   applicationStatuses?:
     | T
     | {
@@ -1489,6 +1583,14 @@ export interface TaskUnconfirmedAccounts {
  * via the `definition` "TaskOverdue-facts-email".
  */
 export interface TaskOverdueFactsEmail {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskDelete-old-leads".
+ */
+export interface TaskDeleteOldLeads {
   input?: unknown;
   output?: unknown;
 }
