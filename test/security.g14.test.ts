@@ -68,6 +68,10 @@ EXPECTED.applications = {
   unlock: { default: 'none' },
 }
 EXPECTED['application-events'] = { ...EXPECTED.applications, update: { default: 'none' } }
+// Written only by endpoints (G12, 4.10), and students read through endpoints too: test/security.portal.test.ts.
+const CLOSED = { create: { default: 'none' }, update: { default: 'none' }, delete: { default: 'none' }, readVersions: { default: 'none' }, unlock: { default: 'none' } } as const
+EXPECTED['consultation-slots'] = { ...CLOSED, read: { default: 'none', admin: 'all', adviser: 'own' } }
+EXPECTED.messages = { ...CLOSED, read: { default: 'none', admin: 'all', adviser: 'all' } }
 EXPECTED.media = content('all')
 EXPECTED['short-links'] = content('none')
 // G13: the only operations open without signing in. Checked against the config below.

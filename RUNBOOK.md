@@ -35,7 +35,7 @@ After the first deployment, check that a visitor cannot choose their own address
 different made-up `x-vercel-forwarded-for` each time. The 11th must answer 429.
 
 Forms that take an email (sign-up, resend, forgot password, change email) answer first and work after. If someone says
-no email came, look in the log for `accounts: work after the answer failed`.
+no email came, look in the log for `work after the answer failed`.
 
 The form limit is 10 calls an hour per address and form. To clear it: `DELETE FROM form_rate;`
 
@@ -51,6 +51,24 @@ has them right. To add a script, put its Noto font in that folder and its name i
   every PDF means the process cannot start.
 - After the first deployment, download one PDF there. It needs that script, a 50 MB library and the fonts inside the
   function (`next.config.mjs`), and Vercel's limit is 250 MB.
+
+## Consultations and messages
+
+Advisers and Admins work at `/admin/collections/consultation-slots` and `/admin/collections/messages`.
+
+- **Open times:** a date, a start, an end (Irish time) and one Google Meet link. The server makes one time per 30 minutes.
+  They share the link, so let students in one by one. To correct a time, withdraw it and open it again.
+- **Book or cancel for a student** who phones or writes: under a free time, with the exact email address of their account,
+  or from their message thread. The same limits count as for the student. Both the student and the Adviser get an email.
+  The page then says which staff member booked it; who cancelled is not recorded. 30 booking tries an hour per staff member.
+- **Someone leaves:** their page refuses "Deactivated At", or a role other than Adviser or Admin, while they have booked
+  times to come: they are all under "Booked" on the Consultations page. An Admin first gives each one to another Adviser, with a new Meet link if the old one stops working with
+  their Google account, or withdraws it, which emails the student. Their free times are deleted with the change.
+- **The inbox is shared.** Opening a thread does not mark it as read: answer it or press "Mark as read", so an Admin who
+  only looks does not hide it from the Advisers. A message that came in while you wrote stays unread.
+- **Emails** hold the time at most, never the Meet link or the message. A student's message emails every active Adviser
+  (the Admins if there is none), at most once per student per clock hour while messages wait.
+- **Limits:** 5 booking tries and 30 messages an hour per student (cancelling is never refused), 5,000 characters a message.
 
 ## Scheduled jobs
 

@@ -1,10 +1,10 @@
 import { sql } from '@payloadcms/db-postgres'
 import { createHash, randomBytes } from 'node:crypto'
-import { after } from 'next/server'
 import { APIError, AuthenticationError, generateExpiredPayloadCookie, LockedAuth, UnauthorizedError, UnverifiedEmail, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { email as checkEmail } from 'payload/shared'
 import { accountId } from '../access'
 import { overLimit } from '../db/formRate'
+import { later } from '../later'
 import type { Account } from '../payload-types'
 import { deletePerson } from './deletePerson'
 import { emails } from './emails'
@@ -40,19 +40,8 @@ export const post = (path: string, handler: (req: PayloadRequest, body: Body) =>
   },
 })
 
-const tooMany = () =>
+export const tooMany = () =>
   Response.json({ errors: [{ message: 'Too many tries. Please wait an hour and try again.' }] }, { status: 429, headers: { 'Retry-After': '3600' } })
-
-// Runs once the answer has gone out, so neither its time nor its result says whether an account exists.
-// Logs the kind of error only: database errors carry the values, which here are tokens and personal data.
-export const later = (payload: Payload, work: () => Promise<unknown>) =>
-  after(async () => {
-    try {
-      await work()
-    } catch (err) {
-      payload.logger.error({ msg: 'work after the answer failed', kind: err instanceof Error ? err.name : 'unknown' })
-    }
-  })
 
 // A public form: limit, checks (which throw), trap field, then the real work after the answer.
 // `website` is the trap: hidden on the page, so only a bot fills it, and it is told all went well.

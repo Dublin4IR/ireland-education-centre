@@ -7,7 +7,7 @@ import { requireTx } from '../db/tables'
 
 const KINDS = { course: 'courses', scholarship: 'scholarships' } as const
 type Kind = keyof typeof KINDS
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 // The body names one course or one scholarship, never both.
 const target = (body: Record<string, unknown>): { kind: Kind; id: string } => {

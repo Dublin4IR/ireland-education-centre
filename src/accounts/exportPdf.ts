@@ -7,6 +7,7 @@ import type { PersonExport } from './exportPerson'
 // The readable copy of the export (D-192). Typst, because PDFKit prints the words of an Arabic name in the wrong order.
 
 export const PDF_SIGN_INS = 100
+export const PDF_MESSAGES = 200
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 const words = (key: string) => {
@@ -22,18 +23,19 @@ const show = (value: unknown): string => {
 // Only for our own times: what the student typed is never read as one.
 const time = (value: string | null) => (value ? when.format(new Date(value)) : show(value))
 
+// The newest messages that fit in about 100 pages with the applications, and always the newest one. A line break counts as
+// a line of 60 letters.
+const size = (text: string) => text.length + 60 * text.split(/\r\n|[\n\r\u2028\u2029]/).length
+const forPaper = (newest: PersonExport['messages']['newest'], applications: string[]) => {
+  let room = applications.reduce((left, text) => left - size(text), 310_000)
+  return newest.slice(0, PDF_MESSAGES).filter((m, i) => (room -= size(m.text)) >= 0 || i === 0)
+}
+
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, applications, sessions, signIns }: PersonExport): Section[] => [
-  { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
-  {
-    title: 'Saved courses and scholarships',
-    head: ['Kind', 'Title', 'Saved'],
-    rows: savedItems.map((s) => [words(s.kind), s.title ?? 'No longer offered', time(s.savedAt)]),
-  },
-  ...(applications.length ? [] : [{ title: 'Applications', head: ['What', 'Value'], rows: [] }]),
-  ...applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
+export const sections = ({ account, savedItems, consultations, applications, messages, sessions, signIns }: PersonExport): Section[] => {
+  const aboutApplications = applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
     {
       title: `Application ${i + 1}: ${facts.course}`,
       head: ['What', 'Value'],
@@ -50,15 +52,36 @@ export const sections = ({ account, savedItems, applications, sessions, signIns 
       head: ['When', 'From', 'To', 'By', 'Note'],
       rows: history.map((e) => [time(e.at), e.from, e.to, e.by, show(e.note)]),
     },
-  ]),
-  { title: 'Sessions', head: ['Signed in', 'Ends'], rows: sessions.map((s) => [time(s.createdAt), time(s.expiresAt)]) },
-  {
-    title: 'Sign-ins',
-    head: ['When', 'Password accepted'],
-    rows: signIns.newest.slice(0, PDF_SIGN_INS).map((s) => [time(s.at), show(s.success)]),
-    ...(signIns.total > PDF_SIGN_INS ? { note: `The newest ${PDF_SIGN_INS} of ${signIns.total}. The JSON file lists more.` } : {}),
-  },
-]
+  ])
+  const shown = forPaper(messages.newest, aboutApplications.flatMap((s) => s.rows.flat()))
+  return [
+    { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
+    {
+      title: 'Saved courses and scholarships',
+      head: ['Kind', 'Title', 'Saved'],
+      rows: savedItems.map((s) => [words(s.kind), s.title ?? 'No longer offered', time(s.savedAt)]),
+    },
+    {
+      title: 'Consultations',
+      head: ['Starts', 'Minutes', 'Adviser', 'Booked', 'Booked by', 'Withdrawn by IEC'],
+      rows: consultations.map((c) => [time(c.startsAt), String(c.lengthMinutes), show(c.adviserName), time(c.bookedAt), c.bookedByStaff ? 'IEC staff' : 'You', c.withdrawnAt ? time(c.withdrawnAt) : 'No']),
+    },
+    ...(aboutApplications.length ? aboutApplications : [{ title: 'Applications', head: ['What', 'Value'], rows: [] }]),
+    {
+      title: 'Messages',
+      head: ['Sent', 'From', 'Read', 'Text'],
+      rows: shown.map((m) => [time(m.sentAt), m.from === 'you' ? 'You' : `${m.senderName ?? 'Staff'} (IEC)`, m.readAt ? time(m.readAt) : 'No', m.text]),
+      ...(messages.total > shown.length ? { note: `The newest ${shown.length} of ${messages.total}. The JSON file lists more.` } : {}),
+    },
+    { title: 'Sessions', head: ['Signed in', 'Ends'], rows: sessions.map((s) => [time(s.createdAt), time(s.expiresAt)]) },
+    {
+      title: 'Sign-ins',
+      head: ['When', 'Password accepted'],
+      rows: signIns.newest.slice(0, PDF_SIGN_INS).map((s) => [time(s.at), show(s.success)]),
+      ...(signIns.total > PDF_SIGN_INS ? { note: `The newest ${PDF_SIGN_INS} of ${signIns.total}. The JSON file lists more.` } : {}),
+    },
+  ]
+}
 
 // The person's data arrives as JSON input and is only ever printed, never read as Typst code.
 // Text longer than an id (36) without a space, such as a long email address, may break anywhere, or it would run off the page.
@@ -80,7 +103,7 @@ This is the readable copy. The JSON file holds the same data exactly as stored: 
   = #s.title
   #if s.rows.len() == 0 [None.] else {
     table(
-      columns: if s.head.last() == "Value" { (1fr, 3fr) } else { s.head.map(_ => 1fr) },
+      columns: if s.head.last() in ("Value", "Text", "Note") { s.head.slice(0, -1).map(_ => 1fr) + (3fr,) } else { s.head.map(_ => 1fr) },
       stroke: 0.5pt + luma(180),
       fill: (_, y) => if y == 0 { luma(235) },
       table.header(..s.head.map(h => [#h])),

@@ -1,10 +1,13 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { deletePerson } from '../src/accounts/deletePerson'
 import { signedIn } from './accountItems.helpers'
 import { PASSWORD, api, fakeMail, row, settle, signIn, signUpBody, waiting } from './accounts.helpers'
+import { applicant, offering, whileHeld } from './applications.helpers'
 import { publish } from './facts.helpers'
-import { payloadInstance } from './helpers'
+import { newStaff, payloadInstance } from './helpers'
+import { newSlot } from './portal.helpers'
+// After the helpers: they load the app's config first.
+import { deletePerson } from '../src/accounts/deletePerson'
 
 vi.mock('next/server', async (original) => ({
   ...(await original<object>()),
@@ -100,7 +103,79 @@ describe('delete my account', () => {
     expect(await deletePerson(payload, s.id)).toBe(false)
   })
 
-  // M8 and M9 add papers, messages and bookings: each must join deletePerson (doc 07 7.2) before it is listed here.
+  describe('with applications, a booked consultation and messages at once', () => {
+    const everything = async () => {
+      const s = await applicant(payload)
+      const adviser = await newStaff(payload, 'adviser')
+      const [sent, draft] = [await s.sent(), await s.start()]
+      const slot = await newSlot(payload, adviser.id, undefined, s.id)
+      await s.post('/messages/send', { body: `Private words of ${s.id}` })
+      await settle()
+      mail.length = 0
+      const state = async () => ({
+        applications: await q('SELECT id, outcome, student_id FROM applications WHERE id = ANY($1)', [[sent, draft]]),
+        slot: (await q('SELECT booked_by_id, booked_at IS NOT NULL AS booked FROM consultation_slots WHERE id = $1', [slot]))[0],
+        messages: await q('SELECT 1 FROM messages WHERE body = $1', [`Private words of ${s.id}`]),
+      })
+      return { s, adviser, sent, draft, slot, state }
+    }
+
+    it('closes the one, frees the other, and tells each person once', async () => {
+      const { s, adviser, sent, state } = await everything()
+      expect((await s.post('/accounts/delete', { currentPassword: PASSWORD })).status).toBe(200)
+      await settle()
+      expect(await state()).toEqual({ applications: [{ id: sent, outcome: 'withdrawn', student_id: null }], slot: { booked_by_id: null, booked: false }, messages: [] })
+      expect(mail.map((m) => [m.to, m.subject]).sort()).toEqual([[adviser.email, 'Consultation cancelled'], [s.email, 'Your account was deleted']].sort())
+      const { html } = mail.find((m) => m.to === s.email)!
+      for (const part of ['bookings and messages', 'applications you had not sent', 'we keep a short record']) expect(html).toContain(part)
+    })
+
+    it('is all or nothing: when the last step fails, all of it is still there and nobody is told', async () => {
+      const { s, state } = await everything()
+      const before = await state()
+      expect(before).toMatchObject({ applications: [{ student_id: s.id }, { student_id: s.id }], slot: { booked_by_id: s.id, booked: true }, messages: [{}] })
+      const { drizzle } = payload.db
+      const real = drizzle.transaction.bind(drizzle)
+      const spy = vi.spyOn(drizzle, 'transaction').mockImplementationOnce(((work: (tx: unknown) => Promise<unknown>) =>
+        real(async (tx) => {
+          await work(tx)
+          throw new Error('late')
+        })) as never)
+      await expect(deletePerson(payload, s.id)).rejects.toThrow('late')
+      spy.mockRestore()
+      expect(await state()).toEqual(before)
+      expect(mail).toEqual([])
+    })
+
+    it('locks the account before the slot and the applications', async () => {
+      const { s, sent, slot } = await everything()
+      const account: [string, string] = ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', s.id]
+      const free = ['consultation_slots', 'applications'].map((table, i): [string, string] => [`SELECT 1 FROM ${table} WHERE id = $1 FOR UPDATE NOWAIT`, [slot, sent][i]])
+      expect(await whileHeld(payload, account, () => deletePerson(payload, s.id), free)).toBe(true)
+    })
+
+    it('a booking, a start and a send at the same moment leave nothing open without a student', async () => {
+      for (let i = 0; i < 5; i++) {
+        const { s, draft, slot, adviser } = await everything()
+        const [intake, next] = [await offering(payload), await newSlot(payload, adviser.id, `now() + interval '2 days'`)]
+        await s.answer(draft)
+        await s.post('/consultation-slots/cancel', { slot })
+        const [deleted, ...others] = await Promise.all([
+          deletePerson(payload, s.id),
+          s.post('/consultation-slots/book', { slot: next }),
+          s.post('/applications/start', { offering: intake }),
+          s.post(`/applications/${draft}/send`, {}),
+        ])
+        await settle()
+        expect(deleted).toBe(true)
+        expect(others.map((r) => r.status).filter((code) => code >= 500)).toEqual([])
+        expect(await q('SELECT 1 FROM applications WHERE student_email = $1 AND closed_at IS NULL', [s.email])).toEqual([])
+        expect(await q('SELECT booked_by_id, booked_at FROM consultation_slots WHERE adviser_id = $1 AND booked_at IS NOT NULL', [adviser.id])).toEqual([])
+      }
+    })
+  })
+
+  // M8 adds papers: they must join deletePerson (doc 07 7.2) before they are listed here.
   it('every table that points at an account is known to the delete routine', async () => {
     const links = await q(`
       SELECT DISTINCT c.conrelid::regclass::text AS name FROM pg_constraint c WHERE c.contype = 'f' AND c.confrelid = 'accounts'::regclass
@@ -110,6 +185,8 @@ describe('delete my account', () => {
       'accounts_sessions', // cascade
       'application_events',
       'applications',
+      'consultation_slots',
+      'messages',
       'payload_locked_documents_rels', // staff edit locks, cascade
       'payload_preferences_rels', // staff only, cascade
       'saved_items',

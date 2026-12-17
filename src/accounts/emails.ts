@@ -9,6 +9,11 @@ const link = (path: string, token?: string): string => {
   return `<a href="${url}">${url}</a>`
 }
 
+const staffLink = (collection: string): string => {
+  const url = `${siteUrl}/admin/collections/${collection}`
+  return `<a href="${url}">${url}</a>`
+}
+
 const page = (greeting: string, ...paragraphs: string[]): string =>
   [greeting, ...paragraphs, 'Ireland Education Centre'].map((p) => `<p>${p}</p>`).join('\n')
 
@@ -65,13 +70,13 @@ export const emails = {
   }),
   applicationWaits: () => ({
     subject: 'A new application is waiting',
-    html: page('Hello,', `A student sent an application. Sign in to see it: <a href="${siteUrl}/admin/collections/applications">${siteUrl}/admin/collections/applications</a>`),
+    html: page('Hello,', `A student sent an application. Sign in to see it: ${staffLink('applications')}`),
   }),
   accountDeleted: (name: string) => ({
     subject: 'Your account was deleted',
     html: page(
       hello(name),
-      'Your account, your saved courses and any applications you had not sent were deleted, as asked.',
+      'Your account, your saved courses, your bookings and messages, and any applications you had not sent were deleted, as asked.',
       'Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
       'If it was not you, contact us.',
     ),
@@ -79,5 +84,51 @@ export const emails = {
   emailChanged: (name: string) => ({
     subject: 'Your email address was changed',
     html: page(hello(name), 'Your account now uses another email address, and this one no longer signs in. If it was not you, contact us.'),
+  }),
+  // Consultations (doc 06 4.3) and messages (T1-27): the time at most. Never the Meet link, the text or who the other
+  // person is, because the email provider keeps copies in the US.
+  slotBooked: (name: string, time: string, to: 'student' | 'staff') => ({
+    subject: 'Consultation booked',
+    html: page(
+      hello(name),
+      `A consultation is booked for ${time}.`,
+      to === 'student' ? `The meeting link is in your account, where you can also cancel until the start: ${link('sign-in')}` : `See it here: ${staffLink('consultation-slots')}`,
+    ),
+  }),
+  bookingCancelled: (name: string, time: string, to: 'student' | 'staff') => ({
+    subject: 'Consultation cancelled',
+    html: page(
+      hello(name),
+      to === 'student' ? `You cancelled your consultation on ${time}.` : `The consultation on ${time} was cancelled. The time is free again.`,
+      to === 'student' ? `You can book another one here: ${link('sign-in')}` : `See your times here: ${staffLink('consultation-slots')}`,
+    ),
+  }),
+  // To the student, when staff did it for them.
+  bookedForYou: (name: string, time: string) => ({
+    subject: 'Consultation booked',
+    html: page(
+      hello(name),
+      `We booked a consultation for you on ${time}.`,
+      `The meeting link is in your account. If the time does not suit you, you can cancel there until the start: ${link('sign-in')}`,
+    ),
+  }),
+  cancelledForYou: (name: string, time: string) => ({
+    subject: 'Consultation cancelled',
+    html: page(hello(name), `We cancelled your consultation on ${time} for you.`, `You can book another one here: ${link('sign-in')}`),
+  }),
+  slotWithdrawn: (name: string, time: string, to: 'student' | 'staff') => ({
+    subject: 'Consultation cancelled by us',
+    html: page(
+      hello(name),
+      to === 'student' ? `We are sorry: we had to cancel your consultation on ${time}.` : `An Admin withdrew your consultation time on ${time}.`,
+      to === 'student' ? `Please book another time here: ${link('sign-in')}` : `See your times here: ${staffLink('consultation-slots')}`,
+    ),
+  }),
+  newMessage: (name: string, to: 'student' | 'staff') => ({
+    subject: 'You have a new message',
+    html: page(
+      hello(name),
+      to === 'student' ? `There is a new message for you. Sign in to read it: ${link('sign-in')}` : `A student sent a message. Sign in to read it: ${staffLink('messages')}`,
+    ),
   }),
 }

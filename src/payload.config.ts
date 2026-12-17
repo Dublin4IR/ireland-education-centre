@@ -6,8 +6,10 @@ import { fileURLToPath } from 'url'
 import { denyAll, isStaff } from './access'
 import { Accounts } from './collections/Accounts'
 import { ApplicationEvents, Applications, applicationChecks } from './collections/Applications'
+import { ConsultationSlots, slotIndexes } from './collections/ConsultationSlots'
 import * as facts from './collections/facts'
 import { Media } from './collections/Media'
+import { messageChecks, Messages } from './collections/Messages'
 import { SavedItems, savedItemChecks } from './collections/SavedItems'
 import { Users } from './collections/Users'
 import { addFormRate } from './db/formRate'
@@ -34,7 +36,7 @@ const env = (name: string): string => {
 
 const config = buildConfig({
   admin: { user: 'users', importMap: { baseDir: dirname } },
-  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents],
+  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob],
   jobs: {
@@ -51,7 +53,7 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),

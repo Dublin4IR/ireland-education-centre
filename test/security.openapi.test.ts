@@ -6,8 +6,9 @@ import { signedIn } from './accountItems.helpers'
 import { PASSWORD, api, fakeMail, newEmail, settle, tokenIn, waiting } from './accounts.helpers'
 import { ANSWERS } from './applications.helpers'
 import { publish } from './facts.helpers'
-import { payloadInstance } from './helpers'
+import { newStaff, payloadInstance } from './helpers'
 import { operations, schemaErrors } from './openapi'
+import { newSlot } from './portal.helpers'
 
 vi.mock('next/server', async (original) => ({
   ...(await original<object>()),
@@ -105,7 +106,7 @@ describe('security', () => {
 
   it('no secret has a place in an answer', () => {
     const { Account, Application, ApplicationAnswers, Error, Message, PersonExport } = spec.components.schemas
-    for (const schema of [Account, Application, ApplicationAnswers, Error, Message, PersonExport, PersonExport.properties.account, PersonExport.properties.applications.items]) expect(schema.additionalProperties).toBe(false)
+    for (const schema of [Account, Application, ApplicationAnswers, Error, Message, PersonExport, PersonExport.properties.account, PersonExport.properties.applications.items, PersonExport.properties.consultations.items, PersonExport.properties.messages, PersonExport.properties.messages.properties.newest.items]) expect(schema.additionalProperties).toBe(false)
     expect(Object.keys({ ...Account.properties, ...PersonExport.properties.account.properties }).filter((k) => /password|token|hash|salt|secret|attempts|lock/i.test(k))).toEqual([
       'passwordResetRequestedAt', // a date
     ])
@@ -166,6 +167,11 @@ describe('bodies', () => {
     await onOne(keep, 'send', {})
     await onOne(drop, 'delete', {})
     expect((await api('GET', '/applications/statuses', undefined, { cookie })).status).toBe(200)
+    const adviser = await newStaff(payload, 'adviser')
+    const slot = await newSlot(payload, adviser.id)
+    for (const path of ['/consultation-slots/book', '/consultation-slots/cancel']) await call(path, { slot })
+    await call('/messages/send', {})
+    await call('/messages/read', { upTo: (await api('GET', '/messages/mine', undefined, { cookie })).json.messages[0].id })
     await call('/accounts/change-password', { currentPassword: PASSWORD, newPassword: changed })
     await call('/accounts/change-email', { email: next, currentPassword: changed })
     await call('/accounts/confirm-email-change', { token: linkTo(next) })

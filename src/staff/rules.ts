@@ -7,6 +7,7 @@ import {
   type CollectionBeforeLoginHook,
   type CollectionBeforeOperationHook,
 } from 'payload'
+import { releaseSlots } from '../consultations/slots'
 import { requireTx } from '../db/tables'
 
 export const MIN_PASSWORD = 12
@@ -74,6 +75,7 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, origi
   if (wasAdmin && !staysAdmin && rows.filter((r) => r.id !== now.id && r.role === 'admin' && !r.off).length < 2) {
     throw new APIError('At least two active Admins must remain.', 400)
   }
+  if (off || !['admin', 'adviser'].includes(next.role)) await releaseSlots(tx, now.id)
   await tx.execute(sql`SELECT set_config('iec.staff_change', 'on', true)`)
   return data
 }

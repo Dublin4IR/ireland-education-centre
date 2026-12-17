@@ -14,6 +14,8 @@ import { ParagraphFeatureClient as ParagraphFeatureClient_e70f5e05f09f93e00b997e
 import { StatusField as StatusField_6a1b0ff87453147e9d6df3aa6aead8e7 } from '../../../components/Applications'
 import { AnswersField as AnswersField_6a1b0ff87453147e9d6df3aa6aead8e7 } from '../../../components/Applications'
 import { StatusFilter as StatusFilter_6a1b0ff87453147e9d6df3aa6aead8e7 } from '../../../components/Applications'
+import { ConsultationsView as ConsultationsView_0087bfe10040dba05e916566946f64ad } from '../../../components/ConsultationsView'
+import { MessagesView as MessagesView_32e738745c2f8654cd8cc4e4de332924 } from '../../../components/MessagesView'
 import { TOTPProvider as TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { TOTPSetup as TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { TOTPVerify as TOTPVerify_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
@@ -37,6 +39,8 @@ export const importMap = {
   "/components/Applications#StatusField": StatusField_6a1b0ff87453147e9d6df3aa6aead8e7,
   "/components/Applications#AnswersField": AnswersField_6a1b0ff87453147e9d6df3aa6aead8e7,
   "/components/Applications#StatusFilter": StatusFilter_6a1b0ff87453147e9d6df3aa6aead8e7,
+  "/components/ConsultationsView#ConsultationsView": ConsultationsView_0087bfe10040dba05e916566946f64ad,
+  "/components/MessagesView#MessagesView": MessagesView_32e738745c2f8654cd8cc4e4de332924,
   "payload-totp/rsc#TOTPProvider": TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512,
   "payload-totp/rsc#TOTPSetup": TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512,
   "payload-totp/rsc#TOTPVerify": TOTPVerify_4eaf6cb33cfb75be01716613e3c9a512,

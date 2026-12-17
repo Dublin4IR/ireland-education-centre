@@ -21,6 +21,12 @@
       "name": "Applications"
     },
     {
+      "name": "Consultations"
+    },
+    {
+      "name": "Messages"
+    },
+    {
       "name": "Staff"
     },
     {
@@ -1087,7 +1093,7 @@
           "Student accounts"
         ],
         "summary": "Download your own data",
-        "description": "One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins, the JSON the newest 10,000.",
+        "description": "One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
         "security": [
           {
             "login": []
@@ -1278,7 +1284,7 @@
             "$ref": "#/components/responses/NotJson"
           }
         },
-        "description": "Saved items and unsent applications go. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn."
+        "description": "Saved items, bookings, messages and unsent applications go. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn."
       }
     },
     "/saved-items": {
@@ -2397,6 +2403,1278 @@
           }
         }
       }
+    },
+    "/consultation-slots/free": {
+      "get": {
+        "operationId": "listFreeSlots",
+        "tags": [
+          "Consultations"
+        ],
+        "summary": "Times you can book now",
+        "description": "Two Advisers can be free at the same time, so the same `startsAt` can come twice.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The 1,000 soonest free times that start more than 2 hours from now. Show them in the student's own time zone, and say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slots"
+                  ],
+                  "properties": {
+                    "slots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "startsAt",
+                          "lengthMinutes"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lengthMinutes": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/consultation-slots/mine": {
+      "get": {
+        "operationId": "listMyBookings",
+        "tags": [
+          "Consultations"
+        ],
+        "summary": "Your bookings and their meeting links",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bookings that have not ended, soonest first: at most one that is running and one to come.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "bookings"
+                  ],
+                  "properties": {
+                    "bookings": {
+                      "type": "array",
+                      "maxItems": 2,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "startsAt",
+                          "lengthMinutes",
+                          "adviserName",
+                          "meetLink"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lengthMinutes": {
+                            "type": "integer"
+                          },
+                          "adviserName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "meetLink": {
+                            "type": "string",
+                            "pattern": "^https://meet\\.google\\.com/"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/consultation-slots/book": {
+      "post": {
+        "operationId": "bookSlot",
+        "tags": [
+          "Consultations"
+        ],
+        "summary": "Book a free time",
+        "description": "At most 5 tries an hour.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "description": "The time to book.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booked. You and the Adviser each get an email with the time, without the link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `slot` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The time was just taken, starts in 2 hours or less, or you have another consultation to come.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/consultation-slots/cancel": {
+      "post": {
+        "operationId": "cancelBooking",
+        "tags": [
+          "Consultations"
+        ],
+        "summary": "Cancel your booking",
+        "description": "Until the start.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "description": "The booked time.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled. Others can book the time again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `slot` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This is not your booking, or it has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/consultation-slots/open": {
+      "post": {
+        "operationId": "openSlots",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Open a block of consultation times for yourself",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "date",
+                  "start",
+                  "end",
+                  "meetLink"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "examples": [
+                      "2027-03-01"
+                    ]
+                  },
+                  "start": {
+                    "type": "string",
+                    "description": "Irish time.",
+                    "examples": [
+                      "10:00"
+                    ]
+                  },
+                  "end": {
+                    "type": "string",
+                    "description": "Irish time, on the same day.",
+                    "examples": [
+                      "12:00"
+                    ]
+                  },
+                  "meetLink": {
+                    "type": "string",
+                    "description": "A `https://meet.google.com/` link. Anything after `?` is dropped.",
+                    "examples": [
+                      "https://meet.google.com/abc-defg-hij"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One time per 30 minutes was opened. Minutes left over make none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The date, start or end is not real, is in the past, or leaves less than 30 minutes; or the link is not a Google Meet link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Adviser or Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It overlaps a time you have open.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/consultation-slots/withdraw": {
+      "post": {
+        "operationId": "withdrawSlot",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Withdraw a consultation time",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "description": "The time to withdraw.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Withdrawn. If a student had booked it, they get an email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `slot` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Adviser or Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is another Adviser's (Admins can withdraw any), has started, or was withdrawn already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/consultation-slots/book-for": {
+      "post": {
+        "operationId": "bookForStudent",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Book a consultation for a student",
+        "description": "In any Adviser's free time, with the same limits as for the student. Send `email` or `student`, not both. At most 30 tries an hour per staff member. The staff page shows who booked it: always the signed-in staff member.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "description": "The time to book.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "The exact address of the student's account.",
+                    "format": "email",
+                    "examples": [
+                      "student@example.com"
+                    ]
+                  },
+                  "student": {
+                    "type": "string",
+                    "description": "The student, when known from their message thread.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "email"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "student"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booked. The student and the Adviser each get an email with the time, without the link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, an id is not an id, the address holds control characters, or not exactly one of `email` and `student` was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Adviser or Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no confirmed student account with this address or id. The answer is the same for a company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The time was just taken, starts in 2 hours or less, or the student has another consultation to come.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/consultation-slots/cancel-for": {
+      "post": {
+        "operationId": "cancelForStudent",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Cancel a booking for a student",
+        "description": "Until the start, in any Adviser's time. The time is free again; `withdraw` takes it away instead.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot",
+                  "student"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "description": "The booked time.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "student": {
+                    "type": "string",
+                    "description": "Who has booked it. If that has changed meanwhile, nothing is cancelled.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled. The student and the Adviser each get an email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or an id is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Adviser or Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The booking has changed, has started, or was withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/consultation-slots/reassign": {
+      "post": {
+        "operationId": "reassignSlot",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Give a consultation time to another Adviser",
+        "description": "Admins only. Needed before an Adviser with booked times can be switched off.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot",
+                  "adviser"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "description": "The time.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "adviser": {
+                    "type": "string",
+                    "description": "The staff member who takes it.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "meetLink": {
+                    "type": "string",
+                    "description": "A new Google Meet link. Left out or empty: the present one stays.",
+                    "examples": [
+                      "https://meet.google.com/abc-defg-hij"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed. The new Adviser gets an email if it is booked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not an id, the person is not an active Adviser or Admin, or the link is not a Google Meet link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It overlaps a time of that Adviser, has started, or was withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/messages/mine": {
+      "get": {
+        "operationId": "listMyMessages",
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Your messages with IEC, newest first",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The id of the oldest message you have, for the ones before it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 50 messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "messages",
+                    "hasOlder"
+                  ],
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "from",
+                          "senderName",
+                          "body",
+                          "sentAt",
+                          "unread"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "from": {
+                            "enum": [
+                              "student",
+                              "iec"
+                            ]
+                          },
+                          "senderName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Who at IEC answered; null for your own."
+                          },
+                          "body": {
+                            "type": "string",
+                            "description": "Plain text. Show it as text, never as HTML."
+                          },
+                          "sentAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "unread": {
+                            "type": "boolean",
+                            "description": "A message from IEC that you have not marked as read."
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "hasOlder": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`before` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/messages/send": {
+      "post": {
+        "operationId": "sendMessage",
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Write to IEC",
+        "description": "At most 30 an hour.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000,
+                    "examples": [
+                      "Hello, I have a question."
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or the message is empty, too long or holds control characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "This is a company account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/messages/read": {
+      "post": {
+        "operationId": "markRead",
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Mark messages as read",
+        "description": "A student marks what IEC wrote to them. An Adviser or Admin marks what that student wrote, for all Advisers.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "upTo"
+                ],
+                "properties": {
+                  "upTo": {
+                    "type": "string",
+                    "description": "The newest message you have seen.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done. The answer is the same when there was nothing to mark.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `upTo` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A company account, or staff who are not an Adviser or Admin with 2-step passed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/messages/reply": {
+      "post": {
+        "operationId": "replyToStudent",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Write to a student",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "student",
+                  "body"
+                ],
+                "properties": {
+                  "student": {
+                    "type": "string",
+                    "description": "The student.",
+                    "format": "uuid",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000,
+                    "examples": [
+                      "Hello, here is your answer."
+                    ]
+                  },
+                  "upTo": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The newest message of the student that the Adviser has seen. It and the older ones are marked as read."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sent. The student gets an email without the text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`student` is not an id, or the message is empty, too long or holds control characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Adviser or Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such student.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2473,7 +3751,7 @@
         }
       },
       "TooMany": {
-        "description": "More than 10 tries in this clock hour, from this address (for an email change or a data download: by this account).",
+        "description": "Too many tries in this clock hour: more than 10 unless the endpoint says otherwise, from this address (when signed in, mostly: by this account).",
         "content": {
           "application/json": {
             "schema": {
@@ -2843,7 +4121,9 @@
           "savedItems",
           "applications",
           "sessions",
-          "signIns"
+          "signIns",
+          "consultations",
+          "messages"
         ],
         "properties": {
           "exportedAt": {
@@ -3212,6 +4492,112 @@
                   "additionalProperties": false
                 },
                 "maxItems": 10000
+              }
+            },
+            "additionalProperties": false
+          },
+          "consultations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "startsAt",
+                "lengthMinutes",
+                "adviserName",
+                "bookedAt",
+                "bookedByStaff",
+                "withdrawnAt"
+              ],
+              "properties": {
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "lengthMinutes": {
+                  "type": "integer"
+                },
+                "adviserName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "bookedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "bookedByStaff": {
+                  "type": "boolean",
+                  "description": "IEC staff booked it for you."
+                },
+                "withdrawnAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "IEC had to cancel it."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "messages": {
+            "type": "object",
+            "required": [
+              "total",
+              "newest"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "newest": {
+                "type": "array",
+                "description": "The newest ones, up to 0.9 MB of text.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "senderName",
+                    "sentAt",
+                    "readAt",
+                    "text"
+                  ],
+                  "properties": {
+                    "from": {
+                      "enum": [
+                        "you",
+                        "iec"
+                      ]
+                    },
+                    "senderName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Who at IEC answered."
+                    },
+                    "sentAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "readAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
               }
             },
             "additionalProperties": false
