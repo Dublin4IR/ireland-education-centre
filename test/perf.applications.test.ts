@@ -2,13 +2,14 @@ import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import { createLocalReq, type Payload, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { newAccount } from './accounts.helpers'
-import { payloadInstance, staff } from './helpers'
+import { newStaff, payloadInstance, staff } from './helpers'
 
 // Budgets for what Payload really asks the database, not for a copy of it: every SELECT of the operation is caught and
 // run again with EXPLAIN. 8 KB pages, 9,000 applications (3 years, doc 07 section 10) with 2 KB of answers each.
 let payload: Payload
 beforeAll(async () => {
   payload = await payloadInstance()
+  await newStaff(payload, 'adviser')
 })
 afterAll(() => payload.destroy())
 
@@ -36,7 +37,7 @@ const measure = async (run: (req: PayloadRequest, explain: (query: string) => Pr
       SELECT (ARRAY['started', 'sent_to_iec', 'documents_needed', 'sent_to_university', 'offer', 'enrolled', 'refused', 'withdrawn'])[g % 8 + 1], CASE WHEN g <= 20 THEN '${studentId}'::uuid END,
         'Perf', 'perf@test.invalid', 'P', 'C', 'C', 9, 2027, jsonb_build_object('note', (SELECT string_agg(md5(g::text || i), '') FROM generate_series(1, 64) i)), now(),
         now(), 'other', now() - g * interval '1 minute' FROM generate_series(1, 9000) g`)
-    await db.execute(`INSERT INTO application_events (application_id, from_status, to_status) SELECT id, 'a', 'b' FROM applications, generate_series(1, 5) WHERE student_email = 'perf@test.invalid'`)
+    await db.execute(`INSERT INTO application_events (application_id, from_status, to_status, by_user_id) SELECT id, 'a', 'b', (SELECT id FROM users LIMIT 1) FROM applications, generate_series(1, 5) WHERE student_email = 'perf@test.invalid'`)
     await db.execute('ANALYZE applications; ANALYZE application_events')
     const req = await createLocalReq({}, payload)
     req.transactionID = transactionID
@@ -52,7 +53,7 @@ const measure = async (run: (req: PayloadRequest, explain: (query: string) => Pr
     const costs: ReturnType<typeof cost>[] = []
     for (const { client, query } of caught) costs.push(cost((await client.query(`${PLAN} ${query.text}`, query.values)).rows))
     const sum = (key: 'pages' | 'ms') => costs.reduce((total, c) => total + c[key], 0)
-    return { queries: costs.length, pages: sum('pages'), ms: sum('ms') }
+    return { queries: costs.length, pages: sum('pages'), ms: sum('ms'), each: costs.map((c, i) => ({ pages: c.pages, text: caught[i].query.text.slice(0, 60) })) }
   } finally {
     vi.restoreAllMocks()
     await payload.db.rollbackTransaction(transactionID)
@@ -66,7 +67,7 @@ it('a student\'s list of applications with their history', async () => {
     expect(docs).toHaveLength(10)
     expect(docs[0].history!.docs).toHaveLength(5)
   }, id)
-  // Measured: 4 queries, 359 pages. Reading all of either table is over 600. The time is doc 06 section 10.
+  // Measured: 4 queries, 389 pages: no name of a staff member is looked up for a student. Reading all of either table is over 600. The time is doc 06 section 10.
   expect(got.queries, JSON.stringify(got)).toBe(4)
   expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(500)
   expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
@@ -80,8 +81,26 @@ it('an Adviser\'s list, filtered by status, newest first', async () => {
   }, id)
   // ponytail: no index on the status (doc 07 4.5 has none), so the count reads the whole table: 3 to 10 ms. Add one on
   // (status, created_at) when this fails. No budget in pages: rows left over from earlier test runs count in a scan.
+  // The rows themselves come from the index on created_at: 100 to 220 pages, and the whole table (over 800) without it.
+  expect(got.each[1].pages, JSON.stringify(got)).toBeLessThanOrEqual(500)
   expect(got.queries, JSON.stringify(got)).toBe(2)
   expect(got.ms, JSON.stringify(got)).toBeLessThan(50)
+})
+
+it('one application with a long history: each staff member is looked up once', async () => {
+  const { id } = await newAccount(payload)
+  const people = await Promise.all([newStaff(payload, 'adviser'), newStaff(payload, 'admin')])
+  const got = await measure(async (req) => {
+    const { db } = (payload.db as unknown as PostgresAdapter).sessions[String(await req.transactionID)]
+    const [{ id: one }] = (await db.execute(`SELECT id FROM applications WHERE student_id = '${id}' LIMIT 1`)).rows as { id: string }[]
+    await db.execute(`INSERT INTO application_events (application_id, from_status, to_status, by_user_id) SELECT '${one}', 'a', 'b', (ARRAY['${people[0].id}', '${people[1].id}'])[g % 2 + 1]::uuid FROM generate_series(1, 50) g`)
+    const doc = await payload.findByID({ collection: 'applications', id: one, req, overrideAccess: false, user: staff(crypto.randomUUID(), 'adviser') as never })
+    expect(doc.history!.docs!.filter((e) => typeof e === 'object' && e.byName)).not.toHaveLength(0)
+  }, id)
+  // Measured: 178 pages. The first query is the one above; then the application, its history and each person
+  // once, with the one of the five steps every application here has.
+  expect(got.queries, JSON.stringify(got)).toBe(3 + people.length + 1)
+  expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(300)
 })
 
 it.each([

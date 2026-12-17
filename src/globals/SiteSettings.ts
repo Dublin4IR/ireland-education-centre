@@ -1,5 +1,8 @@
 import { APIError, type GlobalAfterChangeHook, type GlobalConfig } from 'payload'
+import { sql } from '@payloadcms/db-postgres'
 import { adminOnly, adminOnlyField, verifiedStaffField } from '../access'
+import { FIXED_STATUSES } from '../db/applications'
+import { requireTx } from '../db/tables'
 
 type Status = { key?: string | null; isClosing?: boolean | null }
 const repeated = (values: unknown[]) => new Set(values).size !== values.length
@@ -8,17 +11,22 @@ const repeated = (values: unknown[]) => new Set(values).size !== values.length
 // under a new name, so removing is refused too. Compares keys, not row ids: the browser sends those.
 // After the write, because restoring an old version runs no earlier hook; an error here undoes the whole save.
 // ponytail: two Admins saving in the same second can still drop a new key; lock the row if that ever happens.
-const keepStatusKeys: GlobalAfterChangeHook = ({ doc, previousDoc }) => {
+const keepStatusKeys: GlobalAfterChangeHook = async ({ doc, previousDoc, req }) => {
   const keys = new Set(((doc.applicationStatuses ?? []) as Status[]).map((s) => s.key))
   const lost = ((previousDoc?.applicationStatuses ?? []) as Status[]).filter((s) => !keys.has(s.key))
   if (lost.length) {
     throw new APIError(`A status key cannot be changed or removed: ${lost.map((s) => s.key).join(', ')}. Change its label instead.`, 400)
   }
-  // Applications with this status are stored as open or closed, so that cannot turn round later.
+  // Applications with a status are stored as open or closed, so that cannot turn round while one has it, and never for the
+  // eight the code knows. Nobody can take the status meanwhile: a change of status waits for this save (Applications.ts).
   const turned = ((doc.applicationStatuses ?? []) as Status[]).filter((s) =>
     ((previousDoc?.applicationStatuses ?? []) as Status[]).some((p) => p.key === s.key && Boolean(p.isClosing) !== Boolean(s.isClosing)),
   )
-  if (turned.length) throw new APIError(`Whether a status closes the application cannot change: ${turned.map((s) => s.key).join(', ')}.`, 400)
+  if (!turned.length) return doc
+  const tx = await requireTx(req)
+  const { rows } = await tx.execute<{ status: string }>(sql`SELECT DISTINCT status FROM applications WHERE status IN (${sql.join(turned.map((s) => sql`${s.key}`), sql`, `)})`)
+  const fixed = turned.map((s) => s.key!).filter((key) => FIXED_STATUSES.includes(key) || rows.some((r) => r.status === key))
+  if (fixed.length) throw new APIError(`Whether a status closes the application cannot change for the built-in ones, or while an application has it: ${fixed.join(', ')}.`, 400)
   return doc
 }
 

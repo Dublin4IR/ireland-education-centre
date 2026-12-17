@@ -6632,27 +6632,6 @@
           "method": "btree",
           "with": {}
         },
-        "student_closedAt_idx": {
-          "name": "student_closedAt_idx",
-          "columns": [
-            {
-              "expression": "student_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "closed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "applications_one_open_idx": {
           "name": "applications_one_open_idx",
           "columns": [

@@ -10,6 +10,7 @@ import {
   type Endpoint,
   type Field,
   type FieldAccess,
+  type FieldHook,
   type Payload,
   type PayloadRequest,
 } from 'payload'
@@ -17,7 +18,7 @@ import { accountId, denyAll, hasRole } from '../access'
 import { emails } from '../accounts/emails'
 import { later, post, signedInStudent } from '../accounts/endpoints'
 import { dublinToday } from '../accounts/rules'
-import { missing, readAnswers, type Answers } from '../applications/answers'
+import { missing, readAnswers, text, type Answers } from '../applications/answers'
 import { requireTx } from '../db/tables'
 import type { Application, Campus, Course, Partner } from '../payload-types'
 
@@ -78,13 +79,16 @@ const guard: CollectionBeforeChangeHook<Application> = async ({ data, operation,
 
   const note = typeof data.statusNote === 'string' ? data.statusNote.trim() || null : (data.statusNote ?? null)
   // Checked here: the note leaves the row before Payload checks the fields.
-  if (note !== null && (typeof note !== 'string' || note.length > MAX_NOTE)) throw refuse({ statusNote: `Write at most ${MAX_NOTE} characters.` })
+  const wrong = note === null ? null : text(MAX_NOTE)(note)
+  if (wrong) throw refuse({ statusNote: wrong })
   // A status this request did not change is not written, even if someone else changed it meanwhile.
   const key = data.status === originalDoc!.status ? now.status : data.status
   if (key === now.status) {
     if (note) throw refuse({ statusNote: 'A note is kept with a change of status. Change the status too.' })
     return now
   }
+  // Waits for an Admin who is just saving the list, and makes the next one wait (src/globals/SiteSettings.ts).
+  await tx.execute(sql`SELECT 1 FROM site_settings FOR SHARE`)
   const { applicationStatuses } = await req.payload.findGlobal({ slug: 'site-settings', depth: 0, req })
   const to = applicationStatuses?.find((s) => s.key === key)
   const problem = !now.submittedAt
@@ -259,7 +263,6 @@ export const Applications: CollectionConfig = {
   access: { create: denyAll, read: staffOrOwn('student'), update: caseStaff, delete: denyAll, readVersions: denyAll, unlock: denyAll },
   endpoints: [statuses, start, save, send, remove],
   hooks: { beforeChange: [guard], afterChange: [firstEvent] },
-  indexes: [{ fields: ['student', 'closedAt'] }],
   fields: [
     {
       name: 'status',
@@ -304,23 +307,41 @@ export const Applications: CollectionConfig = {
       on: 'application',
       defaultSort: '-createdAt',
       defaultLimit: 50,
-      admin: { allowCreate: false, defaultColumns: ['createdAt', 'fromStatus', 'toStatus', 'note', 'byUser'] },
+      admin: { allowCreate: false, defaultColumns: ['createdAt', 'fromStatus', 'toStatus', 'note', 'byName'] },
     },
     // Payload's own column, named here because staff could PATCH it otherwise.
     system({ name: 'createdAt', type: 'date', index: true, admin: { disableBulkEdit: true, hidden: true } }),
   ],
 }
 
+// Who at IEC made the change. Advisers may not read `users`, so this gives them the name alone; a student never gets here
+// (the field's read rule comes after its hooks). The loader asks once for each person, however long the history is.
+const staffName: FieldHook = async ({ data, req }) => {
+  const id = data?.byUser?.id ?? data?.byUser
+  if (!id || !isCaseStaff(req)) return null
+  const { docs } = await req.payloadDataLoader.find({ collection: 'users', where: { id: { equals: id } }, select: { name: true }, depth: 0, limit: 1, pagination: false, overrideAccess: true, req })
+  return docs[0]?.name ?? null
+}
+
 // Written by the app only (C14).
 export const ApplicationEvents: CollectionConfig = {
   slug: 'application-events',
   admin: { group: false }, // seen on its application, not in the menu
+  forceSelect: { byUser: true }, // `staffName` needs it
   access: { create: denyAll, read: staffOrOwn('application.student'), update: denyAll, delete: denyAll, readVersions: denyAll, unlock: denyAll },
   fields: [
     { name: 'application', type: 'relationship', relationTo: 'applications', maxDepth: 0 },
     { name: 'fromStatus', type: 'text', required: true },
     { name: 'toStatus', type: 'text', required: true },
     { name: 'byUser', type: 'relationship', relationTo: 'users', access: { read: caseStaffField } },
+    {
+      name: 'byName',
+      type: 'text',
+      virtual: true,
+      access: { read: caseStaffField },
+      admin: { disableListFilter: true },
+      hooks: { afterRead: [staffName] },
+    },
     { name: 'byAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 },
     { name: 'note', type: 'text', access: { read: caseStaffField } },
   ],

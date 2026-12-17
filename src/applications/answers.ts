@@ -25,7 +25,7 @@ type Errors = Partial<Record<string, string>>
 // Control characters and broken halves of letters: Postgres refuses some of them in JSON, and none is ever typed.
 const ODD = /\p{Cs}|[^\P{Cc}\t\n\r]/u
 
-const text = (max: number) => (value: unknown) =>
+export const text = (max: number) => (value: unknown) =>
   typeof value !== 'string' || ODD.test(value) ? 'Enter plain text.' : value.trim().length > max ? `Use at most ${max} characters.` : null
 const choice = (options: readonly string[]) => (value: unknown) => (options.includes(value as string) ? null : `Choose one of: ${options.join(', ')}.`)
 const year = (value: unknown) => {

@@ -1675,6 +1675,16 @@
               }
             }
           },
+          "400": {
+            "description": "A filter or sort that cannot be used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Nobody is signed in, or this login may not see applications (company people, Editor, Sales).",
             "content": {
@@ -1894,6 +1904,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter or sort for the history that cannot be used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -3458,6 +3478,13 @@
                       "description": "Staff only, never sent to a student."
                     },
                     "byUser": {
+                      "description": "Staff only, never sent to a student."
+                    },
+                    "byName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
                       "description": "Staff only, never sent to a student."
                     }
                   },

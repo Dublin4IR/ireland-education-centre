@@ -604,6 +604,7 @@ export interface ApplicationEvent {
   fromStatus: string;
   toStatus: string;
   byUser?: (string | null) | User;
+  byName?: string | null;
   byAccount?: (string | null) | Account;
   note?: string | null;
   updatedAt: string;
@@ -1180,6 +1181,7 @@ export interface ApplicationEventsSelect<T extends boolean = true> {
   fromStatus?: T;
   toStatus?: T;
   byUser?: T;
+  byName?: T;
   byAccount?: T;
   note?: T;
   updatedAt?: T;

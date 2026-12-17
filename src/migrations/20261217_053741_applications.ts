@@ -53,7 +53,6 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   CREATE INDEX "applications_closed_at_idx" ON "applications" USING btree ("closed_at");
   CREATE INDEX "applications_created_at_idx" ON "applications" USING btree ("created_at");
   CREATE INDEX "applications_updated_at_idx" ON "applications" USING btree ("updated_at");
-  CREATE INDEX "student_closedAt_idx" ON "applications" USING btree ("student_id","closed_at");
   CREATE UNIQUE INDEX "applications_one_open_idx" ON "applications" USING btree ("student_id","offering_id") WHERE "applications"."closed_at" IS NULL;
   CREATE INDEX "application_events_application_idx" ON "application_events" USING btree ("application_id");
   CREATE INDEX "application_events_by_user_idx" ON "application_events" USING btree ("by_user_id");

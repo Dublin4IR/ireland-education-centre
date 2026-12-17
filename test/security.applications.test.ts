@@ -1,7 +1,7 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deletePerson } from '../src/accounts/deletePerson'
-import { ANSWERS, applicant, offering, staffBrowser } from './applications.helpers'
+import { ANSWERS, applicant, offering, staffBrowser, whileHeld } from './applications.helpers'
 import { PASSWORD, api, fakeMail, graphql, settle, waiting } from './accounts.helpers'
 import { publish } from './facts.helpers'
 import { payloadInstance } from './helpers'
@@ -15,12 +15,14 @@ vi.mock('next/server', async (original) => ({
 let payload: Payload
 let adviser: Awaited<ReturnType<typeof staffBrowser>>
 let admin: typeof adviser
+let other: typeof adviser // a second Adviser
 beforeAll(async () => {
   payload = await payloadInstance()
   fakeMail(payload)
   payload.logger.level = 'silent'
   adviser = await staffBrowser(payload, 'adviser')
   admin = await staffBrowser(payload, 'admin')
+  other = await staffBrowser(payload, 'adviser')
 })
 afterAll(() => payload.destroy())
 beforeEach(() => void (waiting.length = 0))
@@ -133,15 +135,48 @@ describe('a student', () => {
 
   it('does not see the note or which staff member made a change', async () => {
     const s = await applicant(payload)
+    await q(`UPDATE users SET name = 'Colleague Name' WHERE id = $1`, [adviser.id])
     const id = await s.sent()
     await adviser.change(id, { status: 'documents_needed', statusNote: 'Internal words' })
-    for (const path of [`/applications/${id}?depth=5`, '/applications?depth=5', '/application-events?depth=5', '/applications?joins[history][limit]=1']) {
+    for (const path of [`/applications/${id}?depth=5`, '/applications?depth=5', '/application-events?depth=5', '/applications?joins[history][limit]=1', `/application-events?where[application][equals]=${id}&select[byName]=true&select[toStatus]=true`]) {
       const { text, status } = await s.get(path)
       expect(status, path).toBe(200)
       expect(text, path).toContain('documents_needed')
-      for (const secret of ['Internal words', adviser.id, adviser.email]) expect(text, path).not.toContain(secret)
+      for (const secret of ['Internal words', 'Colleague', 'byName', adviser.id, adviser.email]) expect(text, path).not.toContain(secret)
     }
-    expect(JSON.stringify((await adviser.send('GET', `/applications/${id}`)).body)).toContain('Internal words')
+    // Staff see who it was by name, and nothing else of that person.
+    for (const b of [other, admin]) {
+      const { body } = await b.send('GET', `/applications/${id}`)
+      expect(body.history.docs[0]).toMatchObject({ note: 'Internal words', byName: 'Colleague Name' })
+      expect(body.history.docs[1].byName).toBeNull() // the student
+    }
+    expect((await other.send('GET', `/application-events?where[application][equals]=${id}&select[byName]=true`)).body.docs[0].byName).toBe('Colleague Name')
+    expect(JSON.stringify((await other.send('GET', `/applications/${id}?depth=5`)).body)).not.toContain(adviser.email)
+    expect((await other.send('GET', `/users/${adviser.id}`)).status).toBe(404)
+    for (const format of ['json', 'pdf']) {
+      const { text, bytes } = await s.post('/accounts/export', { format, currentPassword: PASSWORD })
+      expect(`${text}${bytes}`, format).not.toContain('Colleague')
+    }
+  })
+
+  it('cannot ask through the history for what a filter may not ask', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    const deep = 'application.offering.course.partner.agreementNote'
+    const history = [
+      `where[${deep}][like]=x`, `where[or][0][and][0][${deep.replaceAll('.', '__')}][like]=x`, `sort=-${deep}`, `sort=id,${deep}`, `sort[0]=id&joins[history][sort][1]=${deep}`, `sort[a]=${deep}`,
+    ].map((x) => `joins[history][${x.replace(/^(where|sort)/, '$1]')}`)
+    for (const path of ['/applications', `/applications/${id}`]) {
+      for (const x of history) {
+        const { status, text } = await s.get(`${path}?${x}`)
+        expect([status, text], x).toEqual([400, expect.stringContaining('Filters can follow one link at most.')])
+      }
+    }
+    for (const args of [`sort: "${deep}"`, `where: { application__offering__course: { exists: true } }`]) {
+      expect((await graphql(`{ Applications { docs { history(${args}) { docs { id } } } } }`, { cookie: s.cookie })).errors?.length, args).toBeGreaterThan(0)
+    }
+    expect((await s.get('/applications?joins[history][where][toStatus][equals]=sent_to_iec&joins[history][sort]=createdAt')).json.docs[0].history.docs).toHaveLength(1)
+    expect((await adviser.send('GET', `/applications/${id}?joins[history][where][application.offering.course.title][exists]=true`)).status).toBe(200) // staff may, as with any filter
   })
 
   it('answers cannot change between the check and the sending', async () => {
@@ -156,6 +191,24 @@ describe('a student', () => {
     }) as typeof real)
     expect((await s.post(`/applications/${id}/send`, {})).status).toBe(409)
     expect(await stored(id)).toMatchObject({ status: 'started', submitted_at: null })
+  })
+
+  it.each([['answers', { answers: {} }], ['delete', {}]])('%s waits for a send that is being saved, and then changes nothing', async (path, body) => {
+    const s = await applicant(payload)
+    const id = await s.start()
+    await s.answer(id)
+    const sending = `UPDATE applications SET status = 'sent_to_iec', submitted_at = now() WHERE id = $1`
+    expect((await whileHeld(payload, [sending, id], () => s.post(`/applications/${id}/${path}`, body))).status).toBe(409)
+    expect(await stored(id)).toMatchObject({ status: 'sent_to_iec', answers: ANSWERS })
+    expect(await q('SELECT count(*)::int AS n FROM application_events WHERE application_id = $1', [id])).toEqual([{ n: 1 }])
+  })
+
+  it('a send locks the account before the application, so a delete of the account cannot lock both up', async () => {
+    const s = await applicant(payload)
+    const id = await s.start()
+    await s.answer(id)
+    const sent = await whileHeld(payload, ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', s.id], () => s.post(`/applications/${id}/send`, {}), [['SELECT 1 FROM applications WHERE id = $1 FOR UPDATE NOWAIT', id]])
+    expect(sent.status).toBe(200)
   })
 
   it('sending twice at once sends once, and deleting at the same moment never leaves half of one', async () => {
@@ -241,19 +294,8 @@ describe('delete my account', () => {
   it('waits for a status change that is being saved, and then clears its note too', async () => {
     const s = await applicant(payload)
     const id = await s.sent()
-    const c = await payload.db.pool.connect()
-    try {
-      await c.query('BEGIN')
-      await c.query(`UPDATE applications SET status = 'offer' WHERE id = $1`, [id])
-      await c.query(`INSERT INTO application_events (application_id, from_status, to_status, note) VALUES ($1, 'sent_to_iec', 'offer', 'Private words')`, [id])
-      const deleting = deletePerson(payload, s.id)
-      await vi.waitFor(async () => expect(await q(`SELECT 1 FROM pg_locks WHERE NOT granted`)).not.toEqual([]), 10_000)
-      await c.query('COMMIT')
-      expect(await deleting).toBe(true)
-    } finally {
-      await c.query('ROLLBACK')
-      c.release()
-    }
+    const note = `INSERT INTO application_events (application_id, from_status, to_status, note) VALUES ($1, 'sent_to_iec', 'offer', 'Private words')`
+    expect(await whileHeld(payload, [`UPDATE applications SET status = 'offer' WHERE id = $1`, id], () => deletePerson(payload, s.id), [[note, id]])).toBe(true)
     const events = await q('SELECT from_status, to_status, note FROM application_events WHERE application_id = $1 ORDER BY created_at DESC LIMIT 2', [id])
     expect(events).toEqual([{ from_status: 'offer', to_status: 'withdrawn', note: 'account deleted' }, { from_status: 'sent_to_iec', to_status: 'offer', note: null }])
   })

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { deletePerson } from '../src/accounts/deletePerson'
 import { lockStudent } from '../src/collections/Applications'
 import { seedStatuses } from '../src/db/applications'
-import { ANSWERS, applicant, offering, staffBrowser } from './applications.helpers'
+import { ANSWERS, applicant, offering, staffBrowser, whileHeld } from './applications.helpers'
 import { PASSWORD, api, fakeMail, newEmail, settle, tokenIn, waiting } from './accounts.helpers'
 import { op, publish, uid } from './facts.helpers'
 import { payloadInstance, withEmptySettings } from './helpers'
@@ -163,6 +163,7 @@ describe('staff change the status', () => {
       [sent, { statusNote: 'a note alone' }],
       [sent, { status: 'offer', statusNote: 'x'.repeat(501) }],
       [sent, { status: 'offer', statusNote: { a: 1 } }],
+      ...['\u0000', 'a\u0007b', '\ud800'].map((statusNote): [string, object] => [sent, { status: 'offer', statusNote }]),
       [closed, { status: 'offer' }],
     ]
     for (const [id, data] of cases) expect((await adviser.change(id, data)).status, JSON.stringify(data)).toBe(400)
@@ -299,17 +300,43 @@ describe('the status list', () => {
       const list = async () => (await payload.findGlobal({ slug: 'site-settings', req })).applicationStatuses!
       expect((await list()).map((x) => [x.key, x.isClosing, x.defaultOutcome])).toEqual(KEYS.map((k, i) => [k, i > 4, i > 4 ? k : null]))
       await db.execute(sql`DELETE FROM site_settings_application_statuses WHERE key <> 'offer'`)
-      await db.execute(sql`UPDATE site_settings_application_statuses SET label = 'Our own word'`)
+      await db.execute(sql`UPDATE site_settings_application_statuses SET label = 'Our own word', is_closing = true, default_outcome = 'other'`)
       await db.execute(seedStatuses)
       await db.execute(seedStatuses)
       expect((await list()).map((x) => x.key).sort()).toEqual([...KEYS].sort())
-      expect((await list())[0]).toMatchObject({ key: 'offer', label: 'Our own word' })
+      expect((await list())[0]).toMatchObject({ key: 'offer', label: 'Our own word', isClosing: false, defaultOutcome: null }) // whether it closes is ours, the word is theirs
     }))
 
-  it('whether a status closes cannot be turned round', () =>
+  // A refused save ends its transaction, so each case gets its own.
+  it.each([
+    ['one of the eight', 'offer', null, false],
+    ['one of ours that an application has', 'on_hold', 'on_hold', false],
+    ['one of ours that no application has', 'on_hold', 'offer', true],
+  ])('whether a status closes: %s', (_, key, used, changes) =>
     withEmptySettings(payload, async (req) => {
-      const save = (isClosing: boolean) => payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: [{ key: 'offer', label: 'Offer', isClosing }] }, req })
+      const save = (isClosing: boolean) => payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: [{ key, label: 'A label', isClosing }] }, req })
       await save(false)
-      await expect(save(true)).rejects.toThrow('closes the application')
+      const { db } = (payload.db as never as { sessions: Record<string, { db: { execute: (s: unknown) => Promise<unknown> } }> }).sessions[String(req.transactionID)]
+      await db.execute(sql`DELETE FROM application_events; DELETE FROM applications`) // of other tests; undone at the end
+      if (used) {
+        await db.execute(sql`INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year)
+          VALUES (${used}, 'n', 'n@test.invalid', 'p', 'c', 'c', 1, 2028)`)
+      }
+      if (changes) expect((await save(true)).applicationStatuses).toMatchObject([{ key, isClosing: true }])
+      else await expect(save(true)).rejects.toThrow('closes the application')
     }))
+
+  it('a change of status waits for settings that are being saved, and follows the new ones', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    const [{ id: parent }] = await q('SELECT id FROM site_settings')
+    await q(`INSERT INTO site_settings_application_statuses (_order, _parent_id, id, key, label, is_closing) VALUES (99, $1, 'test-turned', 'test_turned', 'Turned', true)`, [parent])
+    try {
+      const turn: [string, string] = ['UPDATE site_settings_application_statuses SET is_closing = false WHERE id = $1', 'test-turned']
+      const changed = await whileHeld(payload, ['UPDATE site_settings SET updated_at = now() WHERE id = $1', parent], () => adviser.change(id, { status: 'test_turned' }), [turn])
+      expect(changed.body.doc).toMatchObject({ status: 'test_turned', closedAt: null, outcome: null })
+    } finally {
+      await q(`DELETE FROM site_settings_application_statuses WHERE id = 'test-turned'`)
+    }
+  })
 })
