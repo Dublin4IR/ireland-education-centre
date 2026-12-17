@@ -18,6 +18,7 @@ export const text = {
     check: 'Please check the fields with a message.',
     notNow: 'That did not work just now. Please wait a moment and try again.',
     signedOut: 'You are not signed in any more, so this was not saved. What you typed or chose here is lost when you leave this page: copy it first, then sign in again.',
+    otherSession: 'This was not saved. Copy what you typed, then reload this page.',
     sending: 'Sending...',
     saved: 'Saved.',
     trap: 'Leave this field empty',
