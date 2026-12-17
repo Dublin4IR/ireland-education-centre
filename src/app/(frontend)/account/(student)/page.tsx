@@ -10,7 +10,7 @@ export const metadata = { title: text.home.title }
 export default async function AccountPage() {
   const { payload, user } = await student('/account')
   const db = payload.db.drizzle
-  const [[booking], { docs: open }, statuses, { messages, hasOlder }] = await Promise.all([
+  const [bookings, { docs: open }, statuses, { messages, hasOlder }] = await Promise.all([
     ownBookings(db, user.id),
     payload.find({
       collection: 'applications', where: { closedAt: { exists: false } }, sort: '-createdAt', select: { courseTitle: true, partnerName: true, status: true },
@@ -19,6 +19,9 @@ export default async function AccountPage() {
     statusLabels(payload),
     thread(db, user.id),
   ])
+  const now = new Date()
+  const next = bookings.find((b) => new Date(b.startsAt) > now)
+  const running = bookings.some((b) => new Date(b.startsAt) <= now)
   const fromIec = messages.filter((m) => m.from === 'iec')
   const unread = fromIec.filter((m) => m.unread).length
   return (
@@ -26,11 +29,16 @@ export default async function AccountPage() {
       <h1>{text.home.title}</h1>
       <p style={{ overflowWrap: 'anywhere' }}>{text.home.hello(user.name)}</p>
       <h2>{text.home.consultation}</h2>
-      {booking ? (
+      {running ? (
         <p>
-          <Time at={booking.startsAt} />. <a href="/account/consultations">{text.home.open}</a>
+          {text.home.running} <a href="/account/consultations">{text.home.join}</a>
         </p>
-      ) : (
+      ) : null}
+      {next ? (
+        <p>
+          <Time at={next.startsAt} />. <a href="/account/consultations">{text.home.open}</a>
+        </p>
+      ) : running ? null : (
         <p>
           {text.home.noConsultation} <a href="/account/consultations">{text.home.book}</a>
         </p>

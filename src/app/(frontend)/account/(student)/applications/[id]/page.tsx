@@ -41,7 +41,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
   return (
     <>
       <h1>{application.courseTitle}</h1>
-      <Done what={one((await searchParams).done)} />
+      <Done what={one((await searchParams).done)} when={{ started: isDraft, sent: !!application.submittedAt }} />
       <Facts
         of={[
           [t.university, application.partnerName],

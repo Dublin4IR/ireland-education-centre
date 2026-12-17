@@ -76,8 +76,8 @@ export const emails = {
     subject: 'Your account was deleted',
     html: page(
       hello(name),
-      'Your account, your saved courses, your bookings and messages, and any applications you had not sent were deleted, as asked.',
-      'Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
+      'Your account, your saved courses, your bookings and messages, any applications you had not sent, and any quote requests and sign-ups for news made with this email address were deleted, as asked.',
+      'Applications that were still open are withdrawn. Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
       'If it was not you, contact us.',
     ),
   }),

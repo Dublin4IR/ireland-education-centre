@@ -2,6 +2,8 @@ import { withPayload } from '@payloadcms/next/withPayload'
 
 export default withPayload({
   experimental: { globalNotFound: true },
+  // src/proxy.ts does it, so that the answer has the headers below. Next's own redirect comes before any header.
+  skipTrailingSlashRedirect: true,
   // One copy of Payload for pages and API routes. Bundled, each side gets its own, and Payload is started by whichever is
   // asked first: after a page, the API did not know Payload's own errors and left the wrong fields out of its answer.
   serverExternalPackages: ['payload'],

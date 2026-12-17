@@ -1,4 +1,9 @@
 import type { Payload } from 'payload'
+import type { ReactElement } from 'react'
+import * as form from '../src/app/(frontend)/account/_lib/Form'
+import * as forms from '../src/app/(frontend)/account/_lib/forms'
+import * as fresh from '../src/app/(frontend)/account/_lib/Fresh'
+import * as time from '../src/app/(frontend)/account/_lib/Time'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ask, htmlOf, openPages, openWindow, studentBrowser, studentPages } from './accountPages.helpers'
 import { fakeMail, newEmail, row, settle, signUpBody, tokenIn, waiting } from './accounts.helpers'
@@ -44,6 +49,16 @@ beforeEach(() => {
   mail.length = waiting.length = 0
 })
 
+// What the server hands to the browser's components, as text: the page is walked as the server does, and every component
+// of a 'use client' file is a border. A new file of that kind joins CLIENT; until then its hooks make this fail.
+const CLIENT = new Set<unknown>([forms, form, time, fresh].flatMap((m) => Object.values(m)))
+const given = async (node: unknown): Promise<string[]> => {
+  if (Array.isArray(node)) return (await Promise.all(node.map(given))).flat()
+  if (!node || typeof node !== 'object' || !('props' in node)) return []
+  const { type, props } = node as ReactElement<{ children?: unknown }>
+  if (CLIENT.has(type)) return [JSON.stringify(props)]
+  return given(typeof type === 'function' ? await (type as (p: unknown) => unknown)(props) : props.children)
+}
 const own = () => [...studentPages, `/account/applications/${mine}`]
 const back = (path: string) => `/account/sign-in?next=${encodeURIComponent(path)}`
 
@@ -123,7 +138,18 @@ describe('only one\'s own', () => {
     const ownPages = await Promise.all(studentPages.map((path) => htmlOf(student, path)))
     for (const text of [mine, `${MEET}/mine`, 'only-for-iec']) expect(ownPages.join(''), text).toContain(text)
   })
-  it('no page holds a password hash, a token, a session id or a birth date it does not show', async () => {
+  // The visible page is not all: what a browser component is given goes to the browser too, shown or not.
+  it('the browser gets no more of the account than the page needs', async () => {
+    const { rows } = await payload.db.pool.query('SELECT id FROM accounts_sessions WHERE _parent_id = $1', [student.id])
+    const { hash, salt } = (await row(payload, student.email))!
+    for (const path of own()) {
+      const data = (await given((await ask(student, path)).page)).join('\n')
+      for (const secret of [hash, salt, rows[0].id, student.email, '2000-01-31']) expect(data, path).not.toContain(secret)
+      expect(data, path).not.toMatch(/sessions|lastSigninAt|marketingConsentAt|pendingEmail|_verified|_strategy|agreementNote|statusNote|adviserName/)
+      if (path === '/account/profile') expect(data).toContain('"marketingConsent"') // the walk does reach the forms
+    }
+  })
+  it('no visible page holds a password hash, its salt or a session id', async () => {
     const { hash, salt } = (await row(payload, student.email))!
     const { rows } = await payload.db.pool.query('SELECT id FROM accounts_sessions WHERE _parent_id = $1', [student.id])
     for (const path of own()) {

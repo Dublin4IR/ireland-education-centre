@@ -20,7 +20,7 @@ export default async function ConsultationsPage({ searchParams }: { searchParams
   return (
     <>
       <h1>{t.title}</h1>
-      <Done what={one((await searchParams).done)} />
+      <Done what={one((await searchParams).done)} when={{ booked: waits, cancelled: !waits }} />
       <p>{t.intro}</p>
       {bookings.length ? (
         <>

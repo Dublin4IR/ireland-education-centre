@@ -16,7 +16,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Query
   return (
     <>
       <h1>{text.signIn.title}</h1>
-      <Done what={one(query.done)} />
+      <Done what={one(query.done)} when={{ confirmed: true, 'signed-out': !user, 'account-deleted': !user }} />
       {user ? <p>{text.signIn.wrongKind}</p> : null}
       <SignInForm next={next} />
       <p>

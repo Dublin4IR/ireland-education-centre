@@ -120,6 +120,7 @@ it('a whole visit: sign up, confirm, sign in, save, apply, send, book, message, 
   await w.says('Welcome')
 
   await w.open(me, '/account/profile')
+  await w.says(/cancels a consultation you have booked and withdraws every application that is still open.*record of your sign-ins.*your answers are deleted too/s)
   w.fill({ currentPassword: PASSWORD }, 'form:last-of-type')
   w.press('Delete my account')
   expect(await w.goes()).toBe('/account/sign-in?done=account-deleted')
@@ -280,7 +281,7 @@ it('when the session has ended: typed text is kept and the loss is told, otherwi
   s.jar.clear()
   w.fill({ body: 'a long story' })
   w.press('Send')
-  await w.says('What you typed here is lost when you leave this page')
+  await w.says('What you typed or chose here is lost when you leave this page')
   expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
   expect(w.$('[role=alert] a').getAttribute('href')).toBe('/account/sign-in?next=%2Faccount%2Fmessages')
   expect(w.assign).not.toHaveBeenCalled()
@@ -309,6 +310,157 @@ it('leaving with typed text asks first; saved or untouched text does not', async
   expect(asks()).toBe(false)
 })
 
+it('a changed choice or tick counts as unsaved too', async () => {
+  const s = await studentBrowser(payload)
+  const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  const asks = () => {
+    const event = new w.window.Event('beforeunload', { cancelable: true })
+    w.window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  await w.open(s, '/account/profile')
+  expect(asks()).toBe(false)
+  w.fill({ marketingConsent: true })
+  expect(asks()).toBe(true)
+  await w.open(s, `/account/applications/${id}`)
+  expect(asks()).toBe(false)
+  w.fill({ payment: 'loan' })
+  expect(asks()).toBe(true)
+  w.press('Save')
+  await w.says('Your answers are saved.')
+  expect(asks()).toBe(false)
+  // And when the session has ended.
+  w.fill({ payment: 'self' })
+  s.jar.clear()
+  w.press('Save')
+  await w.says('What you typed or chose here is lost when you leave this page')
+  expect(w.assign).not.toHaveBeenCalled()
+})
+
+it('an old tab sends only what was changed in it, so a withdrawn consent stays withdrawn', async () => {
+  const s = await studentBrowser(payload, { marketingConsent: true, phone: '1' })
+  const read = async () => (({ marketing_consent, marketing_consent_at, phone, country }) => ({ marketing_consent, marketing_consent_at, phone, country }))((await row(payload, s.email))! as Record<string, unknown>)
+  await w.open(s, '/account/profile')
+  expect((await s.send('PATCH', `/accounts/${s.id}`, { marketingConsent: false, country: 'Elsewhere' })).status).toBe(200) // the other tab
+  w.fill({ phone: '2' })
+  w.press('Save')
+  await w.says('Saved.')
+  expect(await read()).toEqual({ marketing_consent: false, marketing_consent_at: null, phone: '2', country: 'Elsewhere' })
+  // The page is read again: it shows what is stored, keeps what is typed meanwhile, and the old values stay unsent.
+  w.fill({ name: 'Typed Meanwhile' })
+  expect((await s.send('PATCH', `/accounts/${s.id}`, { name: 'The Other Tab' })).status).toBe(200)
+  await w.redraw('/account/profile')
+  expect(w.$<HTMLInputElement>('[name=marketingConsent]').checked).toBe(false)
+  expect(w.$<HTMLInputElement>('[name=country]').value).toBe('Elsewhere')
+  expect(w.$<HTMLInputElement>('[name=name]').value).toBe('Typed Meanwhile')
+  const body = vi.spyOn(JSON, 'stringify')
+  // "Saved." is still there from before, so wait for the row, and then for the button.
+  const free = async (field: string, value: unknown) => {
+    await vi.waitFor(async () => expect((await row(payload, s.email))![field]).toBe(value), 10_000)
+    await vi.waitFor(() => expect(w.button('Save').getAttribute('aria-disabled')).toBe('false'), 10_000)
+  }
+  w.press('Save')
+  await free('name', 'Typed Meanwhile')
+  expect(body.mock.calls.map(([b]) => b)).toContainEqual({ name: 'Typed Meanwhile' })
+  body.mockRestore()
+  w.sent.length = 0
+  w.press('Save')
+  await w.says('Nothing was changed')
+  expect(w.sent).toEqual([])
+  w.fill({ marketingConsent: true })
+  w.press('Save')
+  await free('marketing_consent', true)
+})
+
+it('a test name or score without "Yes" is asked about, not dropped', async () => {
+  const s = await studentBrowser(payload)
+  const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  for (const [englishTest, more] of [['', { englishTestName: 'Example Test' }], ['not_yet', { englishTestScore: '7' }]] as const) {
+    await w.open(s, `/account/applications/${id}`)
+    w.fill({ englishTest, ...more })
+    w.press('Save')
+    await w.says('You gave the name or score of a test.')
+    expect(w.window.document.activeElement).toBe(w.$('[name=englishTest]'))
+    expect(w.sent).toEqual([])
+  }
+  w.fill({ englishTest: 'taken' })
+  w.press('Save')
+  await w.says('Your answers are saved.')
+  expect((await payload.db.pool.query('SELECT answers FROM applications WHERE id = $1', [id])).rows[0].answers).toEqual({ englishTest: 'taken', englishTestScore: '7' })
+})
+
+it('sent, but the answer is lost: the page does not claim to know', async () => {
+  const s = await studentBrowser(payload)
+  const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  await w.open(s, `/account/applications/${id}`)
+  w.fill({ ...ANSWERS, qualificationYear: '2024' })
+  w.answerWith(undefined, async (path) => {
+    await s.fetch('POST', path.slice(4), '{}')
+    throw new TypeError('Failed to fetch')
+  })
+  w.press('Save and send to IEC')
+  await w.says('We do not know whether the application was sent. Reload this page to see.')
+  expect(w.text()).not.toContain('is not sent')
+  // The answers are stored, so the reload it asks for brings no question.
+  const leave = new w.window.Event('beforeunload', { cancelable: true })
+  w.window.dispatchEvent(leave)
+  expect(leave.defaultPrevented).toBe(false)
+  expect(refresh).not.toHaveBeenCalled()
+  expect(await htmlOf(s, `/account/applications/${id}`)).toContain('You sent this application.')
+})
+
+it('what just happened is said once, and only when it is so', async () => {
+  const s = await studentBrowser(payload)
+  const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  const says = async (path: string) => (await htmlOf(s, path)).match(/<p role="status">([^<]+)</)?.[1]
+  expect(await says(`/account/applications/${id}?done=started`)).toContain('is started')
+  expect(await says(`/account/applications/${id}?done=sent`)).toBeUndefined()
+  expect(await says('/account/consultations?done=booked')).toBeUndefined()
+  expect(await says('/account/consultations?done=cancelled')).toContain('is cancelled')
+  expect(await says('/account/consultations?done=sent')).toBeUndefined()
+  expect(await says('/account/saved?done=item-saved')).toBeUndefined()
+  await newSlot(payload, (await staffBrowser(payload, 'adviser')).id, `now() + interval '${500 + Math.floor(Math.random() * 10_000)} days'`, s.id)
+  expect(await says('/account/consultations?done=booked')).toContain('is booked')
+  expect(await says('/account/consultations?done=cancelled')).toBeUndefined()
+  await w.open(s, '/account/consultations?done=booked&x=1')
+  await vi.waitFor(() => expect(w.window.location.search).toBe('?x=1'))
+  await w.says('Your consultation is booked.')
+})
+
+it('the overview names the next consultation that has not begun, and the one that runs', async () => {
+  const s = await studentBrowser(payload)
+  const adviser = await staffBrowser(payload, 'adviser')
+  await newSlot(payload, adviser.id, `now() - interval '5 minutes'`, s.id)
+  const running = await htmlOf(s, '/account')
+  expect(running).toContain('Your consultation has started.')
+  expect(running).not.toMatch(/See or cancel it|no consultation booked/)
+  const later = await newSlot(payload, adviser.id, `now() + interval '20 days'`, s.id)
+  const { rows } = await payload.db.pool.query('SELECT starts_at FROM consultation_slots WHERE id = $1', [later])
+  expect(await htmlOf(s, '/account')).toMatch(new RegExp(`<time[^>]*"${rows[0].starts_at.toISOString()}".*See or cancel it`, 's'))
+})
+
+it('a page that "Back" brings from memory is loaded again', async () => {
+  await w.open(new Browser(), '/account/sign-in')
+  const reload = vi.fn()
+  w.window.location.reload = reload
+  const show = (persisted: boolean) => w.window.dispatchEvent(Object.assign(new w.window.Event('pageshow'), { persisted }))
+  show(false)
+  expect(reload).not.toHaveBeenCalled()
+  show(true)
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+it('no button works before the scripts are ready, and without them the page says why', async () => {
+  const s = await studentBrowser(payload)
+  for (const page of [await htmlOf(s, '/account/messages'), await htmlOf(s, '/account/profile'), await htmlOf(new Browser(), '/account/sign-up')]) {
+    const buttons = page.match(/<button[^>]*>/g)!
+    expect(buttons.filter((b) => !b.includes('disabled=""'))).toEqual([])
+    expect(page).toMatch(/<noscript><p>[^<]*need JavaScript/)
+  }
+  await w.open(s, '/account/messages')
+  expect((w.button('Send') as HTMLButtonElement).disabled).toBe(false)
+})
+
 it('too many tries, a dead network, a broken answer, and a double press', async () => {
   const s = await studentBrowser(payload)
   await w.open(s, '/account/messages')
@@ -324,6 +476,11 @@ it('too many tries, a dead network, a broken answer, and a double press', async 
     w.press('Send')
     await w.says(says)
     expect(w.text()).not.toContain('relation')
+    // Perhaps it was sent: look first, do not just send it again.
+    if (says !== 'Too many tries') {
+      expect(w.text()).toContain('reload this page and look')
+      expect(w.text()).not.toContain('try again')
+    }
     expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('once')
   }
   w.sent.length = 0
@@ -465,7 +622,7 @@ it('booking: one time is shown once, and a time just taken stays on the page wit
   expect(page).not.toContain('Cancel this consultation')
 })
 
-it('older messages, and only what was shown is marked as read', async () => {
+it('older messages: opening the newest page marks the unseen ones beyond its 50 as read too', async () => {
   const s = await studentBrowser(payload)
   const { id: staff } = await staffBrowser(payload, 'adviser')
   await payload.db.pool.query(

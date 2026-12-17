@@ -149,20 +149,19 @@ export const ProfileForm = ({ id, name, phone, country, levelWanted, intakeWante
   <Form
     warn
     button={text.profile.save}
-    run={(d) =>
-      call(
-        `/accounts/${id}`,
-        {
-          name: d.get('name'),
-          phone: d.get('phone'),
-          country: d.get('country'),
-          levelWanted: d.get('levelWanted') || null,
-          intakeWanted: d.get('intakeWanted'),
-          marketingConsent: ticked(d, 'marketingConsent'),
-        },
-        'PATCH',
-      )
-    }
+    run={(d, _, changed) => {
+      const all = {
+        name: d.get('name'),
+        phone: d.get('phone'),
+        country: d.get('country'),
+        levelWanted: d.get('levelWanted') || null,
+        intakeWanted: d.get('intakeWanted'),
+        marketingConsent: ticked(d, 'marketingConsent'),
+      }
+      // Only what was changed here: an old tab must not bring back a consent that was withdrawn in another one.
+      const body = Object.entries(all).filter(([name]) => changed.has(name))
+      return body.length ? call(`/accounts/${id}`, Object.fromEntries(body), 'PATCH') : null
+    }}
   >
     <Field name="name" label={f.name} value={name} autoComplete="name" maxLength={100} required />
     <Field name="phone" label={f.phone} value={phone} type="tel" autoComplete="tel" maxLength={40} />
@@ -284,12 +283,17 @@ export const AnswersForm = ({ id, answers }: { id: string; answers: Answers }) =
       go={(_, pressed) => (pressed === 'send' ? `/account/applications/${id}?done=sent` : undefined)}
       run={async (d, pressed) => {
         const all = Object.fromEntries(d) as Record<string, string>
+        // The endpoint leaves these two out without a test taken, and says nothing.
+        if (all.englishTest !== 'taken' && (all.englishTestName.trim() || all.englishTestScore.trim())) {
+          return { ok: false, status: 400, message: text.form.check, errors: { englishTest: text.applications.testOrNot } }
+        }
         const saved = await call(`/applications/${id}/answers`, { answers: { ...all, qualificationYear: yearOf(all.qualificationYear) } })
         if (!saved.ok || pressed !== 'send') return saved
         const sent = await call(`/applications/${id}/send`, {})
         if (sent.ok) return sent
-        router.refresh() // the saved answers are the ones to compare with now
-        return { ...sent, message: `${text.applications.savedNotSent} ${sent.message}` }
+        const unknown = sent.status === 0 || sent.status >= 500
+        if (sent.status !== 0) router.refresh() // without a connection Next would leave the page
+        return { ...sent, saved: true, message: unknown ? text.applications.savedSentUnknown : `${text.applications.savedNotSent} ${sent.message}` }
       }}
     >
       {ask('nationality', { maxLength: 100 })}

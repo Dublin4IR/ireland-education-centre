@@ -101,7 +101,7 @@ export const openWindow = async () => {
   let root: ReturnType<typeof createRoot> | undefined
   let browser = new Browser()
   const sent: string[] = []
-  const answers: ((path: string) => Promise<Response> | undefined)[] = []
+  const answers: (((path: string) => Promise<Response>) | undefined)[] = [] // undefined: the real one
   vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string }) => {
     sent.push(`${init.method} ${url.slice(4)}`)
     return answers.shift()?.(url) ?? browser.fetch(init.method, url.slice(4), init.body)
@@ -137,6 +137,11 @@ export const openWindow = async () => {
       root = createRoot($('div'))
       root.render(seen.page)
       await vi.waitFor(() => $('h1'))
+    },
+    // The page read again in place, as `router.refresh()` does.
+    redraw: async (address: string) => {
+      root!.render((await ask(browser, address)).page)
+      await new Promise((r) => setTimeout(r, 50))
     },
     fill: (values: Record<string, string | boolean>, form = '') => {
       for (const [name, value] of Object.entries(values)) {

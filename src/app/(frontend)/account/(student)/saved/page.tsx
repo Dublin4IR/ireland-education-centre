@@ -41,7 +41,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Query 
   return (
     <>
       <h1>{t.title}</h1>
-      <Done what={one(query.done)} />
+      <Done what={one(query.done)} when={{ 'item-saved': items.length > 0, removed: true }} />
       {!id ? null : !title ? (
         <p>{t.cannotSave}</p>
       ) : isSaved ? (

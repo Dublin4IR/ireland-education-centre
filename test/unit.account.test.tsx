@@ -92,13 +92,16 @@ describe('"return to" after signing in', () => {
   })
 })
 
-it.each(['/account', '/account/sign-in', '/account/confirm?token=x', '/account/applications/1'])('%s is never shared, indexed or named to another site', async (path) => {
+it.each(['/account', '/account/sign-in', '/account/confirm?token=x', '/account/confirm/?token=x', '/account/applications/1'])('%s is never shared, indexed or named to another site', async (path) => {
   const { headers } = await unstable_getResponseFromNextConfig({ url: `http://localhost:3000${path}`, nextConfig })
   expect(headers.get('cache-control')).toBe('private, no-store')
   expect(headers.get('x-robots-tag')).toBe('noindex')
   expect(headers.get('referrer-policy')).toBe('no-referrer')
 })
 // Seen only in a built site: with two copies, an API answer after the first page view had no field errors in it.
+it('Next leaves the slash at the end of an address to src/proxy.ts', () => {
+  expect(nextConfig.skipTrailingSlashRedirect).toBe(true)
+})
 it('pages and API routes share one copy of Payload', () => {
   expect(nextConfig.serverExternalPackages).toContain('payload')
 })
