@@ -207,7 +207,7 @@ describe('staff change the status', () => {
     expect((await s.read(id)).status).toBe(b.to_status)
   })
 
-  it('a save that began before something else changed does not bring the old values back', async () => {
+  it.each([[{}, 'documents_needed'], [{ status: 'offer' }, 'offer']])('a save (%j) that began before something else changed does not bring the old values back', async (data, status) => {
     const s = await applicant(payload)
     const id = await s.sent()
     const read = payload.db.findOne
@@ -220,8 +220,8 @@ describe('staff change the status', () => {
       }
       return row
     }) as typeof read)
-    expect((await adviser.change(id, {})).status).toBe(200)
-    expect(await q('SELECT status, student_name, answers FROM applications WHERE id = $1', [id])).toEqual([{ status: 'documents_needed', student_name: 'New Name', answers: null }])
+    expect((await adviser.change(id, data)).status).toBe(200)
+    expect(await q('SELECT status, student_name, answers FROM applications WHERE id = $1', [id])).toEqual([{ status, student_name: 'New Name', answers: null }])
   })
 
   it('a status Admin added works, and one that closes without an outcome counts as "other"', async () => {

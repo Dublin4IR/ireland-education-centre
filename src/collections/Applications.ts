@@ -31,10 +31,11 @@ const refuse = (errors: Partial<Record<string, string>>) =>
   new ValidationError({ collection: 'applications', errors: Object.entries(errors).map(([path, message]) => ({ path, message: message! })) })
 
 // Every step is kept with who and when (C14). Nobody set: the system, or a student whose account is gone.
+// The clock, not now(): now() is when the transaction began, so of two that waited for each other the later could look earlier.
 const addEvent = (tx: Tx, e: { id: string; from: string; to: string; user?: unknown; account?: unknown; note?: string | null }) =>
   tx.execute(sql`
-    INSERT INTO application_events (application_id, from_status, to_status, by_user_id, by_account_id, note)
-    VALUES (${e.id}, ${e.from}, ${e.to}, ${e.user ?? null}, ${e.account ?? null}, ${e.note ?? null})`)
+    INSERT INTO application_events (application_id, from_status, to_status, by_user_id, by_account_id, note, created_at)
+    VALUES (${e.id}, ${e.from}, ${e.to}, ${e.user ?? null}, ${e.account ?? null}, ${e.note ?? null}, clock_timestamp())`)
 
 // Runs after the answer. Reads the row again then, so a change that was undone or an account deleted meanwhile sends nothing.
 const tellStudent = (payload: Payload, id: string, status: string) =>

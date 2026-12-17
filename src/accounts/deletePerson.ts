@@ -20,7 +20,7 @@ export const deletePerson = (payload: Payload, id: string, { hash = null }: { ha
         WHERE a.id = before.id AND a.student_id = ${id} AND a.submitted_at IS NOT NULL AND a.closed_at IS NULL
         RETURNING a.id, before.status
       )
-      INSERT INTO application_events (application_id, from_status, to_status, note) SELECT id, status, 'withdrawn', 'account deleted' FROM closed`)
+      INSERT INTO application_events (application_id, from_status, to_status, note, created_at) SELECT id, status, 'withdrawn', 'account deleted', clock_timestamp() FROM closed`)
     await tx.execute(sql`DELETE FROM application_events WHERE application_id IN (${own} AND submitted_at IS NULL)`)
     await tx.execute(sql`DELETE FROM applications WHERE student_id = ${id} AND submitted_at IS NULL`)
     await tx.execute(sql`UPDATE applications SET answers = NULL, updated_at = now() WHERE student_id = ${id}`)

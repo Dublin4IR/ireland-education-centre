@@ -237,6 +237,26 @@ describe('delete my account', () => {
     expect((await admin.change(open, { status: 'refused' })).status).toBe(400)
   })
 
+  it('waits for a status change that is being saved, and then clears its note too', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    const c = await payload.db.pool.connect()
+    try {
+      await c.query('BEGIN')
+      await c.query(`UPDATE applications SET status = 'offer' WHERE id = $1`, [id])
+      await c.query(`INSERT INTO application_events (application_id, from_status, to_status, note) VALUES ($1, 'sent_to_iec', 'offer', 'Private words')`, [id])
+      const deleting = deletePerson(payload, s.id)
+      await vi.waitFor(async () => expect(await q(`SELECT 1 FROM pg_locks WHERE NOT granted`)).not.toEqual([]), 10_000)
+      await c.query('COMMIT')
+      expect(await deleting).toBe(true)
+    } finally {
+      await c.query('ROLLBACK')
+      c.release()
+    }
+    const events = await q('SELECT from_status, to_status, note FROM application_events WHERE application_id = $1 ORDER BY created_at DESC LIMIT 2', [id])
+    expect(events).toEqual([{ from_status: 'offer', to_status: 'withdrawn', note: 'account deleted' }, { from_status: 'sent_to_iec', to_status: 'offer', note: null }])
+  })
+
   it('a start, a send or a status change at the same moment never leaves an open application without a student', async () => {
     for (let i = 0; i < 5; i++) {
       const s = await applicant(payload)
