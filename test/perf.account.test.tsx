@@ -1,0 +1,94 @@
+import type { Payload } from 'payload'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { htmlOf, studentBrowser } from './accountPages.helpers'
+import { newStaff, payloadInstance } from './helpers'
+
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: vi.fn() }) }))
+
+// Budgets in 8 kB pages for everything a page asks the database, the sign-in check included, on about five years of use
+// (doc 07 section 10). The rows are in temporary copies that hide the real tables, so every query of the page is sent
+// to the one connection that has them, and each is run again with EXPLAIN.
+let payload: Payload
+let student: Awaited<ReturnType<typeof studentBrowser>>
+beforeAll(async () => {
+  payload = await payloadInstance()
+  student = await studentBrowser(payload)
+  await newStaff(payload, 'adviser')
+})
+afterAll(() => payload.destroy())
+
+const TABLES = ['accounts', 'accounts_sessions', 'applications', 'application_events', 'messages', 'consultation_slots']
+type Client = { query: (...args: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; release: () => void }
+
+it('the overview, one application and the messages stay within their budgets', async () => {
+  const c = (await payload.db.pool.connect()) as unknown as Client
+  let proto = Object.getPrototypeOf(c)
+  while (!Object.hasOwn(proto, 'query')) proto = Object.getPrototypeOf(proto)
+  const real = proto.query as Client['query']
+  try {
+    await c.query('BEGIN')
+    for (const t of TABLES) await c.query(`CREATE TEMP TABLE ${t} (LIKE public.${t} INCLUDING ALL) ON COMMIT DROP`)
+    await c.query(`INSERT INTO accounts SELECT * FROM public.accounts WHERE id = $1`, [student.id])
+    await c.query(`INSERT INTO accounts_sessions SELECT * FROM public.accounts_sessions WHERE _parent_id = $1`, [student.id])
+    await c.query(`INSERT INTO accounts (kind, name, email, _verified) SELECT 'student', 'p', 'perf-' || g || '@test.invalid', true FROM generate_series(1, 5000) g`)
+    // 9,000 applications with 2 kB of answers each; the student has 10, 3 of them open.
+    await c.query(`
+      INSERT INTO applications (status, student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, answers, submitted_at, closed_at, outcome, created_at)
+      SELECT 'offer', CASE WHEN g % 900 = 0 THEN '${student.id}'::uuid ELSE (SELECT id FROM accounts WHERE email = 'perf-' || (g % 5000 + 1) || '@test.invalid') END,
+        'Perf', 'perf@test.invalid', 'P', 'C', 'C', 9, 2027, jsonb_build_object('note', (SELECT string_agg(md5(g::text || i), '') FROM generate_series(1, 64) i)), now(),
+        CASE WHEN g > 2700 THEN now() END, CASE WHEN g > 2700 THEN 'other'::enum_applications_outcome END, now() - g * interval '1 minute' FROM generate_series(1, 9000) g`)
+    await c.query(`INSERT INTO application_events (application_id, from_status, to_status, by_user_id) SELECT id, 'a', 'b', (SELECT id FROM users LIMIT 1) FROM applications, generate_series(1, 8)`)
+    // 30 messages for each student, and 3,000 for this one.
+    await c.query(`
+      INSERT INTO messages (student_id, sender_account_id, body, created_at)
+      SELECT a.id, CASE WHEN m % 2 = 0 THEN a.id END, repeat('x', 300), now() - (m * 5000 + a.n) * interval '15 minutes'
+      FROM (SELECT id, row_number() OVER () AS n FROM accounts) a, LATERAL generate_series(0, CASE WHEN a.id = '${student.id}' THEN 2999 ELSE 29 END) m`)
+    await c.query(`
+      INSERT INTO consultation_slots (adviser_id, starts_at, meet_link, booked_by_id)
+      SELECT u.id, now() + (81 - g) * interval '1 hour', 'https://meet.google.com/abc-defg-hij', CASE WHEN g % 2 = 0 THEN (SELECT id FROM accounts WHERE email = 'perf-' || (1 + g % 5000) || '@test.invalid') END
+      FROM (SELECT gen_random_uuid() AS id FROM generate_series(1, 5)) u, generate_series(1, 10000) g`)
+    await c.query(`UPDATE consultation_slots SET booked_by_id = '${student.id}' WHERE id = (SELECT id FROM consultation_slots WHERE starts_at > now() + interval '10 hours' LIMIT 1)`)
+    for (const t of TABLES) await c.query(`ANALYZE ${t}`)
+    const [{ id: one }] = (await c.query(`SELECT id FROM applications WHERE student_id = $1 AND closed_at IS NULL LIMIT 1`, [student.id])).rows
+
+    const caught: { text: string; values?: unknown[] }[] = []
+    const visit = async (path: string) => {
+      caught.length = 0
+      const spy = vi.spyOn(proto, 'query').mockImplementation(function (...args: unknown[]) {
+        const [q, values] = args as [{ text: string; values?: unknown[] } | string, unknown]
+        caught.push({ text: typeof q === 'string' ? q : q.text, values: Array.isArray(values) ? values : typeof q === 'string' ? undefined : q.values })
+        return real.apply(c, args)
+      })
+      const page = await htmlOf(student, path).finally(() => spy.mockRestore())
+      const each: { pages: number; text: string }[] = []
+      for (const { text, values } of caught) {
+        expect(text, 'a page only reads').toMatch(/^\s*(select|with)/i)
+        const plan = ((await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, values)).rows[0]['QUERY PLAN'] as { Plan: Record<string, number> }[])[0].Plan
+        each.push({ pages: ['Shared Hit Blocks', 'Shared Read Blocks', 'Local Hit Blocks', 'Local Read Blocks'].reduce((sum, key) => sum + plan[key], 0), text: text.slice(0, 80) })
+      }
+      return { page, each, pages: each.reduce((sum, e) => sum + e.pages, 0) }
+    }
+    const cases: [string, number, number, RegExp][] = [
+      // Measured: 25, 100 and 11 pages.
+      // address, pages at most, queries at most, proof that the rows were there
+      ['/account', 60, 5, /See or cancel it.*Open applications.*(offer|Offer).*25 or more unread/s],
+      [`/account/applications/${one}`, 200, 5, /Steps(.*<time){8}/s],
+      ['/account/messages', 40, 2, /Older messages/],
+    ]
+    const measured: Omit<Awaited<ReturnType<typeof visit>>, 'page'>[] = []
+    for (const [path, , , proof] of cases) {
+      const { page, ...got } = await visit(path)
+      expect(page, path).toMatch(proof)
+      measured.push(got)
+    }
+    cases.forEach(([path, pages, queries], i) => {
+      expect(measured[i].pages, `${path}: ${JSON.stringify(measured[i])}`).toBeLessThanOrEqual(pages)
+      expect(measured[i].each.length, `${path}: ${JSON.stringify(measured[i])}`).toBeLessThanOrEqual(queries)
+    })
+  } finally {
+    vi.restoreAllMocks()
+    await c.query('ROLLBACK')
+    c.release()
+  }
+})

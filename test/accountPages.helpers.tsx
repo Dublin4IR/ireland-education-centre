@@ -1,0 +1,159 @@
+import { Window } from 'happy-dom'
+import type { Payload } from 'payload'
+import type { ReactElement, ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, vi } from 'vitest'
+import { newEmail, newAccount, PASSWORD } from './accounts.helpers'
+import { Browser } from './http' // before anything from src, see the trap in its file
+import AccountLayout from '../src/app/(frontend)/account/layout'
+import StudentLayout from '../src/app/(frontend)/account/(student)/layout'
+import HomePage from '../src/app/(frontend)/account/(student)/page'
+import ApplicationsPage from '../src/app/(frontend)/account/(student)/applications/page'
+import ApplicationPage from '../src/app/(frontend)/account/(student)/applications/[id]/page'
+import NewApplicationPage from '../src/app/(frontend)/account/(student)/applications/new/page'
+import ConsultationsPage from '../src/app/(frontend)/account/(student)/consultations/page'
+import MessagesPage from '../src/app/(frontend)/account/(student)/messages/page'
+import ProfilePage from '../src/app/(frontend)/account/(student)/profile/page'
+import SavedPage from '../src/app/(frontend)/account/(student)/saved/page'
+import ConfirmPage from '../src/app/(frontend)/account/confirm/page'
+import ConfirmEmailChangePage from '../src/app/(frontend)/account/confirm-email-change/page'
+import ForgotPasswordPage from '../src/app/(frontend)/account/forgot-password/page'
+import ResetPasswordPage from '../src/app/(frontend)/account/reset-password/page'
+import SignInPage from '../src/app/(frontend)/account/sign-in/page'
+import SignUpPage from '../src/app/(frontend)/account/sign-up/page'
+
+// The test files start with:
+//   vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+//   vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }))
+
+type Page = (props: never) => ReactNode | Promise<ReactNode>
+const OPEN: Record<string, Page> = {
+  '/account/sign-up': SignUpPage,
+  '/account/confirm': ConfirmPage,
+  '/account/sign-in': SignInPage,
+  '/account/forgot-password': ForgotPasswordPage,
+  '/account/reset-password': ResetPasswordPage,
+  '/account/confirm-email-change': ConfirmEmailChangePage,
+}
+const STUDENT: Record<string, Page> = {
+  '/account': HomePage,
+  '/account/profile': ProfilePage,
+  '/account/saved': SavedPage,
+  '/account/applications': ApplicationsPage,
+  '/account/applications/new': NewApplicationPage,
+  '/account/consultations': ConsultationsPage,
+  '/account/messages': MessagesPage,
+}
+export const openPages = Object.keys(OPEN)
+export const studentPages = Object.keys(STUDENT)
+
+export type Seen = { page: ReactElement; redirect?: undefined; status: 200 } | { page?: undefined; redirect: string; status: 307 } | { page?: undefined; redirect?: undefined; status: 404 }
+// The real page function in its real layouts, as the browser asks for it.
+export const ask = async (browser: Browser, address: string): Promise<Seen> => {
+  const { pathname, searchParams } = new URL(address, 'http://localhost:3000')
+  const query: Record<string, string | string[]> = {}
+  for (const key of searchParams.keys()) {
+    const all = searchParams.getAll(key)
+    query[key] = all.length > 1 ? all : all[0]
+  }
+  const id = STUDENT[pathname] ? undefined : pathname.match(/^\/account\/applications\/([^/]+)$/)?.[1]
+  const page = OPEN[pathname] ?? STUDENT[pathname] ?? (id && ApplicationPage)
+  if (!page) throw new Error(`no page at ${pathname}`)
+  try {
+    const body = await browser.visit(async () => page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) } as never))
+    return { status: 200, page: <AccountLayout>{OPEN[pathname] ? body : <StudentLayout>{body}</StudentLayout>}</AccountLayout> }
+  } catch (error) {
+    const digest = String((error as { digest?: string }).digest)
+    if (digest.startsWith('NEXT_REDIRECT')) return { status: 307, redirect: digest.split(';').slice(2, -2).join(';') }
+    if (digest === 'NEXT_HTTP_ERROR_FALLBACK;404') return { status: 404 }
+    throw error
+  }
+}
+export const htmlOf = async (browser: Browser, address: string): Promise<string> => {
+  const seen = await ask(browser, address)
+  if (!seen.page) throw new Error(`${address}: ${seen.status} ${seen.redirect ?? ''}`)
+  return `<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(seen.page)}</body></html>`
+}
+
+export const studentBrowser = async (payload: Payload, more: object = {}) => {
+  const email = newEmail()
+  const { id } = await newAccount(payload, { email, ...more })
+  const browser = new Browser()
+  expect((await browser.send('POST', '/accounts/login', { email, password: PASSWORD })).status).toBe(200)
+  const post = async (path: string, body: unknown) => {
+    const answer = await browser.send('POST', path, body)
+    if (answer.status !== 200) throw new Error(`${path}: ${answer.status} ${JSON.stringify(answer.body)}`)
+    return answer.body as Record<string, string>
+  }
+  return Object.assign(browser, { id, email, post })
+}
+
+// A window with the real page in it: React runs, forms are filled in and pressed, and `fetch` goes to the real endpoints.
+export const openWindow = async () => {
+  const window = new Window({ url: 'http://localhost:3000/account' })
+  const assign = vi.fn()
+  window.location.assign = assign
+  Object.assign(window, { confirm: () => true })
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLIFrameElement', 'Node', 'FormData'] as const) vi.stubGlobal(name, name === 'window' ? window : window[name])
+  const { createRoot } = await import('react-dom/client')
+  let root: ReturnType<typeof createRoot> | undefined
+  let browser = new Browser()
+  const sent: string[] = []
+  const answers: ((path: string) => Promise<Response> | undefined)[] = []
+  vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string }) => {
+    sent.push(`${init.method} ${url.slice(4)}`)
+    return answers.shift()?.(url) ?? browser.fetch(init.method, url.slice(4), init.body)
+  })
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string, at = 0): T => {
+    const found = window.document.querySelectorAll(selector)[at]
+    if (!found) throw new Error(`${selector} is not on the page: ${window.document.body.textContent}`)
+    return found as unknown as T
+  }
+  const button = (name: string) => {
+    const found = [...window.document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)
+    if (!found) throw new Error(`no button "${name}": ${window.document.body.textContent}`)
+    return found as unknown as HTMLButtonElement
+  }
+  return {
+    window,
+    assign,
+    sent,
+    $,
+    button,
+    // The next calls get these answers in place of the real ones.
+    answerWith: (...next: typeof answers) => void answers.push(...next),
+    text: () => window.document.body.textContent,
+    open: async (as: Browser, address: string) => {
+      browser = as
+      root?.unmount()
+      const seen = await ask(as, address)
+      if (!seen.page) throw new Error(`${address}: ${seen.status} ${seen.redirect ?? ''}`)
+      window.happyDOM.setURL(`http://localhost:3000${address}`)
+      assign.mockClear()
+      sent.length = 0
+      window.document.body.innerHTML = '<div></div>'
+      root = createRoot($('div'))
+      root.render(seen.page)
+      await vi.waitFor(() => $('h1'))
+    },
+    fill: (values: Record<string, string | boolean>, form = '') => {
+      for (const [name, value] of Object.entries(values)) {
+        const field = $<HTMLInputElement>(`${form} [name="${name}"]`)
+        if (typeof value === 'boolean') field.checked = value
+        else field.value = value
+      }
+    },
+    press: (name: string) => button(name).click(),
+    // Where the page goes after the press.
+    goes: async () => {
+      await vi.waitFor(() => expect(assign, window.document.body.textContent).toHaveBeenCalled(), 10_000)
+      return assign.mock.lastCall![0] as string
+    },
+    says: (what: string | RegExp) => vi.waitFor(() => expect(window.document.body.textContent).toMatch(what), 10_000),
+    close: async () => {
+      root?.unmount()
+      await window.happyDOM.close()
+      vi.unstubAllGlobals()
+    },
+  }
+}

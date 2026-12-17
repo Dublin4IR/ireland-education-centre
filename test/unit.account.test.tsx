@@ -1,0 +1,79 @@
+import { unstable_getResponseFromNextConfig } from 'next/experimental/testing/server.js'
+import { describe, expect, it } from 'vitest'
+import nextConfig from '../next.config.mjs'
+import { one, safeNext, signInPath } from '../src/app/(frontend)/account/_lib/next'
+import { dayIn, timeIn } from '../src/app/(frontend)/account/_lib/Time'
+
+describe('"return to" after signing in', () => {
+  it.each(['/', '/account', '/account/messages?before=1', '/courses/some-uni/msc-data', '/search?q=a%20b&level=master', '/account/saved?course=1&x=//evil.invalid'])('goes to %s', (path) => {
+    expect(safeNext(path)).toBe(path)
+  })
+
+  const BAD: [string, unknown][] = [
+    ['another host', '//evil.invalid'],
+    ['three slashes', '///evil.invalid'],
+    ['a backslash', '/\\evil.invalid'],
+    ['a backslash first', '\\\\evil.invalid'],
+    ['a backslash later', '/account\\..\\..\\evil.invalid'],
+    ['a full address', 'https://evil.invalid/account'],
+    ['a scheme without slashes', 'https:evil.invalid'],
+    ['a script', 'javascript:alert(1)'],
+    ['a script after a space', ' javascript:alert(1)'],
+    ['data', 'data:text/html,x'],
+    ['our own full address', 'http://our.invalid/account'],
+    ['a tab between slashes', '/\t/evil.invalid'],
+    ['a new line between slashes', '/\n/evil.invalid'],
+    ['a carriage return', '/account\r\nSet-Cookie: a=b'],
+    ['a NUL', '/\0/evil.invalid'],
+    ['a C1 control character', '/\u0085/evil.invalid'],
+    ['dots that end in two slashes', '/..//evil.invalid'],
+    ['a dot that ends in two slashes', '/.//evil.invalid'],
+    ['encoded dots that end in two slashes', '/%2e%2e//evil.invalid'],
+    ['an encoded slash', '/%2Fevil.invalid'],
+    ['an encoded backslash', '/%5Cevil.invalid'],
+    ['encoded twice', '%252F%252Fevil.invalid'],
+    ['two slashes inside', '/account//evil.invalid'],
+    ['a name and password', '/@evil.invalid'],
+    ['letters of another alphabet', '/\uFF0Fevil.invalid'],
+    ['the API', '/api/accounts/logout'],
+    ['the staff panel', '/admin'],
+    ['a link out', '/go/bank'],
+    ['sign-in itself', '/account/sign-in?next=/account'],
+    ['sign-in behind dots', '/account/x/../sign-in'],
+    ['sign-in, encoded', '/account/%73ign-in'],
+    ['nothing', undefined],
+    ['an empty text', ''],
+    ['no slash', 'account'],
+    ['a list', ['/account']],
+  ]
+  it.each(BAD)('refuses %s', (_, value) => {
+    expect(safeNext(value)).toBe('/account')
+    // As the sign-in page reads it from the address, encoded once.
+    if (typeof value === 'string') expect(safeNext(new URL(`http://x${signInPath(value)}`).searchParams.get('next'))).toBe('/account')
+  })
+
+  it('a name given twice counts as not given', () => {
+    expect(one(['a', 'b'])).toBeUndefined()
+    expect(one('a')).toBe('a')
+  })
+})
+
+it.each(['/account', '/account/sign-in', '/account/confirm?token=x', '/account/applications/1'])('%s is never shared, indexed or named to another site', async (path) => {
+  const { headers } = await unstable_getResponseFromNextConfig({ url: `http://localhost:3000${path}`, nextConfig })
+  expect(headers.get('cache-control')).toBe('private, no-store')
+  expect(headers.get('x-robots-tag')).toBe('noindex')
+  expect(headers.get('referrer-policy')).toBe('no-referrer')
+})
+it('other pages keep their own headers', async () => {
+  const { headers } = await unstable_getResponseFromNextConfig({ url: 'http://localhost:3000/accounting', nextConfig })
+  expect(headers.get('x-robots-tag')).toBeNull()
+})
+
+it('times are in the zone given, with its offset, and the day can differ', () => {
+  const at = '2027-01-28T21:30:00.000Z'
+  expect(timeIn('Europe/Dublin', at)).toMatch(/Thu.*28 Jan 2027.*21:30 GMT(\+0)?$/)
+  expect(timeIn('Asia/Dhaka', at)).toMatch(/Fri.*29 Jan 2027.*03:30 GMT\+6$/)
+  expect(dayIn('Europe/Dublin', at)).toMatch(/Thursday.*28 January 2027/)
+  expect(dayIn('Asia/Dhaka', at)).toMatch(/Friday.*29 January 2027/)
+  expect(timeIn('Europe/Dublin', '2027-07-01T09:00:00.000Z')).toMatch(/10:00 GMT\+1$/)
+})

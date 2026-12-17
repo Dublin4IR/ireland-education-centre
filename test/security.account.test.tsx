@@ -1,0 +1,213 @@
+import type { Payload } from 'payload'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ask, htmlOf, openPages, openWindow, studentBrowser, studentPages } from './accountPages.helpers'
+import { fakeMail, newEmail, row, settle, signUpBody, tokenIn, waiting } from './accounts.helpers'
+import { ANSWERS, offering, staffBrowser } from './applications.helpers'
+import { payloadInstance } from './helpers'
+import { Browser } from './http'
+import { newSlot, MEET } from './portal.helpers'
+
+const refresh = vi.hoisted(() => vi.fn())
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }))
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => void waiting.push(work) }))
+
+let payload: Payload
+let mail: ReturnType<typeof fakeMail>
+let student: Awaited<ReturnType<typeof studentBrowser>>
+let other: typeof student
+let company: typeof student
+let adviser: Awaited<ReturnType<typeof staffBrowser>>
+let mine: string
+beforeAll(async () => {
+  vi.stubEnv('VERCEL', '1') // so each browser has its own address and its own form limit
+  payload = await payloadInstance()
+  mail = fakeMail(payload)
+  ;[student, other, company] = await Promise.all([studentBrowser(payload), studentBrowser(payload), studentBrowser(payload, { kind: 'company' })])
+  adviser = await staffBrowser(payload, 'adviser')
+  mine = (await student.post('/applications/start', { offering: await offering(payload) })).id
+})
+afterAll(async () => {
+  vi.unstubAllEnvs()
+  await payload.destroy()
+})
+beforeEach(() => {
+  mail.length = waiting.length = 0
+})
+
+const own = () => [...studentPages, `/account/applications/${mine}`]
+const back = (path: string) => `/account/sign-in?next=${encodeURIComponent(path)}`
+
+describe('who sees a page', () => {
+  it('a student sees every student page', async () => {
+    for (const path of own()) expect((await ask(student, path)).status, path).toBe(200)
+  })
+  it.each(['a visitor', 'a company account', 'an Adviser', 'staff without 2-step'])('%s sees no student page, and comes back to it after signing in', async (who) => {
+    const half = new Browser()
+    if (who === 'staff without 2-step') await half.login(adviser.email)
+    const browser = who === 'a visitor' ? new Browser() : who === 'a company account' ? company : who === 'an Adviser' ? adviser : half
+    for (const path of own()) expect((await ask(browser, path)).redirect, path).toBe(back(path))
+  })
+  it('a session that has ended is a visitor', async () => {
+    const gone = await studentBrowser(payload)
+    await payload.db.pool.query('DELETE FROM accounts_sessions WHERE _parent_id = $1', [gone.id])
+    expect((await ask(gone, '/account')).redirect).toBe(back('/account'))
+  })
+  it('anyone sees the pages for signing in, except that a student skips the sign-in itself', async () => {
+    for (const browser of [new Browser(), student, company, adviser]) {
+      for (const path of openPages) {
+        const seen = await ask(browser, path)
+        if (browser === student && path === '/account/sign-in') expect(seen.redirect).toBe('/account')
+        else expect(seen.status, path).toBe(200)
+      }
+    }
+  })
+  it('a company account and staff are told why', async () => {
+    for (const browser of [company, adviser]) expect(await htmlOf(browser, '/account/sign-in')).toContain('not with a student account')
+    expect(await htmlOf(new Browser(), '/account/sign-in')).not.toContain('not with a student account')
+  })
+})
+
+describe('"return to"', () => {
+  it.each(['//evil.invalid', '/\\evil.invalid', 'https://evil.invalid', 'javascript:alert(1)', '/..//evil.invalid', '/\t/evil.invalid', '%2F%2Fevil.invalid'])('%s leads to the overview, on the server and in the browser', async (next) => {
+    expect((await ask(student, back(next))).redirect).toBe('/account')
+    expect((await ask(student, `/account/sign-in?next=${next}`)).redirect).toBe('/account')
+    const w = await openWindow()
+    try {
+      const visitor = new Browser()
+      await w.open(visitor, back(next))
+      w.fill({ email: other.email, password: 'not-a-real-password-1' })
+      w.press('Sign in')
+      expect(await w.goes()).toBe('/account')
+    } finally {
+      await w.close()
+    }
+  })
+  it('a page of ours, with its query, is kept', async () => {
+    expect((await ask(student, back('/account/saved?course=1'))).redirect).toBe('/account/saved?course=1')
+  })
+})
+
+describe('only one\'s own', () => {
+  it('another student\'s application, one that does not exist and a broken id are all 404', async () => {
+    for (const id of [mine, crypto.randomUUID(), 'x', "1' OR '1'='1"]) expect((await ask(other, `/account/applications/${encodeURIComponent(id)}`)).status, id).toBe(404)
+  })
+  it('another student\'s rows are on no page', async () => {
+    const booked = await newSlot(payload, adviser.id, `now() + interval '40 days'`, student.id, `${MEET}/mine`)
+    await student.post('/messages/send', { body: 'only-for-iec' })
+    const pages = await Promise.all(studentPages.map((path) => htmlOf(other, path)))
+    for (const secret of [mine, booked, `${MEET}/mine`, 'only-for-iec', student.email, student.id]) expect(pages.join(''), secret).not.toContain(secret)
+    const { rows } = await payload.db.pool.query('SELECT id FROM messages WHERE student_id = $1', [student.id])
+    expect(await htmlOf(other, `/account/messages?before=${rows[0].id}`)).not.toContain('only-for-iec')
+    // The same words are there for their owner.
+    const ownPages = await Promise.all(studentPages.map((path) => htmlOf(student, path)))
+    for (const text of [mine, `${MEET}/mine`, 'only-for-iec']) expect(ownPages.join(''), text).toContain(text)
+  })
+  it('no page holds a password hash, a token, a session id or a birth date it does not show', async () => {
+    const { hash, salt } = (await row(payload, student.email))!
+    const { rows } = await payload.db.pool.query('SELECT id FROM accounts_sessions WHERE _parent_id = $1', [student.id])
+    for (const path of own()) {
+      const page = await htmlOf(student, path)
+      for (const secret of [hash, salt, rows[0].id]) expect(page, path).not.toContain(secret)
+    }
+  })
+  it('never the staff note, nor who at IEC made a step', async () => {
+    const s = await studentBrowser(payload)
+    const { id } = await s.post('/applications/start', { offering: await offering(payload) })
+    await s.post(`/applications/${id}/answers`, { answers: ANSWERS })
+    await s.post(`/applications/${id}/send`, {})
+    await payload.db.pool.query(`UPDATE users SET name = 'Zoe-The-Adviser' WHERE id = $1`, [adviser.id])
+    expect((await adviser.change(id, { status: 'documents_needed', statusNote: 'SECRET-NOTE' })).status).toBe(200)
+    const page = await htmlOf(s, `/account/applications/${id}`)
+    expect(page).toContain('Documents needed')
+    expect(page).toContain(ANSWERS.qualification)
+    expect(page).not.toMatch(/SECRET-NOTE|Zoe-The-Adviser|documents_needed/)
+  })
+})
+
+it('a script in a name, an answer, a message and the address is shown as text', async () => {
+  const bad = '<script>alert(1)</script><img src=x onerror=alert(2)>"\'>'
+  const s = await studentBrowser(payload, { name: bad })
+  const { id } = await s.post('/applications/start', { offering: await offering(payload) })
+  await s.post(`/applications/${id}/answers`, { answers: { ...ANSWERS, nationality: bad, note: `</textarea>${bad}` } })
+  await s.post('/messages/send', { body: bad })
+  const draft = await htmlOf(s, `/account/applications/${id}`)
+  await s.post(`/applications/${id}/send`, {})
+  const q = encodeURIComponent(bad)
+  const pages = [draft, ...(await Promise.all(['/account', '/account/profile', '/account/messages', `/account/applications/${id}`].map((p) => htmlOf(s, p))))]
+  for (const page of pages) expect(page).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+  for (const path of [`/account?done=${q}`, `/account/saved?course=${q}&done=${q}`, `/account/applications/new?course=${q}`, `/account/consultations?done=${q}`, '/account/saved?done=constructor']) pages.push(await htmlOf(s, path))
+  for (const path of [`/account/sign-in?next=${q}&done=${q}`, `/account/confirm?token=${q}`, `/account/reset-password?token=${q}`, `/account/confirm-email-change?token=${q}`]) pages.push(await htmlOf(new Browser(), path))
+  for (const page of pages) expect(page).not.toMatch(/<script>|<img/)
+})
+
+describe('a link from an email changes nothing until the button is pressed', () => {
+  const everything = async (id: string) => JSON.stringify((await payload.db.pool.query('SELECT * FROM accounts WHERE id = $1', [id])).rows)
+
+  it('confirm, with the password', async () => {
+    const email = newEmail()
+    const visitor = new Browser()
+    await visitor.send('POST', '/accounts/sign-up', signUpBody(email))
+    await settle()
+    const token = tokenIn(mail[0])
+    const { id } = (await row(payload, email))! as { id: string }
+    const before = await everything(id)
+    const w = await openWindow()
+    try {
+      await w.open(visitor, `/account/confirm?token=${token}`)
+      expect(w.sent).toEqual([])
+      expect(await everything(id)).toBe(before)
+      w.fill({ password: 'wrong-password-123' }, 'form')
+      w.press('Confirm')
+      await w.says('not the password from the newest sign-up')
+      expect((await row(payload, email))!._verified).toBe(false)
+      w.fill({ password: 'not-a-real-password-1' }, 'form')
+      w.press('Confirm')
+      expect(await w.goes()).toBe('/account/sign-in?done=confirmed')
+      expect((await row(payload, email))!._verified).toBe(true)
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('a new password, and a new email address', async () => {
+    const s = await studentBrowser(payload)
+    const visitor = new Browser()
+    await visitor.send('POST', '/accounts/forgot-password', { email: s.email })
+    await settle()
+    const reset = tokenIn(mail[0])
+    const w = await openWindow()
+    try {
+      let before = await everything(s.id)
+      await w.open(visitor, `/account/reset-password?token=${reset}`)
+      expect(w.sent).toEqual([])
+      expect(await everything(s.id)).toBe(before)
+      w.fill({ password: 'another-password-22' })
+      w.press('Save the new password')
+      expect(await w.goes()).toBe('/account')
+      expect((await ask(visitor, '/account')).status).toBe(200) // signed in by it
+
+      mail.length = 0
+      const email = newEmail()
+      await visitor.send('POST', '/accounts/change-email', { email, currentPassword: 'another-password-22' })
+      await settle()
+      const move = tokenIn(mail.find((m) => m.to === email))
+      before = await everything(s.id)
+      const stranger = new Browser()
+      await w.open(stranger, `/account/confirm-email-change?token=${move}`)
+      expect(w.sent).toEqual([])
+      expect(await everything(s.id)).toBe(before)
+      w.press('Confirm')
+      await w.says('Your email address was changed')
+      expect((await row(payload, email))!.id).toBe(s.id)
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('a save link saves nothing', async () => {
+    const { rows } = await payload.db.pool.query(`SELECT id FROM courses WHERE _status = 'published' AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1`)
+    expect(await htmlOf(other, `/account/saved?course=${rows[0].id}`)).toContain('Save &quot;')
+    expect((await payload.db.pool.query('SELECT 1 FROM saved_items WHERE account_id = $1', [other.id])).rowCount).toBe(0)
+  })
+})
