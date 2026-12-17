@@ -21,7 +21,7 @@ import { dublinToday } from '../accounts/rules'
 import { missing, readAnswers, text, type Answers } from '../applications/answers'
 import { requireTx } from '../db/tables'
 import { later } from '../later'
-import type { Application, Campus, Course, Partner } from '../payload-types'
+import type { Application, Campus, Course, Offering, Partner } from '../payload-types'
 import { UUID } from './SavedItems'
 
 const MAX_OPEN = 3 // D-147: a constant, not a setting
@@ -144,6 +144,13 @@ const firstEvent: CollectionAfterChangeHook<Application> = async ({ doc, operati
   await addEvent(await requireTx(req), { id: doc.id, from: doc.status, to: doc.status, account })
 }
 
+// Not past its month or its deadline, by the Irish calendar.
+export const takesApplications = (o: Pick<Offering, 'intakeYear' | 'intakeMonth' | 'applicationDeadline'>): boolean => {
+  const today = dublinToday(new Date())
+  if (`${o.intakeYear}-${String(o.intakeMonth).padStart(2, '0')}` < today.slice(0, 7)) return false
+  return !o.applicationDeadline || dublinToday(new Date(o.applicationDeadline)) >= today
+}
+
 // What the public can see and can still be applied for, with the names an application keeps. Null when it is neither.
 const openOffering = async (payload: Payload, id: string) => {
   const { docs } = await payload.find({ collection: 'offerings', where: { id: { equals: id } }, overrideAccess: false, depth: 2, limit: 1 })
@@ -151,9 +158,7 @@ const openOffering = async (payload: Payload, id: string) => {
   const [course, campus] = [o?.course as Course, o?.campus as Campus]
   const partner = course?.partner as Partner
   if (!course?.title || !campus?.name || !partner?.name) return null // a part that is hidden comes back as its bare id
-  const today = dublinToday(new Date())
-  if (`${o.intakeYear}-${String(o.intakeMonth).padStart(2, '0')}` < today.slice(0, 7)) return null
-  if (o.applicationDeadline && dublinToday(new Date(o.applicationDeadline)) < today) return null
+  if (!takesApplications(o)) return null
   return { offering: o.id, partnerName: partner.name, courseTitle: course.title, campusName: campus.name, intakeMonth: o.intakeMonth, intakeYear: o.intakeYear }
 }
 
@@ -230,13 +235,16 @@ const remove = onDraft('/:id/delete', async ({ payload }, draft) => {
 })
 
 // The words for each status key, in order. Students may not read the rest of the staff list (closing, outcome).
+export const statusLabels = async (payload: Payload) => {
+  const { applicationStatuses } = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
+  return (applicationStatuses ?? []).map(({ key, label }) => ({ key, label }))
+}
 const statuses: Endpoint = {
   path: '/statuses',
   method: 'get',
   handler: async (req) => {
     signedInStudent(req)
-    const { applicationStatuses } = await req.payload.findGlobal({ slug: 'site-settings', depth: 0 })
-    return Response.json({ statuses: (applicationStatuses ?? []).map(({ key, label }) => ({ key, label })) })
+    return Response.json({ statuses: await statusLabels(req.payload) })
   },
 }
 

@@ -9,6 +9,7 @@ export const text = {
   bookConsultation: 'Book a free consultation',
   save: 'Save',
   apply: 'Apply',
+  applyFromGuide: 'Choose a course to apply for',
   book: 'Book a consultation',
   external: 'External partner link',
   officialPage: 'Official course page',

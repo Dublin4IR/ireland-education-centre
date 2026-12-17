@@ -46,6 +46,7 @@ describe('delete my account', () => {
     expect(res.headers.get('set-cookie')).toMatch(/^payload-token=;.*HttpOnly/)
     await settle()
     expect(mail.map((m) => [m.to, m.subject])).toEqual([[s.email, 'Your account was deleted']])
+    for (const words of ['quote requests and sign-ups for news', 'still open are withdrawn']) expect(mail[0].html).toContain(words)
 
     expect(await row(payload, s.email)).toBeUndefined()
     for (const [table, column] of [['saved_items', 'account_id'], ['signin_log', 'account_id'], ['accounts_sessions', '_parent_id']]) {
