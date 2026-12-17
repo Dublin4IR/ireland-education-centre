@@ -74,8 +74,9 @@ const begin = async (data: Partial<Application>, req: PayloadRequest) => {
 }
 
 // Repairs a staff mistake (D-205), so a passed deadline does not matter. Null when it may be opened.
-const cannotReopen = async (tx: Tx, req: PayloadRequest, { student, offering, papersDeletedAt }: Application) => {
+const cannotReopen = async (tx: Tx, req: PayloadRequest, { student, offering, papersDeletedAt }: Application, loaded: string | null) => {
   if (!hasRole(req.user, 'admin')) return 'This application is closed. Only an Admin can open it again.'
+  if (loaded === null) return 'To open a closed application again, send the status it has now as `loadedStatus`.'
   if (papersDeletedAt) return 'The papers and answers of this application were deleted, so it cannot be opened again. The student can start a new one.'
   const no = await noPlace(tx, student, offering)
   if (no === 'same') return 'The student already has another open application for the same course and intake.'
@@ -93,6 +94,11 @@ const guard: CollectionBeforeChangeHook<Application> = async ({ data, operation,
   await tx.execute(sql`SELECT 1 FROM applications WHERE id = ${id} FOR UPDATE`)
   const now = await req.payload.db.findOne<Application>({ collection: 'applications', joins: false as never, req, where: { id: { equals: id } } })
   if (!now) throw new APIError('Not found.', 404)
+  // The form sends its status with every save, so an old screen would undo, or reopen, what a colleague has just changed.
+  const loaded = data.loadedStatus ?? null
+  if (loaded !== null && loaded !== now.status) {
+    throw refuse({ status: 'The status of this application changed meanwhile, so nothing was saved. Copy your note if you need it. Reload the page and try again.' })
+  }
 
   const note = typeof data.statusNote === 'string' ? data.statusNote.trim() || null : (data.statusNote ?? null)
   // Checked here: the note leaves the row before Payload checks the fields.
@@ -117,7 +123,7 @@ const guard: CollectionBeforeChangeHook<Application> = async ({ data, operation,
         : to.key === 'started'
           ? 'A sent application cannot go back to Started.'
           : now.closedAt && !to.isClosing
-            ? await cannotReopen(tx, req, now)
+            ? await cannotReopen(tx, req, now, loaded)
             : null
   if (problem || !to) throw refuse({ status: problem! })
 
@@ -287,6 +293,16 @@ export const Applications: CollectionConfig = {
       required: true,
       access: { create: () => false },
       admin: { components: { Field: component('StatusField') } },
+    },
+    {
+      // The status the sender saw, compared in `guard` and never stored. Server reads, such as the old row Payload fills a
+      // gap in a request from, get null: so a request that leaves it out counts as leaving it out.
+      name: 'loadedStatus',
+      type: 'text',
+      virtual: true,
+      hooks: { afterRead: [({ data, overrideAccess }) => (overrideAccess ? null : (data?.status ?? null))] },
+      access: { read: caseStaffField },
+      admin: { hidden: true, disableListColumn: true, disableListFilter: true }, // hidden, but the form still sends it
     },
     {
       name: 'statusNote',

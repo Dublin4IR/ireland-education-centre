@@ -560,6 +560,7 @@ export interface SavedItem {
 export interface Application {
   id: string;
   status: string;
+  loadedStatus?: string | null;
   /**
    * Optional, kept in the history with this change. The student does not see it in the portal, but it is in their data download.
    */
@@ -1153,6 +1154,7 @@ export interface SavedItemsSelect<T extends boolean = true> {
  */
 export interface ApplicationsSelect<T extends boolean = true> {
   status?: T;
+  loadedStatus?: T;
   statusNote?: T;
   student?: T;
   offering?: T;

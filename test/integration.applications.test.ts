@@ -7,7 +7,7 @@ import { seedStatuses } from '../src/db/applications'
 import { ANSWERS, applicant, offering, staffBrowser, whileHeld } from './applications.helpers'
 import { PASSWORD, api, fakeMail, newEmail, settle, tokenIn, waiting } from './accounts.helpers'
 import { op, publish, uid } from './facts.helpers'
-import { payloadInstance, withEmptySettings } from './helpers'
+import { payloadInstance, staff, withEmptySettings } from './helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({
@@ -240,6 +240,76 @@ describe('staff change the status', () => {
   })
 })
 
+// The form sends every field, so an old screen sends an old status. It also sends the status it was loaded with.
+describe('a save from an old screen', () => {
+  const state = async (id: string) => [await q('SELECT * FROM applications WHERE id = $1', [id]), await events(id)]
+  const atOffer = async () => {
+    const id = await (await applicant(payload)).sent()
+    await adviser.change(id, { status: 'offer' })
+    return { id, form: (await admin.send('GET', `/applications/${id}`)).body as { status: string; loadedStatus: string } }
+  }
+
+  it.each(['refused', 'documents_needed'])('is refused as a whole when the status became %s meanwhile', async (meanwhile) => {
+    const { id, form } = await atOffer()
+    expect(form).toMatchObject({ status: 'offer', loadedStatus: 'offer' })
+    await adviser.change(id, { status: meanwhile })
+    const before = await state(id)
+    await settle()
+    mail.length = 0
+    for (const data of [{ ...form, statusNote: 'Only a note' }, { ...form, status: 'sent_to_university' }, { ...form, status: 'enrolled' }, form, { loadedStatus: 'offer' }, { status: meanwhile, loadedStatus: 'offer' }]) {
+      const { status, body } = await admin.change(id, data)
+      expect([status, JSON.stringify(body)], JSON.stringify(data).slice(-80)).toEqual([400, expect.stringContaining('Reload the page')])
+    }
+    await settle()
+    expect([await state(id), mail]).toEqual([before, []])
+  })
+
+  it('waits for an Adviser who is just closing it, and is then refused', async () => {
+    const { id, form } = await atOffer()
+    const closing = `UPDATE applications SET status = 'refused', closed_at = now(), outcome = 'refused' WHERE id = $1`
+    const late = await whileHeld(payload, [closing, id], () => admin.change(id, { ...form, statusNote: 'Only a note' }))
+    expect([late.status, JSON.stringify(late.body)]).toEqual([400, expect.stringContaining('Reload the page')])
+    expect(await q('SELECT status, outcome FROM applications WHERE id = $1', [id])).toEqual([{ status: 'refused', outcome: 'refused' }])
+  })
+
+  it('an Adviser closing and an Admin reopening at once, both from Refused: exactly 1 wins', async () => {
+    for (let i = 0; i < 5; i++) {
+      const id = await (await applicant(payload)).sent()
+      await adviser.change(id, { status: 'refused' })
+      const loadedStatus = 'refused'
+      const [closing, reopening] = await Promise.all([adviser.change(id, { status: 'withdrawn', loadedStatus }), admin.change(id, { status: 'offer', loadedStatus })])
+      expect([closing.status, reopening.status].sort()).toEqual([200, 400])
+      const [row] = await q('SELECT status, closed_at IS NULL AS open FROM applications WHERE id = $1', [id])
+      expect(row).toEqual(reopening.status === 200 ? { status: 'offer', open: true } : { status: 'withdrawn', open: false })
+    }
+  })
+
+  it('two saves in a row on one screen: each answer holds the status for the next', async () => {
+    const { id, form } = await atOffer()
+    const first = (await admin.change(id, { ...form, status: 'refused' })).body.doc
+    expect(first).toMatchObject({ status: 'refused', loadedStatus: 'refused' })
+    const second = (await admin.change(id, { ...first, status: 'offer', statusNote: 'Wrong click' })).body.doc
+    expect(second).toMatchObject({ status: 'offer', loadedStatus: 'offer', closedAt: null })
+    expect((await admin.change(id, { ...second, status: 'enrolled' })).status).toBe(200)
+  })
+
+  it('opening a closed one needs the loaded status on every path; other changes do not', async () => {
+    const { id } = await atOffer()
+    expect((await adviser.change(id, { status: 'refused' })).status).toBe(200)
+    const before = await state(id)
+    for (const more of [{}, { loadedStatus: null }, { loadedStatus: '' }, { loadedStatus: ['refused'] }, { loadedStatus: 'no_such_status' }]) {
+      expect((await admin.change(id, { status: 'offer', ...more })).status, JSON.stringify(more)).toBe(400)
+    }
+    const mutation = (data: string) => admin.graphql(`mutation { updateApplication(id: "${id}", data: { ${data} }) { status loadedStatus } }`)
+    expect((await mutation('status: "offer"')).errors).toHaveLength(1)
+    expect((await mutation('status: "offer", loadedStatus: "offer"')).errors).toHaveLength(1)
+    const local = { collection: 'applications', id, data: { status: 'offer' }, user: { ...staff(admin.id, 'admin') } } as never
+    await expect(payload.update(local)).rejects.toThrow('status')
+    expect(await state(id)).toEqual(before)
+    expect((await mutation('status: "offer", loadedStatus: "refused"')).data).toEqual({ updateApplication: { status: 'offer', loadedStatus: 'offer' } })
+  })
+})
+
 describe('an Admin opens a closed application again', () => {
   const row = async (id: string) => (await q('SELECT * FROM applications WHERE id = $1', [id]))[0]
   const closed = async (s: Awaited<ReturnType<typeof applicant>>, intake?: string) => {
@@ -247,7 +317,7 @@ describe('an Admin opens a closed application again', () => {
     await adviser.change(id, { status: 'refused' })
     return id
   }
-  const reopen = (id: string, status = 'documents_needed') => admin.change(id, { status, statusNote: 'Closed by mistake' })
+  const reopen = (id: string, status = 'documents_needed', loadedStatus = 'refused') => admin.change(id, { status, loadedStatus, statusNote: 'Closed by mistake' })
 
   it('it is open as before, also after the deadline, with one step in the history and one email, and the next closing sets a new date', async () => {
     const s = await applicant(payload)
@@ -271,8 +341,8 @@ describe('an Admin opens a closed application again', () => {
     const id = await (await applicant(payload)).sent()
     for (const [ending, open] of [['enrolled', 'sent_to_iec'], ['refused', 'sent_to_university'], ['withdrawn', 'offer']]) {
       await adviser.change(id, { status: ending })
-      expect((await reopen(id, 'started')).status, ending).toBe(400)
-      expect((await reopen(id, open)).body.doc, ending).toMatchObject({ status: open, closedAt: null, outcome: null })
+      expect((await reopen(id, 'started', ending)).status, ending).toBe(400)
+      expect((await reopen(id, open, ending)).body.doc, ending).toMatchObject({ status: open, closedAt: null, outcome: null })
     }
   })
 

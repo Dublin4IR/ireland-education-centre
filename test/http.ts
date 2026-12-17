@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { GRAPHQL_POST } from '@payloadcms/next/routes'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHmac } from 'node:crypto'
 import { handleEndpoints } from 'payload'
@@ -49,6 +50,13 @@ export class Browser {
     const answer = { status: res.status, body: await res.json().catch(() => null) }
     checkAnswer(method, path, answer.status, answer.body)
     return answer
+  }
+
+  // The app has no GraphQL route; this proves the rules would hold if one were added.
+  async graphql(query: string) {
+    const headers = { 'content-type': 'application/json', origin: 'http://localhost:3000', cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') }
+    const request = new Request('http://localhost/api/graphql', { method: 'POST', headers, body: JSON.stringify({ query }) })
+    return (await (await current.run(this, () => GRAPHQL_POST(config)(request))).json()) as { data?: Record<string, unknown> | null; errors?: unknown[] }
   }
 
   login(email: string, password = PASSWORD) {

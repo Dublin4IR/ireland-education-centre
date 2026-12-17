@@ -142,7 +142,7 @@ describe('a student', () => {
       const { text, status } = await s.get(path)
       expect(status, path).toBe(200)
       expect(text, path).toContain('documents_needed')
-      for (const secret of ['Internal words', 'Colleague', 'byName', adviser.id, adviser.email]) expect(text, path).not.toContain(secret)
+      for (const secret of ['Internal words', 'Colleague', 'byName', 'loadedStatus', adviser.id, adviser.email]) expect(text, path).not.toContain(secret)
     }
     // Staff see who it was by name, and nothing else of that person.
     for (const b of [other, admin]) {
@@ -155,7 +155,7 @@ describe('a student', () => {
     expect((await other.send('GET', `/users/${adviser.id}`)).status).toBe(404)
     for (const format of ['json', 'pdf']) {
       const { text, bytes } = await s.post('/accounts/export', { format, currentPassword: PASSWORD })
-      expect(`${text}${bytes}`, format).not.toContain('Colleague')
+      for (const secret of ['Colleague', 'loadedStatus']) expect(`${text}${bytes}`, format).not.toContain(secret)
     }
   })
 
@@ -170,6 +170,15 @@ describe('a student', () => {
       for (const x of history) {
         const { status, text } = await s.get(`${path}?${x}`)
         expect([status, text], x).toEqual([400, expect.stringContaining('Filters can follow one link at most.')])
+      }
+    }
+    // Payload's own refusal of a field that is hidden or not stored, with another shape of `data`.
+    for (const field of ['byName', 'byUser', 'note']) {
+      for (const x of [`sort=${field}`, `where[${field}][exists]=true`]) {
+        for (const path of ['/applications', `/applications/${id}`]) {
+          const { status, json } = await s.get(`${path}?joins[history][${x.replace(/^(where|sort)/, '$1]')}`)
+          expect([status, json.errors[0].data], x).toEqual([400, expect.arrayContaining([{ path: field }])])
+        }
       }
     }
     for (const args of [`sort: "${deep}"`, `where: { application__offering__course: { exists: true } }`]) {
@@ -242,16 +251,17 @@ describe('staff', () => {
     half.jar.clear()
     expect((await half.login(half.email)).status).toBe(200)
     const [editor, sales, builder] = [await staffBrowser(payload, 'editor'), await staffBrowser(payload, 'sales'), await staffBrowser(payload, 'builder')]
+    const open = { status: 'offer', loadedStatus: 'refused' }
     for (const [who, b, want] of [['adviser', adviser, 400], ['admin, password only', half, 403], ['editor', editor, 403], ['sales', sales, 403], ['builder', builder, 403]] as const) {
-      expect((await b.change(id, { status: 'offer' })).status, who).toBe(want)
+      expect((await b.change(id, open)).status, who).toBe(want)
     }
-    expect((await adviser.change(id, { status: 'offer' })).body.errors[0].data.errors[0].message).toContain('Only an Admin')
+    expect((await adviser.change(id, open)).body.errors[0].data.errors[0].message).toContain('Only an Admin')
     for (const cookie of [s.cookie, (await applicant(payload, { kind: 'company' })).cookie, undefined]) {
-      expect((await api('PATCH', `/applications/${id}`, { status: 'offer' }, { cookie })).status).toBe(403)
+      expect((await api('PATCH', `/applications/${id}`, open, { cookie })).status).toBe(403)
     }
-    await expect(payload.update({ collection: 'applications', id, data: { status: 'offer' }, overrideAccess: true })).rejects.toThrow() // server code without a person
+    await expect(payload.update({ collection: 'applications', id, data: open, overrideAccess: true })).rejects.toThrow() // server code without a person
     expect(await stored(id)).toEqual(before)
-    expect((await admin.change(id, { status: 'offer' })).status).toBe(200)
+    expect((await admin.change(id, open)).status).toBe(200)
   })
 
   it('cannot change many at once', async () => {
@@ -308,7 +318,7 @@ describe('delete my account', () => {
     expect(events.every((e) => e.by_account_id === null && (e.note === null || e.note === 'account deleted'))).toBe(true)
     expect(await q('SELECT 1 FROM application_events WHERE application_id IS NULL AND created_at > now() - interval \'1 minute\'')).toEqual([])
     // Nobody can open the record again.
-    expect((await admin.change(open, { status: 'offer' })).status).toBe(400)
+    expect((await admin.change(open, { status: 'offer', loadedStatus: 'withdrawn' })).status).toBe(400)
     expect((await admin.change(open, { status: 'refused' })).status).toBe(400)
   })
 

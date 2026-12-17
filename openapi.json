@@ -2530,39 +2530,59 @@
                   "type": "string"
                 },
                 "data": {
-                  "type": "object",
-                  "required": [
-                    "errors"
-                  ],
-                  "properties": {
-                    "collection": {
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "errors"
+                      ],
+                      "properties": {
+                        "collection": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "description": "One entry per wrong field.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "The field."
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "additionalProperties": false
                     },
-                    "id": {
-                      "type": "string"
-                    },
-                    "errors": {
+                    {
                       "type": "array",
-                      "description": "One entry per wrong field.",
+                      "description": "The fields a filter or sort may not use.",
                       "items": {
                         "type": "object",
                         "required": [
-                          "path",
-                          "message"
+                          "path"
                         ],
                         "properties": {
                           "path": {
-                            "type": "string",
-                            "description": "The field."
-                          },
-                          "message": {
                             "type": "string"
                           }
-                        }
+                        },
+                        "additionalProperties": false
                       }
                     }
-                  },
-                  "additionalProperties": false
+                  ]
                 }
               },
               "additionalProperties": false
@@ -3507,6 +3527,13 @@
             "format": "date-time"
           },
           "statusNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Staff only, never sent to a student."
+          },
+          "loadedStatus": {
             "type": [
               "string",
               "null"
