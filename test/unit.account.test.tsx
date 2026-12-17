@@ -98,6 +98,11 @@ it.each(['/account', '/account/sign-in', '/account/confirm?token=x', '/account/a
   expect(headers.get('x-robots-tag')).toBe('noindex')
   expect(headers.get('referrer-policy')).toBe('no-referrer')
 })
+// Seen only in a built site: with two copies, an API answer after the first page view had no field errors in it.
+it('pages and API routes share one copy of Payload', () => {
+  expect(nextConfig.serverExternalPackages).toContain('payload')
+})
+
 it('other pages keep their own headers', async () => {
   const { headers } = await unstable_getResponseFromNextConfig({ url: 'http://localhost:3000/accounting', nextConfig })
   expect(headers.get('x-robots-tag')).toBeNull()

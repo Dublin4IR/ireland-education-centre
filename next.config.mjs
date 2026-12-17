@@ -2,6 +2,9 @@ import { withPayload } from '@payloadcms/next/withPayload'
 
 export default withPayload({
   experimental: { globalNotFound: true },
+  // One copy of Payload for pages and API routes. Bundled, each side gets its own, and Payload is started by whichever is
+  // asked first: after a page, the API did not know Payload's own errors and left the wrong fields out of its answer.
+  serverExternalPackages: ['payload'],
   // The counted links are /go/<slug> for visitors; the work is done by the endpoint of the same name (src/site/go.ts).
   rewrites: async () => [{ source: '/go/:slug', destination: '/api/go/:slug' }],
   // The account pages hold personal data, and some have a one-time token in their address: no shared copy, no search

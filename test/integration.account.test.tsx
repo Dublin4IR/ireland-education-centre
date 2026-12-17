@@ -1,5 +1,6 @@
 import type { Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { a11yProblems } from './a11y'
 import { ask, htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
 import { fakeMail, newEmail, PASSWORD, row, settle, tokenIn, waiting } from './accounts.helpers'
 import { ANSWERS, staffBrowser } from './applications.helpers'
@@ -188,6 +189,7 @@ describe('from the public site', () => {
       expect(await link()).toBeNull()
       await op(payload, 'update', 'pages', { _status: 'published' }, { id: draft.id })
       expect(await link()).toHaveLength(1)
+      expect(await a11yProblems(await htmlOf(new Browser(), '/account/sign-up'))).toEqual([])
     } finally {
       await payload.delete({ collection: 'pages', id: draft.id as string })
     }
