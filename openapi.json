@@ -3398,7 +3398,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Null while it is open. IEC can open a closed one again; then this and `outcome` are null again."
           },
           "outcome": {
             "enum": [
@@ -3409,7 +3410,7 @@
               "other",
               null
             ],
-            "description": "Set when the application is closed."
+            "description": "Set while the application is closed."
           },
           "papersDeletedAt": {
             "type": [

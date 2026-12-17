@@ -56,15 +56,30 @@ export const lockStudent = async (req: PayloadRequest, id: unknown) => {
   return { tx, ...rows[0] }
 }
 
+// Whether the student may have one more open application, for this intake. Only right while the account is locked.
+const noPlace = async (tx: Tx, student: unknown, offering: unknown) => {
+  const { rows } = await tx.execute<{ offering_id: string }>(sql`SELECT offering_id FROM applications WHERE student_id = ${student} AND closed_at IS NULL`)
+  return rows.some((r) => r.offering_id === offering) ? 'same' : rows.length >= MAX_OPEN ? 'full' : null
+}
+
 // On the operation, not in the endpoint, so nothing can make an application without the limit.
 const begin = async (data: Partial<Application>, req: PayloadRequest) => {
   const { tx, name, email } = await lockStudent(req, data.student)
-  const { rows } = await tx.execute<{ offering_id: string }>(sql`SELECT offering_id FROM applications WHERE student_id = ${data.student} AND closed_at IS NULL`)
-  if (rows.some((r) => r.offering_id === data.offering)) throw new APIError('You already have an open application for this course and intake.', 409)
-  if (rows.length >= MAX_OPEN) {
+  const no = await noPlace(tx, data.student, data.offering)
+  if (no === 'same') throw new APIError('You already have an open application for this course and intake.', 409)
+  if (no === 'full') {
     throw new APIError(`You have ${MAX_OPEN} open applications, which is the most. Finish one, delete one you have not sent, or ask your adviser to withdraw one.`, 409)
   }
   return { ...data, studentName: name, studentEmail: email, status: 'started' }
+}
+
+// Repairs a staff mistake (D-205), so a passed deadline does not matter. Null when it may be opened.
+const cannotReopen = async (tx: Tx, req: PayloadRequest, { student, offering, papersDeletedAt }: Application) => {
+  if (!hasRole(req.user, 'admin')) return 'This application is closed. Only an Admin can open it again.'
+  if (papersDeletedAt) return 'The papers and answers of this application were deleted, so it cannot be opened again. The student can start a new one.'
+  const no = await noPlace(tx, student, offering)
+  if (no === 'same') return 'The student already has another open application for the same course and intake.'
+  return no && `The student has ${MAX_OPEN} open applications, which is the most. One of them has to be closed or deleted first.`
 }
 
 // Staff change the status and nothing else. Payload writes a whole row back from an old read, so the row is read again
@@ -72,7 +87,9 @@ const begin = async (data: Partial<Application>, req: PayloadRequest) => {
 const guard: CollectionBeforeChangeHook<Application> = async ({ data, operation, originalDoc, req }) => {
   if (operation === 'create') return begin(data, req)
   const tx = await requireTx(req)
-  const id = originalDoc!.id
+  const { id, student } = originalDoc!
+  // The account first, as in deletePerson and `begin`: a reopening counts the open ones. Null once the account is deleted.
+  await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${student ?? null} FOR UPDATE`)
   await tx.execute(sql`SELECT 1 FROM applications WHERE id = ${id} FOR UPDATE`)
   const now = await req.payload.db.findOne<Application>({ collection: 'applications', joins: false as never, req, where: { id: { equals: id } } })
   if (!now) throw new APIError('Not found.', 404)
@@ -100,7 +117,7 @@ const guard: CollectionBeforeChangeHook<Application> = async ({ data, operation,
         : to.key === 'started'
           ? 'A sent application cannot go back to Started.'
           : now.closedAt && !to.isClosing
-            ? 'This application is closed and cannot be opened again. The student can start a new one.'
+            ? await cannotReopen(tx, req, now)
             : null
   if (problem || !to) throw refuse({ status: problem! })
 
@@ -109,7 +126,7 @@ const guard: CollectionBeforeChangeHook<Application> = async ({ data, operation,
   return {
     ...now,
     status: to.key,
-    closedAt: to.isClosing ? (now.closedAt ?? new Date().toISOString()) : null, // the first date starts the retention clock
+    closedAt: to.isClosing ? (now.closedAt ?? new Date().toISOString()) : null, // the first date starts the retention clock, a reopening stops it
     outcome: to.isClosing ? (to.defaultOutcome ?? 'other') : null,
   }
 }

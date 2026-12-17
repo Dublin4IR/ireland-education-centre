@@ -233,6 +233,27 @@ describe('staff', () => {
     expect(await stored(id)).toMatchObject({ status: 'documents_needed', answers, student_id, closed_at, created_at, submitted_at, course_title, student_name, offering_id, outcome: null, papers_deleted_at: null })
   })
 
+  it('only an Admin with 2-step opens a closed application again', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    await adviser.change(id, { status: 'refused' })
+    const before = await stored(id)
+    const half = await staffBrowser(payload, 'admin')
+    half.jar.clear()
+    expect((await half.login(half.email)).status).toBe(200)
+    const [editor, sales, builder] = [await staffBrowser(payload, 'editor'), await staffBrowser(payload, 'sales'), await staffBrowser(payload, 'builder')]
+    for (const [who, b, want] of [['adviser', adviser, 400], ['admin, password only', half, 403], ['editor', editor, 403], ['sales', sales, 403], ['builder', builder, 403]] as const) {
+      expect((await b.change(id, { status: 'offer' })).status, who).toBe(want)
+    }
+    expect((await adviser.change(id, { status: 'offer' })).body.errors[0].data.errors[0].message).toContain('Only an Admin')
+    for (const cookie of [s.cookie, (await applicant(payload, { kind: 'company' })).cookie, undefined]) {
+      expect((await api('PATCH', `/applications/${id}`, { status: 'offer' }, { cookie })).status).toBe(403)
+    }
+    await expect(payload.update({ collection: 'applications', id, data: { status: 'offer' }, overrideAccess: true })).rejects.toThrow() // server code without a person
+    expect(await stored(id)).toEqual(before)
+    expect((await admin.change(id, { status: 'offer' })).status).toBe(200)
+  })
+
   it('cannot change many at once', async () => {
     const s = await applicant(payload)
     const id = await s.sent()

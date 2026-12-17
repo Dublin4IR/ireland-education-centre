@@ -18,11 +18,13 @@ vi.mock('next/server', async (original) => ({
 let payload: Payload
 let mail: ReturnType<typeof fakeMail>
 let adviser: Awaited<ReturnType<typeof staffBrowser>>
+let admin: typeof adviser
 beforeAll(async () => {
   payload = await payloadInstance()
   mail = fakeMail(payload)
   payload.logger.level = 'silent'
   adviser = await staffBrowser(payload, 'adviser')
+  admin = await staffBrowser(payload, 'admin')
 })
 afterAll(() => payload.destroy())
 beforeEach(() => {
@@ -238,9 +240,102 @@ describe('staff change the status', () => {
   })
 })
 
+describe('an Admin opens a closed application again', () => {
+  const row = async (id: string) => (await q('SELECT * FROM applications WHERE id = $1', [id]))[0]
+  const closed = async (s: Awaited<ReturnType<typeof applicant>>, intake?: string) => {
+    const id = await s.sent(intake)
+    await adviser.change(id, { status: 'refused' })
+    return id
+  }
+  const reopen = (id: string, status = 'documents_needed') => admin.change(id, { status, statusNote: 'Closed by mistake' })
+
+  it('it is open as before, also after the deadline, with one step in the history and one email, and the next closing sets a new date', async () => {
+    const s = await applicant(payload)
+    const id = await closed(s)
+    await q(`UPDATE applications SET closed_at = '2026-01-01' WHERE id = $1`, [id])
+    await q(`UPDATE offerings SET application_deadline = now() - interval '2 days' WHERE id = (SELECT offering_id FROM applications WHERE id = $1)`, [id])
+    await settle()
+    mail.length = 0
+    const before = await row(id)
+    expect((await reopen(id)).body.doc).toMatchObject({ status: 'documents_needed', closedAt: null, outcome: null })
+    expect(await row(id)).toEqual({ ...before, status: 'documents_needed', closed_at: null, outcome: null, updated_at: expect.any(Date) })
+    expect((await events(id)).slice(3)).toEqual([{ from_status: 'refused', to_status: 'documents_needed', by_user_id: admin.id, by_account_id: null, note: 'Closed by mistake' }])
+    await settle()
+    expect(mail.map((m) => [m.to, m.subject])).toEqual([[s.email, 'Something changed in your account']])
+
+    expect((await adviser.change(id, { status: 'enrolled' })).body.doc.outcome).toBe('enrolled')
+    expect((await row(id)).closed_at.getTime()).toBeGreaterThan(Date.now() - 60_000)
+  })
+
+  it('from each ending to each open status but Started', async () => {
+    const id = await (await applicant(payload)).sent()
+    for (const [ending, open] of [['enrolled', 'sent_to_iec'], ['refused', 'sent_to_university'], ['withdrawn', 'offer']]) {
+      await adviser.change(id, { status: ending })
+      expect((await reopen(id, 'started')).status, ending).toBe(400)
+      expect((await reopen(id, open)).body.doc, ending).toMatchObject({ status: open, closedAt: null, outcome: null })
+    }
+  })
+
+  it('says why not, and changes nothing: 3 open, the same intake open, papers deleted, account deleted', async () => {
+    const [full, same, old, gone] = await Promise.all([1, 2, 3, 4].map(() => applicant(payload)))
+    const a = await closed(full)
+    for (let i = 0; i < 3; i++) await full.start()
+    const intake = await offering(payload)
+    const b = await closed(same, intake)
+    await same.start(intake)
+    const c = await closed(old)
+    await q('UPDATE applications SET papers_deleted_at = now() WHERE id = $1', [c])
+    const d = await closed(gone)
+    await deletePerson(payload, gone.id)
+    await settle()
+    mail.length = 0
+    for (const [id, why] of [[a, '3 open applications'], [b, 'same course and intake'], [c, 'papers'], [d, 'deleted their account']]) {
+      const [before, steps] = [await row(id), await events(id)]
+      const { status, body } = await reopen(id)
+      expect([status, JSON.stringify(body)], why).toEqual([400, expect.stringContaining(why)])
+      expect([await row(id), await events(id)], why).toEqual([before, steps])
+    }
+    await settle()
+    expect(mail).toEqual([])
+  })
+
+  it('with one free place, a reopening and the student starting others at once: exactly 1 wins', async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await applicant(payload)
+      const [a, b] = [await closed(s), await closed(s)]
+      await s.start()
+      await s.start()
+      const intakes = await Promise.all([1, 2, 3].map(() => offering(payload)))
+      const answers = await Promise.all([reopen(a), ...intakes.map((id) => s.post('/applications/start', { offering: id })), reopen(b)])
+      expect(answers.filter((x) => x.status === 200)).toHaveLength(1)
+      for (const x of answers) expect([200, 400, 409]).toContain(x.status)
+      expect(await q('SELECT count(*)::int AS n FROM applications WHERE student_id = $1 AND closed_at IS NULL', [s.id])).toEqual([{ n: 3 }])
+    }
+  })
+
+  it('a reopening and a new start for the same intake at once: exactly 1 wins', async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await applicant(payload)
+      const intake = await offering(payload)
+      const id = await closed(s, intake)
+      const answers = await Promise.all([reopen(id), s.post('/applications/start', { offering: intake })])
+      expect(answers.map((x) => x.status === 200).sort()).toEqual([false, true])
+      for (const x of answers) expect([200, 400, 409]).toContain(x.status)
+    }
+  })
+
+  it('waits for a start that is being saved, with the account locked before the application', async () => {
+    const s = await applicant(payload)
+    const id = await closed(s)
+    const start = `INSERT INTO applications (status, student_id, offering_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year)
+      SELECT 'started', student_id, offering_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year FROM applications WHERE id = $1`
+    const late = await whileHeld(payload, ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', s.id], () => reopen(id), [['SELECT 1 FROM applications WHERE id = $1 FOR UPDATE NOWAIT', id], [start, id]])
+    expect([late.status, JSON.stringify(late.body)]).toEqual([400, expect.stringContaining('same course and intake')])
+  })
+})
+
 describe('emails', () => {
   it('each change sends the student one line without details, and Admins hear of a new application', async () => {
-    const admin = await staffBrowser(payload, 'admin')
     const s = await applicant(payload, { name: 'Private Name' })
     const id = await s.start()
     await settle()

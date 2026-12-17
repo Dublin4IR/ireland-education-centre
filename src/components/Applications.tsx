@@ -1,14 +1,16 @@
 import type { BeforeListTableServerProps, JSONFieldServerProps, TextFieldServerProps } from 'payload'
+import { hasRole } from '../access'
 import { QUESTIONS, type Answers } from '../applications/answers'
 import { StatusSelect } from './StatusSelect'
 
 // Staff screens for applications. React prints what the student typed as text, never as HTML.
 
-export const StatusField = async ({ data, path, payload }: TextFieldServerProps) => {
+export const StatusField = async ({ data, path, payload, req }: TextFieldServerProps) => {
   const { applicationStatuses } = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
   const now = data?.status
-  // Only what the server would accept (src/collections/Applications.ts checks again).
-  const options = (applicationStatuses ?? []).filter((s) => s.key === now || (s.key !== 'started' && (!data?.closedAt || s.isClosing)))
+  // Only what the server could accept (src/collections/Applications.ts checks again, and counts the open ones).
+  const open = !data?.closedAt || (hasRole(req.user, 'admin') && !data?.papersDeletedAt)
+  const options = (applicationStatuses ?? []).filter((s) => s.key === now || (s.key !== 'started' && (open || s.isClosing)))
   return <StatusSelect path={path} options={options.map(({ key, label }) => ({ label, value: key }))} readOnly={!data?.submittedAt || !data?.student} />
 }
 
