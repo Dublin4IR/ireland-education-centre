@@ -1,0 +1,52 @@
+import type { BeforeListTableServerProps, JSONFieldServerProps, TextFieldServerProps } from 'payload'
+import { QUESTIONS, type Answers } from '../applications/answers'
+import { StatusSelect } from './StatusSelect'
+
+// Staff screens for applications. React prints what the student typed as text, never as HTML.
+
+export const StatusField = async ({ data, path, payload }: TextFieldServerProps) => {
+  const { applicationStatuses } = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
+  const now = data?.status
+  // Only what the server would accept (src/collections/Applications.ts checks again).
+  const options = (applicationStatuses ?? []).filter((s) => s.key === now || (s.key !== 'started' && (!data?.closedAt || s.isClosing)))
+  return <StatusSelect path={path} options={options.map(({ key, label }) => ({ label, value: key }))} readOnly={!data?.submittedAt || !data?.student} />
+}
+
+export const AnswersField = ({ data }: JSONFieldServerProps) => {
+  const answers = Object.entries((data?.answers ?? {}) as Answers)
+  return (
+    <section className="field-type">
+      <h3>Answers</h3>
+      {answers.length ? (
+        <dl>
+          {answers.map(([key, value]) => (
+            <div key={key}>
+              <dt>
+                <strong>{QUESTIONS[key as keyof Answers]?.label ?? key}</strong>
+              </dt>
+              <dd style={{ margin: '0 0 1em', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{String(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p>None.</p>
+      )}
+    </section>
+  )
+}
+
+export const StatusFilter = async ({ payload }: BeforeListTableServerProps) => {
+  const { applicationStatuses } = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
+  const list = `${payload.config.routes.admin}/collections/applications`
+  return (
+    <nav aria-label="Filter by status">
+      <a href={list}>All</a>
+      {(applicationStatuses ?? []).map(({ key, label }) => (
+        <span key={key}>
+          {' | '}
+          <a href={`${list}?where[or][0][and][0][status][equals]=${key}`}>{label}</a>
+        </span>
+      ))}
+    </nav>
+  )
+}

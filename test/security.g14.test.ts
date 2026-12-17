@@ -56,6 +56,18 @@ EXPECTED['saved-items'] = {
   readVersions: { default: 'none' },
   unlock: { default: 'none' },
 }
+// Students start, answer, send and delete through endpoints (G12); staff change only the status (field rules, tested in
+// security.applications.test.ts). Company people have no applications.
+const CASE_STAFF = { default: 'none', admin: 'all', adviser: 'all' } as const
+EXPECTED.applications = {
+  create: { default: 'none' },
+  read: { ...CASE_STAFF, student: 'own' },
+  update: CASE_STAFF,
+  delete: { default: 'none' },
+  readVersions: { default: 'none' },
+  unlock: { default: 'none' },
+}
+EXPECTED['application-events'] = { ...EXPECTED.applications, update: { default: 'none' } }
 EXPECTED.media = content('all')
 EXPECTED['short-links'] = content('none')
 // G13: the only operations open without signing in. Checked against the config below.

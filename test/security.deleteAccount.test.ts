@@ -100,7 +100,7 @@ describe('delete my account', () => {
     expect(await deletePerson(payload, s.id)).toBe(false)
   })
 
-  // M7 to M9 add applications, papers, messages and bookings: each must join deletePerson (doc 07 7.2) before it is listed here.
+  // M8 and M9 add papers, messages and bookings: each must join deletePerson (doc 07 7.2) before it is listed here.
   it('every table that points at an account is known to the delete routine', async () => {
     const links = await q(`
       SELECT DISTINCT c.conrelid::regclass::text AS name FROM pg_constraint c WHERE c.contype = 'f' AND c.confrelid = 'accounts'::regclass
@@ -108,6 +108,8 @@ describe('delete my account', () => {
       ORDER BY 1`)
     expect(links.map((l) => l.name)).toEqual([
       'accounts_sessions', // cascade
+      'application_events',
+      'applications',
       'payload_locked_documents_rels', // staff edit locks, cascade
       'payload_preferences_rels', // staff only, cascade
       'saved_items',

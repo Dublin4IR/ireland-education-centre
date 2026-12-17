@@ -1,7 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
-// The one way to delete a person (doc 07 7.2). Applications, papers, messages, bookings, company members, quotes and
+// The one way to delete a person (doc 07 7.2). Papers, messages, bookings, company members, quotes and
 // sign-ups join it with their tables, in the order given there; test/security.deleteAccount.test.ts fails until they do.
 // The row is locked first, so nothing new can be attached to it meanwhile. `hash`: only while this is still the stored
 // password. Returns false when nothing was deleted.
@@ -9,6 +9,21 @@ export const deletePerson = (payload: Payload, id: string, { hash = null }: { ha
   payload.db.drizzle.transaction(async (tx) => {
     const { rowCount } = await tx.execute(sql`SELECT id FROM accounts WHERE id = ${id} AND (${hash}::varchar IS NULL OR hash = ${hash}) FOR UPDATE`)
     if (!rowCount) return false
+    // Sent applications stay as a short case record: closed, without answers and notes (D-142, D-148). Unsent ones go.
+    // Locked first, so a status change that was just being saved is seen by the statements after it.
+    const own = sql`SELECT id FROM applications WHERE student_id = ${id}`
+    await tx.execute(sql`${own} ORDER BY id FOR UPDATE`)
+    await tx.execute(sql`UPDATE application_events SET note = NULL WHERE note IS NOT NULL AND application_id IN (${own})`)
+    await tx.execute(sql`
+      WITH closed AS (
+        UPDATE applications a SET status = 'withdrawn', closed_at = now(), outcome = 'withdrawn' FROM applications before
+        WHERE a.id = before.id AND a.student_id = ${id} AND a.submitted_at IS NOT NULL AND a.closed_at IS NULL
+        RETURNING a.id, before.status
+      )
+      INSERT INTO application_events (application_id, from_status, to_status, note) SELECT id, status, 'withdrawn', 'account deleted' FROM closed`)
+    await tx.execute(sql`DELETE FROM application_events WHERE application_id IN (${own} AND submitted_at IS NULL)`)
+    await tx.execute(sql`DELETE FROM applications WHERE student_id = ${id} AND submitted_at IS NULL`)
+    await tx.execute(sql`UPDATE applications SET answers = NULL, updated_at = now() WHERE student_id = ${id}`)
     await tx.execute(sql`DELETE FROM saved_items WHERE account_id = ${id}`)
     await tx.execute(sql`DELETE FROM signin_log WHERE account_id = ${id}`)
     await tx.execute(sql`DELETE FROM accounts WHERE id = ${id}`) // its sessions go with it

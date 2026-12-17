@@ -45,12 +45,12 @@ const tooMany = () =>
 
 // Runs once the answer has gone out, so neither its time nor its result says whether an account exists.
 // Logs the kind of error only: database errors carry the values, which here are tokens and personal data.
-const later = (payload: Payload, work: () => Promise<unknown>) =>
+export const later = (payload: Payload, work: () => Promise<unknown>) =>
   after(async () => {
     try {
       await work()
     } catch (err) {
-      payload.logger.error({ msg: 'accounts: work after the answer failed', kind: err instanceof Error ? err.name : 'unknown' })
+      payload.logger.error({ msg: 'work after the answer failed', kind: err instanceof Error ? err.name : 'unknown' })
     }
   })
 

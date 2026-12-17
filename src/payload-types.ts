@@ -83,6 +83,8 @@ export interface Config {
     'visa-steps': VisaStep;
     media: Media;
     'saved-items': SavedItem;
+    applications: Application;
+    'application-events': ApplicationEvent;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -90,7 +92,11 @@ export interface Config {
     'payload-preferences': PayloadPreference;
     'payload-migrations': PayloadMigration;
   };
-  collectionsJoins: {};
+  collectionsJoins: {
+    applications: {
+      history: 'application-events';
+    };
+  };
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
     accounts: AccountsSelect<false> | AccountsSelect<true>;
@@ -107,6 +113,8 @@ export interface Config {
     'visa-steps': VisaStepsSelect<false> | VisaStepsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'saved-items': SavedItemsSelect<false> | SavedItemsSelect<true>;
+    applications: ApplicationsSelect<false> | ApplicationsSelect<true>;
+    'application-events': ApplicationEventsSelect<false> | ApplicationEventsSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -547,6 +555,62 @@ export interface SavedItem {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "applications".
+ */
+export interface Application {
+  id: string;
+  status: string;
+  /**
+   * Optional, kept in the history with this change. The student does not see it in the portal, but it is in their data download.
+   */
+  statusNote?: string | null;
+  student?: (string | null) | Account;
+  offering?: (string | null) | Offering;
+  studentName: string;
+  studentEmail: string;
+  partnerName: string;
+  courseTitle: string;
+  campusName: string;
+  intakeMonth: number;
+  intakeYear: number;
+  answers?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  submittedAt?: string | null;
+  closedAt?: string | null;
+  outcome?: ('offer' | 'refused' | 'withdrawn' | 'enrolled' | 'other') | null;
+  papersDeletedAt?: string | null;
+  history?: {
+    docs?: (string | ApplicationEvent)[];
+    hasNextPage?: boolean;
+    totalDocs?: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "application-events".
+ */
+export interface ApplicationEvent {
+  id: string;
+  application?: (string | null) | Application;
+  fromStatus: string;
+  toStatus: string;
+  byUser?: (string | null) | User;
+  byAccount?: (string | null) | Account;
+  note?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts".
  */
 export interface TotpAttempt {
@@ -729,6 +793,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'saved-items';
         value: string | SavedItem;
+      } | null)
+    | ({
+        relationTo: 'applications';
+        value: string | Application;
+      } | null)
+    | ({
+        relationTo: 'application-events';
+        value: string | ApplicationEvent;
       } | null);
   globalSlug?: string | null;
   user:
@@ -1071,6 +1143,45 @@ export interface SavedItemsSelect<T extends boolean = true> {
   account?: T;
   course?: T;
   scholarship?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "applications_select".
+ */
+export interface ApplicationsSelect<T extends boolean = true> {
+  status?: T;
+  statusNote?: T;
+  student?: T;
+  offering?: T;
+  studentName?: T;
+  studentEmail?: T;
+  partnerName?: T;
+  courseTitle?: T;
+  campusName?: T;
+  intakeMonth?: T;
+  intakeYear?: T;
+  answers?: T;
+  submittedAt?: T;
+  closedAt?: T;
+  outcome?: T;
+  papersDeletedAt?: T;
+  history?: T;
+  createdAt?: T;
+  updatedAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "application-events_select".
+ */
+export interface ApplicationEventsSelect<T extends boolean = true> {
+  application?: T;
+  fromStatus?: T;
+  toStatus?: T;
+  byUser?: T;
+  byAccount?: T;
+  note?: T;
   updatedAt?: T;
   createdAt?: T;
 }

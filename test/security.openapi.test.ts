@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import spec from '../openapi.json'
 import { signedIn } from './accountItems.helpers'
 import { PASSWORD, api, fakeMail, newEmail, settle, tokenIn, waiting } from './accounts.helpers'
+import { ANSWERS } from './applications.helpers'
 import { publish } from './facts.helpers'
 import { payloadInstance } from './helpers'
 import { operations, schemaErrors } from './openapi'
@@ -103,8 +104,8 @@ describe('security', () => {
   })
 
   it('no secret has a place in an answer', () => {
-    const { Account, Error, Message, PersonExport } = spec.components.schemas
-    for (const schema of [Account, Error, Message, PersonExport, PersonExport.properties.account]) expect(schema.additionalProperties).toBe(false)
+    const { Account, Application, ApplicationAnswers, Error, Message, PersonExport } = spec.components.schemas
+    for (const schema of [Account, Application, ApplicationAnswers, Error, Message, PersonExport, PersonExport.properties.account, PersonExport.properties.applications.items]) expect(schema.additionalProperties).toBe(false)
     expect(Object.keys({ ...Account.properties, ...PersonExport.properties.account.properties }).filter((k) => /password|token|hash|salt|secret|attempts|lock/i.test(k))).toEqual([
       'passwordResetRequestedAt', // a date
     ])
@@ -151,6 +152,20 @@ describe('bodies', () => {
     await call('/accounts/login', { email, password: PASSWORD })
     const course = (await publish(payload, 'courses')).id
     for (const path of ['/saved-items/save', '/saved-items/unsave']) await call(path, { course })
+    const intakes = [(await publish(payload, 'offerings')).id, (await publish(payload, 'offerings')).id]
+    for (const offering of intakes) await call('/applications/start', { offering })
+    const [keep, drop] = (await api('GET', '/applications', undefined, { cookie })).json.docs.map((d: { id: string }) => d.id)
+    const onOne = async (id: string, what: string, body: object) => {
+      const key = `/applications/{id}/${what}`
+      expect(schemaErrors(['paths', key, 'post', 'requestBody', 'content', 'application/json', 'schema'], body), key).toBeNull()
+      expect((await api('POST', key.replace('{id}', id), body, { cookie })).status, key).toBe(200)
+      await settle()
+    }
+    expect(Object.keys(spec.components.schemas.ApplicationAnswers.properties)).toEqual([...Object.keys(ANSWERS), 'note'])
+    await onOne(keep, 'answers', { answers: spec.components.schemas.ApplicationAnswers.examples[0] })
+    await onOne(keep, 'send', {})
+    await onOne(drop, 'delete', {})
+    expect((await api('GET', '/applications/statuses', undefined, { cookie })).status).toBe(200)
     await call('/accounts/change-password', { currentPassword: PASSWORD, newPassword: changed })
     await call('/accounts/change-email', { email: next, currentPassword: changed })
     await call('/accounts/confirm-email-change', { token: linkTo(next) })

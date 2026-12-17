@@ -1,7 +1,7 @@
 import { APIError, type GlobalAfterChangeHook, type GlobalConfig } from 'payload'
 import { adminOnly, adminOnlyField, verifiedStaffField } from '../access'
 
-type Status = { key?: string | null }
+type Status = { key?: string | null; isClosing?: boolean | null }
 const repeated = (values: unknown[]) => new Set(values).size !== values.length
 
 // Applications store the status key, so a key stays as it is once made (doc 07 4.6). A removed key could come back
@@ -14,6 +14,11 @@ const keepStatusKeys: GlobalAfterChangeHook = ({ doc, previousDoc }) => {
   if (lost.length) {
     throw new APIError(`A status key cannot be changed or removed: ${lost.map((s) => s.key).join(', ')}. Change its label instead.`, 400)
   }
+  // Applications with this status are stored as open or closed, so that cannot turn round later.
+  const turned = ((doc.applicationStatuses ?? []) as Status[]).filter((s) =>
+    ((previousDoc?.applicationStatuses ?? []) as Status[]).some((p) => p.key === s.key && Boolean(p.isClosing) !== Boolean(s.isClosing)),
+  )
+  if (turned.length) throw new APIError(`Whether a status closes the application cannot change: ${turned.map((s) => s.key).join(', ')}.`, 400)
   return doc
 }
 
@@ -48,7 +53,7 @@ export const SiteSettings: GlobalConfig = {
     {
       name: 'applicationStatuses',
       type: 'array',
-      // Signed-in staff only, with 2-step passed. Students are added with the portal (M6).
+      // Signed-in staff only, with 2-step passed. Students get the labels from GET /api/applications/statuses.
       access: { read: verifiedStaffField, update: adminOnlyField },
       validate: (rows) => !repeated(((rows ?? []) as Status[]).map((r) => r.key)) || 'Each status key must be different.',
       fields: [

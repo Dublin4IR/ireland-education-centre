@@ -97,7 +97,7 @@ describe('download my data', () => {
     expect((await s.post('/accounts/export', ask)).json.account.country).toBe(country)
   })
 
-  // The same list as in security.deleteAccount.test.ts, and one level deeper: M7 to M9 add to both.
+  // The same list as in security.deleteAccount.test.ts, and one level deeper: M8 and M9 add to both.
   it('every column about a person is exported, or withheld on purpose', async () => {
     const columns = (await q(`SELECT column_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'accounts'`)).map((c) => c.name)
     const WITHHELD = ['_verificationtoken', 'hash', 'lock_until', 'login_attempts', 'pending_email_token_hash', 'reset_password_expiration', 'reset_password_token', 'salt']
@@ -124,6 +124,8 @@ describe('download my data', () => {
       UNION SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name LIKE '%account_id%' ORDER BY 1`)
     expect(links.map((l) => l.name)).toEqual([
       'accounts_sessions',
+      'application_events',
+      'applications',
       'payload_locked_documents_rels', // staff only, never about a student
       'payload_preferences_rels', // staff only
       'saved_items',

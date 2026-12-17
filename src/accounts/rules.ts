@@ -1,6 +1,6 @@
 // Sign-up rules with no database or framework in them (T1-24). Each returns a message, or null when fine.
 
-const dublinToday = (now: Date): string =>
+export const dublinToday = (now: Date): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Dublin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 
 const isRealDay = (day: string): boolean => {

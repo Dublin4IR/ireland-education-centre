@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { APIError } from 'payload'
+import { QUESTIONS, type Answers } from '../applications/answers'
 import type { PersonExport } from './exportPerson'
 
 // The readable copy of the export (D-192). Typst, because PDFKit prints the words of an Arabic name in the wrong order.
@@ -12,6 +13,7 @@ const words = (key: string) => {
   const text = key.replace(/([A-Z])/g, ' $1').toLowerCase()
   return text[0].toUpperCase() + text.slice(1)
 }
+const choice = (value: unknown) => words(String(value).replaceAll('_', ' '))
 const show = (value: unknown): string => {
   if (value === null || value === undefined || value === '') return 'Not given'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
@@ -23,13 +25,32 @@ const time = (value: string | null) => (value ? when.format(new Date(value)) : s
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, sessions, signIns }: PersonExport): Section[] => [
+export const sections = ({ account, savedItems, applications, sessions, signIns }: PersonExport): Section[] => [
   { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
   {
     title: 'Saved courses and scholarships',
     head: ['Kind', 'Title', 'Saved'],
     rows: savedItems.map((s) => [words(s.kind), s.title ?? 'No longer offered', time(s.savedAt)]),
   },
+  ...(applications.length ? [] : [{ title: 'Applications', head: ['What', 'Value'], rows: [] }]),
+  ...applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
+    {
+      title: `Application ${i + 1}: ${facts.course}`,
+      head: ['What', 'Value'],
+      rows: [
+        ...Object.entries(facts).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]),
+        ...(Object.keys(QUESTIONS) as (keyof Answers)[]).map((key) => [
+          QUESTIONS[key].label,
+          (key === 'englishTest' || key === 'payment') && answers[key] ? choice(answers[key]) : show(answers[key]),
+        ]),
+      ],
+    },
+    {
+      title: `Application ${i + 1}: history`,
+      head: ['When', 'From', 'To', 'By', 'Note'],
+      rows: history.map((e) => [time(e.at), e.from, e.to, e.by, show(e.note)]),
+    },
+  ]),
   { title: 'Sessions', head: ['Signed in', 'Ends'], rows: sessions.map((s) => [time(s.createdAt), time(s.expiresAt)]) },
   {
     title: 'Sign-ins',

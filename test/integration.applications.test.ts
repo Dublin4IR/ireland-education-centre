@@ -1,0 +1,309 @@
+import { sql } from '@payloadcms/db-postgres'
+import { createLocalReq, type Payload } from 'payload'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { deletePerson } from '../src/accounts/deletePerson'
+import { lockStudent } from '../src/collections/Applications'
+import { seedStatuses } from '../src/db/applications'
+import { ANSWERS, applicant, offering, staffBrowser } from './applications.helpers'
+import { PASSWORD, api, fakeMail, newEmail, settle, tokenIn, waiting } from './accounts.helpers'
+import { op, publish, uid } from './facts.helpers'
+import { payloadInstance, withEmptySettings } from './helpers'
+
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({
+  ...(await original<object>()),
+  after: (work: () => Promise<unknown>) => void waiting.push(work),
+}))
+
+let payload: Payload
+let mail: ReturnType<typeof fakeMail>
+let adviser: Awaited<ReturnType<typeof staffBrowser>>
+beforeAll(async () => {
+  payload = await payloadInstance()
+  mail = fakeMail(payload)
+  payload.logger.level = 'silent'
+  adviser = await staffBrowser(payload, 'adviser')
+})
+afterAll(() => payload.destroy())
+beforeEach(() => {
+  mail.length = 0
+  waiting.length = 0
+})
+const q = async (text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows
+const events = (id: string) => q('SELECT from_status, to_status, by_user_id, by_account_id, note FROM application_events WHERE application_id = $1 ORDER BY created_at', [id])
+
+describe('a student applies', () => {
+  it('starts from an intake, saves unfinished answers, sends, and an adviser brings it to the end', async () => {
+    const s = await applicant(payload, { name: 'Test Applicant' })
+    const intake = await publish(payload, 'offerings')
+    const id = await s.start(intake.id)
+    expect(await s.read(id)).toMatchObject({
+      status: 'started', student: s.id, offering: intake.id, studentName: 'Test Applicant', studentEmail: s.email,
+      courseTitle: 'MSc Data', campusName: 'Main', intakeMonth: 9, intakeYear: 2027, answers: null, submittedAt: null, closedAt: null, outcome: null,
+    })
+
+    expect((await s.answer(id, { nationality: 'Example' })).status).toBe(200)
+    const early = await s.post(`/applications/${id}/send`, {})
+    expect(early.status).toBe(400)
+    expect(early.json.errors[0].data.errors.map((e: { path: string }) => e.path)).toEqual(['qualification', 'qualificationGrade', 'qualificationYear', 'englishTest', 'workExperience', 'studyGaps', 'payment'])
+
+    expect((await s.answer(id)).status).toBe(200)
+    expect((await s.post(`/applications/${id}/send`, {})).status).toBe(200)
+    const sent = await s.read(id)
+    expect(sent).toMatchObject({ status: 'sent_to_iec', answers: ANSWERS, closedAt: null })
+    expect(Date.parse(sent.submittedAt)).toBeGreaterThan(Date.now() - 60_000)
+
+    // What was sent stays as it is.
+    for (const [path, body] of [['answers', { answers: {} }], ['send', {}], ['delete', {}]] as const) expect((await s.post(`/applications/${id}/${path}`, body)).status, path).toBe(409)
+
+    expect((await adviser.change(id, { status: 'offer', statusNote: ' Good news ' })).status).toBe(200)
+    expect((await adviser.change(id, { status: 'enrolled' })).body.doc).toMatchObject({ status: 'enrolled', outcome: 'enrolled', answers: ANSWERS, submittedAt: sent.submittedAt })
+    expect((await s.read(id)).closedAt).toBeTruthy()
+    expect(await events(id)).toEqual([
+      { from_status: 'started', to_status: 'started', by_user_id: null, by_account_id: s.id, note: null },
+      { from_status: 'started', to_status: 'sent_to_iec', by_user_id: null, by_account_id: s.id, note: null },
+      { from_status: 'sent_to_iec', to_status: 'offer', by_user_id: adviser.id, by_account_id: null, note: 'Good news' },
+      { from_status: 'offer', to_status: 'enrolled', by_user_id: adviser.id, by_account_id: null, note: null },
+    ])
+  })
+
+  it('an unsent one can be deleted with its history, which frees the place', async () => {
+    const s = await applicant(payload)
+    const intake = await offering(payload)
+    const ids = [await s.start(intake), await s.start(), await s.start()]
+    expect((await s.post('/applications/start', { offering: await offering(payload) })).status).toBe(409)
+    expect((await s.post(`/applications/${ids[0]}/delete`, {})).status).toBe(200)
+    expect(await q('SELECT 1 FROM applications WHERE id = $1', [ids[0]])).toEqual([])
+    expect(await q('SELECT 1 FROM application_events WHERE application_id = $1 OR application_id IS NULL AND by_account_id = $2', [ids[0], s.id])).toEqual([])
+    await s.start(intake)
+  })
+
+  it('one open application per intake; another intake of the course is another application; a closed one leaves room', async () => {
+    const s = await applicant(payload)
+    const first = await publish(payload, 'offerings')
+    const other = await op(payload, 'create', 'offerings', { ...first, id: undefined, intakeMonth: 1, intakeYear: 2028, _status: 'published' })
+    const id = await s.sent(first.id)
+    const again = await s.post('/applications/start', { offering: first.id })
+    expect([again.status, again.text]).toEqual([409, expect.stringContaining('already have an open application')])
+    await s.start(other.id)
+    await adviser.change(id, { status: 'withdrawn' })
+    await s.start(first.id)
+    // The database itself refuses a second open one, also past the hook.
+    const copy = `INSERT INTO applications (status, student_id, offering_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year)
+      VALUES ('started', $1, $2, 'n', 'e', 'p', 'c', 'c', 1, 2028)`
+    await expect(q(copy, [s.id, first.id])).rejects.toThrow('applications_one_open_idx')
+  })
+
+  it('only for an intake the public sees, whose deadline and month have not passed', async () => {
+    const s = await applicant(payload)
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
+    const closedCourse = await publish(payload, 'offerings')
+    await op(payload, 'update', 'courses', { archivedAt: day(0), _status: 'published' }, { id: closedCourse.course as string })
+    const hiddenCampus = await publish(payload, 'offerings')
+    await q(`UPDATE campuses SET _status = 'draft' WHERE id = $1`, [hiddenCampus.campus])
+    const past = await offering(payload, { intakeYear: 2026, intakeMonth: 1 })
+    const refused = [uid(), closedCourse.id, hiddenCampus.id, past, await offering(payload, { _status: 'draft' }), await offering(payload, { applicationDeadline: day(-2) })]
+    const answers = await Promise.all(refused.map((id) => s.post('/applications/start', { offering: id })))
+    expect(new Set(answers.map((a) => `${a.status} ${a.text}`)).size).toBe(1)
+    expect(answers[0].status).toBe(404)
+    const id = await s.start(await offering(payload, { applicationDeadline: new Date().toISOString() })) // the last day counts
+
+    // Started in time, sent too late.
+    await s.answer(id)
+    await q(`UPDATE offerings SET application_deadline = now() - interval '2 days' WHERE id = (SELECT offering_id FROM applications WHERE id = $1)`, [id])
+    expect((await s.post(`/applications/${id}/send`, {})).status).toBe(409)
+    expect((await s.read(id)).status).toBe('started')
+  })
+})
+
+describe('at most 3 open', () => {
+  it('10 at once for 10 intakes, with 2 open already: exactly 1 wins', async () => {
+    const s = await applicant(payload)
+    await s.start()
+    await s.sent()
+    const intakes = await Promise.all(Array.from({ length: 10 }, () => offering(payload)))
+    const answers = await Promise.all(intakes.map((id) => s.post('/applications/start', { offering: id })))
+    expect(answers.map((a) => a.status).sort()).toEqual([200, ...Array(9).fill(409)])
+    expect(await q('SELECT count(*)::int AS n FROM applications WHERE student_id = $1 AND closed_at IS NULL', [s.id])).toEqual([{ n: 3 }])
+  })
+
+  it('the lock refuses to work outside a transaction', async () => {
+    const s = await applicant(payload)
+    const req = await createLocalReq({}, payload)
+    await expect(lockStudent(req, s.id)).rejects.toThrow('transaction')
+  })
+
+  it('server code cannot pass the limit either, and needs a student', async () => {
+    const s = await applicant(payload)
+    const company = await applicant(payload, { kind: 'company' })
+    for (let i = 0; i < 3; i++) await s.start()
+    const copy = { partnerName: 'p', courseTitle: 'c', campusName: 'c', intakeMonth: 1, intakeYear: 2028 }
+    for (const student of [s.id, company.id, uid(), undefined]) {
+      await expect(op(payload, 'create', 'applications', { ...copy, student, offering: await offering(payload) }), String(student)).rejects.toThrow(/open applications|student account/)
+    }
+  })
+})
+
+describe('staff change the status', () => {
+  it('refuses a step that makes no sense, and stores nothing', async () => {
+    const s = await applicant(payload)
+    const draft = await s.start()
+    const sent = await s.sent()
+    const closed = await s.sent()
+    expect((await adviser.change(closed, { status: 'refused' })).status).toBe(200)
+    const before = await q('SELECT * FROM applications WHERE student_id = $1 ORDER BY id', [s.id])
+    const cases: [string, object][] = [
+      [draft, { status: 'sent_to_iec' }],
+      [draft, { status: 'withdrawn' }],
+      [sent, { status: 'started' }],
+      [sent, { status: 'no_such_status' }],
+      [sent, { status: '' }],
+      [sent, { status: null }],
+      [sent, { status: { a: 1 } }],
+      [sent, { statusNote: 'a note alone' }],
+      [sent, { status: 'offer', statusNote: 'x'.repeat(501) }],
+      [sent, { status: 'offer', statusNote: { a: 1 } }],
+      [closed, { status: 'offer' }],
+    ]
+    for (const [id, data] of cases) expect((await adviser.change(id, data)).status, JSON.stringify(data)).toBe(400)
+    expect(await q('SELECT * FROM applications WHERE student_id = $1 ORDER BY id', [s.id])).toEqual(before)
+    expect(await events(sent)).toHaveLength(2)
+    await settle()
+    expect(mail.filter((m) => m.to === s.email)).toHaveLength(2) // one sent; the other was refused before its first email went out
+  })
+
+  it('a closed one can be corrected to another ending, and keeps its first closing date', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    await adviser.change(id, { status: 'refused' })
+    const { closedAt } = await s.read(id)
+    expect((await adviser.change(id, { status: 'withdrawn' })).body.doc).toMatchObject({ status: 'withdrawn', outcome: 'withdrawn', closedAt })
+  })
+
+  it('a save that changes nothing writes no event and sends no email', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    await settle()
+    mail.length = 0
+    for (const data of [{}, { status: 'sent_to_iec' }]) expect((await adviser.change(id, data)).status).toBe(200)
+    await settle()
+    expect(mail).toEqual([])
+    expect(await events(id)).toHaveLength(2)
+  })
+
+  it('two advisers at once: both steps are in the history, each from the step before it', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    await Promise.all([adviser.change(id, { status: 'documents_needed' }), adviser.change(id, { status: 'sent_to_university' })])
+    const [, , a, b] = await events(id)
+    expect(a.from_status).toBe('sent_to_iec')
+    expect(b.from_status).toBe(a.to_status)
+    expect((await s.read(id)).status).toBe(b.to_status)
+  })
+
+  it('a save that began before something else changed does not bring the old values back', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    const read = payload.db.findOne
+    const late = vi.spyOn(payload.db, 'findOne').mockImplementation((async (args: Parameters<typeof read>[0]) => {
+      const row = await read.call(payload.db, args)
+      if (args.collection === 'applications') {
+        late.mockRestore()
+        await q(`UPDATE accounts SET name = 'New Name' WHERE id = $1`, [s.id]) // the trigger changes the copy
+        await q(`UPDATE applications SET answers = NULL, status = 'documents_needed' WHERE id = $1`, [id])
+      }
+      return row
+    }) as typeof read)
+    expect((await adviser.change(id, {})).status).toBe(200)
+    expect(await q('SELECT status, student_name, answers FROM applications WHERE id = $1', [id])).toEqual([{ status: 'documents_needed', student_name: 'New Name', answers: null }])
+  })
+
+  it('a status Admin added works, and one that closes without an outcome counts as "other"', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    const [{ id: parent }] = await q('SELECT id FROM site_settings')
+    await q(`INSERT INTO site_settings_application_statuses (_order, _parent_id, id, key, label, is_closing) VALUES (99, $1, 'test-extra', 'test_extra', 'Extra', true)`, [parent])
+    try {
+      expect((await adviser.change(id, { status: 'test_extra' })).body.doc).toMatchObject({ outcome: 'other' })
+    } finally {
+      await q(`DELETE FROM site_settings_application_statuses WHERE id = 'test-extra'`)
+    }
+  })
+})
+
+describe('emails', () => {
+  it('each change sends the student one line without details, and Admins hear of a new application', async () => {
+    const admin = await staffBrowser(payload, 'admin')
+    const s = await applicant(payload, { name: 'Private Name' })
+    const id = await s.start()
+    await settle()
+    expect(mail).toEqual([]) // starting is no news
+    await s.answer(id)
+    await s.post(`/applications/${id}/send`, {})
+    await adviser.change(id, { status: 'refused', statusNote: 'Private note' })
+    expect(mail, 'not before the answer is out').toEqual([])
+    await settle() // the one for "sent" is dropped, because the status has changed again since
+    const toStudent = mail.filter((m) => m.to === s.email)
+    expect(toStudent.map((m) => m.subject)).toEqual(['Something changed in your account'])
+    const toStaff = mail.filter((m) => m.subject === 'A new application is waiting')
+    expect(toStaff).toHaveLength(1)
+    expect(toStaff[0].to).toContain(admin.email)
+    expect(toStaff[0].to).not.toContain(adviser.email)
+    for (const word of ['Private', 'MSc', 'Main', 'efused', s.email, id]) expect(JSON.stringify(mail.map((m) => [m.subject, m.html])), word).not.toContain(word)
+  })
+
+  it('nothing goes out for an account deleted meanwhile', async () => {
+    const s = await applicant(payload)
+    const id = await s.sent()
+    await settle()
+    mail.length = 0
+    await adviser.change(id, { status: 'withdrawn' })
+    await deletePerson(payload, s.id)
+    await settle()
+    expect(mail).toEqual([])
+  })
+})
+
+it('the copied name and email follow the account, by each way they can change', async () => {
+  const s = await applicant(payload)
+  const id = await s.sent()
+  await api('PATCH', `/accounts/${s.id}`, { name: 'Changed Name' }, { cookie: s.cookie })
+  expect(await s.read(id)).toMatchObject({ studentName: 'Changed Name', studentEmail: s.email })
+  const email = newEmail()
+  await s.post('/accounts/change-email', { email, currentPassword: PASSWORD })
+  await settle()
+  expect((await api('POST', '/accounts/confirm-email-change', { token: tokenIn(mail.find((m) => m.to === email)) })).status).toBe(200)
+  expect(await s.read(id)).toMatchObject({ studentName: 'Changed Name', studentEmail: email })
+})
+
+describe('the status list', () => {
+  const KEYS = ['started', 'sent_to_iec', 'documents_needed', 'sent_to_university', 'offer', 'enrolled', 'refused', 'withdrawn']
+
+  it('a migrated database has the eight, and students get their labels only', async () => {
+    const s = await applicant(payload)
+    const { json } = await s.get('/applications/statuses')
+    expect(json.statuses.map((x: { key: string }) => x.key)).toEqual(KEYS)
+    expect(json.statuses[1]).toEqual({ key: 'sent_to_iec', label: 'Sent to IEC' })
+  })
+
+  it('the migration fills an empty database, and adds only what is missing to a list in use', () =>
+    withEmptySettings(payload, async (req) => {
+      const { db } = (payload.db as never as { sessions: Record<string, { db: { execute: (s: unknown) => Promise<{ rows: Record<string, unknown>[] }> } }> }).sessions[String(req.transactionID)]
+      await db.execute(seedStatuses)
+      const list = async () => (await payload.findGlobal({ slug: 'site-settings', req })).applicationStatuses!
+      expect((await list()).map((x) => [x.key, x.isClosing, x.defaultOutcome])).toEqual(KEYS.map((k, i) => [k, i > 4, i > 4 ? k : null]))
+      await db.execute(sql`DELETE FROM site_settings_application_statuses WHERE key <> 'offer'`)
+      await db.execute(sql`UPDATE site_settings_application_statuses SET label = 'Our own word'`)
+      await db.execute(seedStatuses)
+      await db.execute(seedStatuses)
+      expect((await list()).map((x) => x.key).sort()).toEqual([...KEYS].sort())
+      expect((await list())[0]).toMatchObject({ key: 'offer', label: 'Our own word' })
+    }))
+
+  it('whether a status closes cannot be turned round', () =>
+    withEmptySettings(payload, async (req) => {
+      const save = (isClosing: boolean) => payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: [{ key: 'offer', label: 'Offer', isClosing }] }, req })
+      await save(false)
+      await expect(save(true)).rejects.toThrow('closes the application')
+    }))
+})
