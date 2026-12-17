@@ -78,11 +78,10 @@ it('an Adviser\'s list, filtered by status, newest first', async () => {
     const { docs } = await payload.find({ collection: 'applications', where: { status: { equals: 'offer' } }, sort: '-createdAt', depth: 0, req, overrideAccess: false, user: staff(crypto.randomUUID(), 'adviser') as never })
     expect(docs).toHaveLength(10)
   }, id)
-  // ponytail: no index on the status, so the count reads the whole table (824 pages, under 10 ms). Add one on (status,
-  // created_at) when this fails.
+  // ponytail: no index on the status (doc 07 4.5 has none), so the count reads the whole table: 3 to 10 ms. Add one on
+  // (status, created_at) when this fails. No budget in pages: rows left over from earlier test runs count in a scan.
   expect(got.queries, JSON.stringify(got)).toBe(2)
-  expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(1200)
-  expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
+  expect(got.ms, JSON.stringify(got)).toBeLessThan(50)
 })
 
 it.each([

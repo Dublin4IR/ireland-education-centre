@@ -271,9 +271,11 @@ export const Applications: CollectionConfig = {
       name: 'statusNote',
       type: 'text',
       virtual: true, // stored with the event
+      hooks: { afterRead: [() => null] }, // empties the box after a save, or the next change would repeat the note
       maxLength: MAX_NOTE,
       access: { read: caseStaffField },
       admin: {
+        readOnly: false, // Payload greys out virtual fields otherwise
         disableListColumn: true,
         disableListFilter: true,
         description: 'Optional, kept in the history with this change. The student does not see it in the portal, but it is in their data download.',

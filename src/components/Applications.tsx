@@ -13,7 +13,9 @@ export const StatusField = async ({ data, path, payload }: TextFieldServerProps)
 }
 
 export const AnswersField = ({ data }: JSONFieldServerProps) => {
-  const answers = Object.entries((data?.answers ?? {}) as Answers)
+  const given = (data?.answers ?? {}) as Answers
+  // In the order of the form: the database does not keep one.
+  const answers = (Object.keys(QUESTIONS) as (keyof Answers)[]).filter((key) => given[key] !== undefined).map((key) => [key, given[key]] as const)
   return (
     <section className="field-type">
       <h3>Answers</h3>
@@ -22,9 +24,9 @@ export const AnswersField = ({ data }: JSONFieldServerProps) => {
           {answers.map(([key, value]) => (
             <div key={key}>
               <dt>
-                <strong>{QUESTIONS[key as keyof Answers]?.label ?? key}</strong>
+                <strong>{QUESTIONS[key].label}</strong>
               </dt>
-              <dd style={{ margin: '0 0 1em', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{String(value)}</dd>
+              <dd style={{ margin: '0 0 1em', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{key === 'englishTest' && value === 'not_yet' ? 'not yet' : String(value)}</dd>
             </div>
           ))}
         </dl>
