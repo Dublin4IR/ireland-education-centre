@@ -1,10 +1,10 @@
 import type { Payload } from 'payload'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import ConfirmPage from '../src/app/(frontend)/notify/confirm/page'
-import NotifyPage from '../src/app/(frontend)/notify/[pillar]/page'
-import UnsubscribePage from '../src/app/(frontend)/notify/unsubscribe/page'
-import QuotePage from '../src/app/(frontend)/corporate/quote/page'
+import ConfirmPage from '../src/app/(frontend)/(site)/notify/confirm/page'
+import NotifyPage from '../src/app/(frontend)/(site)/notify/[pillar]/page'
+import UnsubscribePage from '../src/app/(frontend)/(site)/notify/unsubscribe/page'
+import QuotePage from '../src/app/(frontend)/(site)/corporate/quote/page'
 import { api, fakeMail, settle, waiting } from './accounts.helpers'
 import { payloadInstance } from './helpers'
 import { signupBody, signupsOf, tokenOf } from './leads.helpers'
@@ -189,8 +189,8 @@ describe('the pages behind the email links', () => {
   })
 
   it('keep the token out of a Referer header', async () => {
-    const { metadata } = await import('../src/app/(frontend)/notify/unsubscribe/page')
-    expect((await import('../src/app/(frontend)/notify/confirm/page')).metadata.referrer).toBe('no-referrer')
+    const { metadata } = await import('../src/app/(frontend)/(site)/notify/unsubscribe/page')
+    expect((await import('../src/app/(frontend)/(site)/notify/confirm/page')).metadata.referrer).toBe('no-referrer')
     expect(metadata.referrer).toBe('no-referrer')
   })
 })

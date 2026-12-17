@@ -46,8 +46,11 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full appl
   try {
     const [{ hash }] = await q('SELECT hash FROM accounts WHERE id = $1', [id])
     await q(`INSERT INTO signin_log (account_id, success, at) SELECT $1, false, now() - g * interval '1 minute' FROM generate_series(1, 50000) g`, [id])
-    await q(`INSERT INTO courses SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'slug', $2 || '-' || g))).*
-      FROM courses c, generate_series(1, 2000) g WHERE c.id = $1`, [course.id, mark])
+    // Every column but the generated search column, which the database fills in and refuses to take as a value.
+    const [{ columns }] = await q(`SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) AS columns FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'courses' AND is_generated = 'NEVER'`)
+    await q(`INSERT INTO courses (${columns}) SELECT ${columns.split(', ').map((c: string) => `r.${c}`).join(', ')}
+      FROM courses c, generate_series(1, 2000) g, LATERAL jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'slug', $2 || '-' || g)) r WHERE c.id = $1`, [course.id, mark])
     await q(`INSERT INTO saved_items (account_id, course_id) SELECT $1, id FROM courses WHERE slug LIKE $2 || '-%'`, [id, mark])
     await q(`INSERT INTO messages (student_id, sender_account_id, body) SELECT $1, $1, repeat('A "word"' || chr(10), 500) FROM generate_series(1, 1000)`, [id])
     const answers = { ...ANSWERS, ...Object.fromEntries(['workExperience', 'studyGaps', 'note'].map((key) => [key, 'A "word" '.repeat(222)])) }

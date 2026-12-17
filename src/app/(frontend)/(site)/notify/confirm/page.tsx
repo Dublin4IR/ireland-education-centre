@@ -2,11 +2,11 @@ import config from '@payload-config'
 import { sql } from '@payloadcms/db-postgres'
 import { createHash } from 'node:crypto'
 import { getPayload } from 'payload'
-import { TOKEN } from '../../../../leads/rules'
-import { text } from '../../../../leads/text'
-import { TokenButton } from '../../../../leads/ui'
+import { TOKEN } from '../../../../../leads/rules'
+import { text } from '../../../../../leads/text'
+import { TokenButton } from '../../../../../leads/ui'
 
-export const metadata = { title: text.confirm.title, referrer: 'no-referrer' as const } // the token must not leak in a Referer header
+export const metadata = { title: text.confirm.title, referrer: 'no-referrer' as const, robots: { index: false } } // the token must not leak in a Referer header
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +22,7 @@ const ticked = async (token: unknown): Promise<boolean> => {
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { token, done, error } = await searchParams
   return (
-    <main>
+    <>
       <h1>{text.confirm.title}</h1>
       {done === '1' ? (
         <p role="status">{text.confirm.done}</p>
@@ -37,6 +37,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       ) : (
         <p role="alert">{text.wrongLink}</p>
       )}
-    </main>
+    </>
   )
 }

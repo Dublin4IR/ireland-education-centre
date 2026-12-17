@@ -8,7 +8,7 @@ vi.mock('@payloadcms/next/templates', () => ({ DefaultTemplate: ({ children }: {
 vi.mock('@payloadcms/ui', () => ({ Gutter: ({ children }: { children: unknown }) => children }))
 vi.mock('../src/leads/data', async (original) => ({
   ...(await original<object>()),
-  leadCounts: async () => ({ quotesByStatus: { new: 7, contacted: 0, won: 0, lost: 0 }, signupsByPillar: { '5': { total: 3, confirmed: 1 } } }),
+  leadCounts: async () => ({ quotesByStatus: { new: 7, contacted: 0, won: 0, lost: 0 }, signupsByPillar: { '5': { total: 3, confirmed: 1 } }, clicksByKind: { partner_course: { total: 12, last30Days: 4 } } }),
 }))
 
 const { CountsView, CountsLink } = await import('../src/components/CountsView')
@@ -44,10 +44,11 @@ describe('the counts view', () => {
       if (sees(user as Person, COUNTS)) {
         expect(html).toContain('Quote requests by status')
         expect(html).toContain('new: 7')
+        expect(html).toContain('partner_course: 12 (4 in the last 30 days)')
         expect(html).not.toContain('You do not have access')
       } else {
         expect(html).toContain('You do not have access to this page.')
-        expect(html).not.toMatch(/new: 7|Quote requests by status|List 5/)
+        expect(html).not.toMatch(/new: 7|Quote requests by status|List 5|Clicks on short links|partner_course: 12/)
       }
     })
     it(`${name}: ${has(user as Person, COUNTS) ? 'is shown the menu link' : 'is not shown the menu link'}`, () => {

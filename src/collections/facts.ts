@@ -1,4 +1,4 @@
-import type { CollectionConfig, Field, Where } from 'payload'
+import type { CollectionConfig, Field, SelectFieldSingleValidation, TextFieldSingleValidation, Where } from 'payload'
 import { PUBLISHED, contentAccess, contentStaffAccess, contentStaffField, livePartner } from '../facts/access'
 import { richBody } from '../facts/editor'
 import { archivedAt, cents, factFields, https, slug, wholeNumber } from '../facts/fields'
@@ -107,14 +107,23 @@ export const Scholarships: CollectionConfig = {
   ],
 }
 
+// Doc 07: area is text with an app check (D-199); the accommodation type is for rent only.
+const AREAS = ['dublin', 'rest_of_ireland']
+const area: TextFieldSingleValidation = (value) => AREAS.includes(value ?? '') || 'Use dublin or rest_of_ireland.'
+const rentOnly: SelectFieldSingleValidation = (value, { siblingData }) => {
+  if ((siblingData as { category?: string }).category === 'rent') return value ? true : 'Rent needs an accommodation type.'
+  return value ? 'Only rent has an accommodation type.' : true
+}
+
 export const CostFigures: CollectionConfig = {
   slug: 'cost-figures',
   admin: { useAsTitle: 'area' },
   ...contentAccess(PUBLISHED),
   versions: drafts,
   fields: [
-    text('area', true),
-    { name: 'category', type: 'select', options: ['rent', 'food', 'transport', 'utilities', 'phone', 'other'], required: true },
+    { name: 'area', type: 'text', required: true, validate: area },
+    { name: 'category', type: 'select', options: ['rent', 'food', 'transport', 'utilities', 'phone', 'insurance', 'other'], required: true },
+    { name: 'accommodationType', type: 'select', options: ['shared_room', 'own_room', 'student_residence'], validate: rentOnly },
     cents('amountCents', true),
     { name: 'period', type: 'select', options: ['week', 'month', 'year'], required: true },
     ...factFields(3), // D-112

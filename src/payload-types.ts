@@ -344,7 +344,8 @@ export interface Media {
 export interface CostFigure {
   id: string;
   area: string;
-  category: 'rent' | 'food' | 'transport' | 'utilities' | 'phone' | 'other';
+  category: 'rent' | 'food' | 'transport' | 'utilities' | 'phone' | 'insurance' | 'other';
+  accommodationType?: ('shared_room' | 'own_room' | 'student_residence') | null;
   amountCents: number;
   period: 'week' | 'month' | 'year';
   sourceUrl: string;
@@ -1038,6 +1039,7 @@ export interface CampusesSelect<T extends boolean = true> {
 export interface CostFiguresSelect<T extends boolean = true> {
   area?: T;
   category?: T;
+  accommodationType?: T;
   amountCents?: T;
   period?: T;
   sourceUrl?: T;

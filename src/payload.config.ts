@@ -28,6 +28,9 @@ import { overdueFactsEmail } from './jobs/overdueFacts'
 import { countsEndpoint, privacyEndpoint } from './leads/endpoints'
 import { logger } from './logger'
 import { siteUrl } from './siteUrl'
+import { goEndpoint } from './site/go'
+import { searchEndpoint } from './site/search'
+import { publicTables } from './site/tables'
 import { bindTotpToSession } from './staff/totpSession'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -52,7 +55,7 @@ const config = buildConfig({
   },
   collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups],
   globals: [SiteSettings, RetentionSettings],
-  endpoints: [startJob, countsEndpoint, privacyEndpoint],
+  endpoints: [startJob, countsEndpoint, privacyEndpoint, goEndpoint, searchEndpoint],
   jobs: {
     tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, deleteOldLeadsTask],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
@@ -67,7 +70,7 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),

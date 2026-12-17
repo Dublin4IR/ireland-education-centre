@@ -34,6 +34,9 @@
     },
     {
       "name": "Leads"
+    },
+    {
+      "name": "Public site"
     }
   ],
   "paths": {
@@ -4022,7 +4025,8 @@
                   "type": "object",
                   "required": [
                     "quotesByStatus",
-                    "signupsByPillar"
+                    "signupsByPillar",
+                    "clicksByKind"
                   ],
                   "properties": {
                     "quotesByStatus": {
@@ -4062,6 +4066,26 @@
                             "type": "integer"
                           },
                           "confirmed": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "clicksByKind": {
+                      "type": "object",
+                      "description": "Clicks on short links by kind of link: all time and the last 30 days. Numbers only. A kind shows once it has a click; \"removed\" is a link that no longer exists.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "total",
+                          "last30Days"
+                        ],
+                        "properties": {
+                          "total": {
+                            "type": "integer"
+                          },
+                          "last30Days": {
                             "type": "integer"
                           }
                         },
@@ -4188,6 +4212,133 @@
           },
           "500": {
             "description": "Something went wrong, for example the database refused a delete. Then nothing was deleted: both tables go in one transaction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/go/{slug}": {
+      "get": {
+        "operationId": "goToPartner",
+        "tags": [
+          "Public site"
+        ],
+        "summary": "Follow a counted link",
+        "description": "Visitors use `/go/<slug>`, which the site hands to this endpoint. Counts one click for the day (link, page, day: no cookie, no address, no personal data), then forwards to the stored https address plus the link's tag. A slug that is not stored, is badly formed, or belongs to a course or partner that has left the public site goes to the home page and is not counted. Browsers that say they are bots are forwarded but not counted.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The page the link was on. Only the site's own page addresses are kept; anything else is stored as no page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Forwarded to the stored address, or to the home page.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "searchSite",
+        "tags": [
+          "Public site"
+        ],
+        "summary": "Search partners, courses, scholarships and guide pages",
+        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hits, possibly none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "hits"
+                  ],
+                  "properties": {
+                    "hits": {
+                      "type": "array",
+                      "maxItems": 30,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "title",
+                          "href"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "partners",
+                              "courses",
+                              "scholarships",
+                              "guide-pages"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "href": {
+                            "type": "string",
+                            "description": "A page on this site."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "q is missing, empty, or longer than 100 characters.",
             "content": {
               "application/json": {
                 "schema": {

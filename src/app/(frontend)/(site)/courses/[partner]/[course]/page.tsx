@@ -1,0 +1,20 @@
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { getCourse } from '../../../../../../site/data'
+import { isSlug } from '../../../../../../site/rules'
+import { CourseView } from '../../../../../../site/views'
+
+type Props = { params: Promise<{ partner: string; course: string }> }
+const load = async ({ params }: Props) => {
+  const { partner, course } = await params
+  return isSlug(partner) && isSlug(course) ? getCourse(partner, course) : null
+}
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return { title: (await load(props))?.title }
+}
+
+export default async function Page(props: Props) {
+  const course = await load(props)
+  if (!course) notFound()
+  return <CourseView course={course} />
+}

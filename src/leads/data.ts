@@ -78,7 +78,13 @@ export const eraseLeadsOf = (payload: Payload, address: string) => payload.db.dr
 const PILLARS = ['2', '3', '5'] // the lists that exist now; any other pillar with rows is added to the answer
 const STATUSES = ['new', 'contacted', 'won', 'lost']
 
-// The counts screen (T1-21): numbers only, no names and no money. Clicks join when the click table exists.
+// Clicks on short links (src/site/go.ts) by the kind of link: all time and the last 30 days. Numbers only: no link, page, name or address.
+// One pass over click_daily, which grows by one row per link, page and day and is kept for ever (doc 07 4.7).
+export const CLICKS_SQL = `
+  SELECT coalesce(s.kind::text, 'removed') AS kind, sum(c.count)::int AS total, coalesce(sum(c.count) FILTER (WHERE c.day >= current_date - 30), 0)::int AS last30
+  FROM click_daily c LEFT JOIN short_links s ON s.id = c.short_link_id GROUP BY 1`
+
+// The counts screen (T1-21): numbers only, no names and no money.
 export const leadCounts = async (payload: Payload) => {
   const db = payload.db.drizzle
   const quotes = await db.execute<{ status: string; n: number }>(sql`SELECT status, count(*)::int AS n FROM quote_requests GROUP BY status`)
@@ -92,7 +98,9 @@ export const leadCounts = async (payload: Payload) => {
       return [p, { total: row?.total ?? 0, confirmed: row?.confirmed ?? 0 }]
     }),
   )
-  return { quotesByStatus, signupsByPillar }
+  const clicks = await db.execute<{ kind: string; total: number; last30: number }>(sql.raw(CLICKS_SQL))
+  const clicksByKind = Object.fromEntries(clicks.rows.sort((x, y) => x.kind.localeCompare(y.kind)).map((r) => [r.kind, { total: r.total, last30Days: r.last30 }]))
+  return { quotesByStatus, signupsByPillar, clicksByKind }
 }
 
 type Table = 'quote_requests' | 'signups'

@@ -223,6 +223,7 @@ describe('the counts screen (T1-21)', () => {
       const res = await who().send('GET', '/leads/counts')
       const sees = ['admin', 'adviser', 'editor', 'sales'].includes(name)
       expect([name, res.status]).toEqual([name, sees ? 200 : 403])
+      expect([name, 'clicksByKind' in (res.body ?? {})]).toEqual([name, sees]) // the click numbers go to the same people and nobody else
     }
   })
 
