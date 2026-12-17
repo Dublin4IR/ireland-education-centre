@@ -6,6 +6,7 @@ import * as migration_20261215_073401_confirm_token_index from './20261215_07340
 import * as migration_20261215_074324_jobs from './20261215_074324_jobs';
 import * as migration_20261215_075455_saved_items from './20261215_075455_saved_items';
 import * as migration_20261217_053741_applications from './20261217_053741_applications';
+import * as migration_20261217_081647_consultations_messages from './20261217_081647_consultations_messages';
 
 export const migrations = [
   {
@@ -46,6 +47,11 @@ export const migrations = [
   {
     up: migration_20261217_053741_applications.up,
     down: migration_20261217_053741_applications.down,
-    name: '20261217_053741_applications'
+    name: '20261217_053741_applications',
+  },
+  {
+    up: migration_20261217_081647_consultations_messages.up,
+    down: migration_20261217_081647_consultations_messages.down,
+    name: '20261217_081647_consultations_messages'
   },
 ];

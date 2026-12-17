@@ -1,6 +1,6 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
-import { exportPdf, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
+import { exportPdf, PDF_MESSAGES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
 import type { PersonExport } from '../src/accounts/exportPerson'
 
 const started = vi.hoisted(() => [] as ExecFileOptions[])
@@ -19,6 +19,8 @@ const person = (account: object = {}, more: object = {}) =>
     applications: [],
     sessions: [],
     signIns: { total: 0, newest: [] },
+    consultations: [],
+    messages: { total: 0, newest: [] },
     ...more,
   }) as unknown as PersonExport
 
@@ -38,21 +40,50 @@ it('says so when a saved item has left the site, and when sign-ins are cut', () 
   const newest = Array.from({ length: PDF_SIGN_INS + 1 }, () => ({ at: AT, success: true }))
   const all = sections(person({}, { savedItems: [{ kind: 'course', id: null, title: null, savedAt: AT }], signIns: { total: 5000, newest } }))
   expect(all[1].rows[0].slice(0, 2)).toEqual(['Course', 'No longer offered'])
-  expect(all.map((s) => s.title)).toEqual(['Your account', 'Saved courses and scholarships', 'Applications', 'Sessions', 'Sign-ins'])
-  expect(all[4].rows).toHaveLength(PDF_SIGN_INS)
-  expect(all[4].note).toContain('100 of 5000')
+  expect(all.map((s) => s.title)).toEqual(['Your account', 'Saved courses and scholarships', 'Consultations', 'Applications', 'Messages', 'Sessions', 'Sign-ins'])
+  expect(all[6].rows).toHaveLength(PDF_SIGN_INS)
+  expect(all[6].note).toContain('100 of 5000')
 })
 
 it('prints each application with every question, its steps and the notes', () => {
   const history = [{ at: AT, from: 'Sent to IEC', to: 'Offer', by: 'IEC', note: 'A note' }]
   const answers = { englishTest: 'not_yet', payment: 'self', studyGaps: AT }
   const all = sections(person({}, { applications: [{ id: 'x', course: 'MSc Data', status: 'Offer', sentAt: AT, closedAt: null, answers, history }] }))
-  const [facts, steps] = all.slice(2)
+  const [facts, steps] = all.slice(3)
   expect([facts.title, steps.title]).toEqual(['Application 1: MSc Data', 'Application 1: history'])
   const value = Object.fromEntries(facts.rows)
   expect(value).toMatchObject({ Course: 'MSc Data', 'Closed at': 'Not given', 'English test': 'Not yet', 'How they will pay': 'Self', 'Study gaps': AT, Nationality: 'Not given' })
   expect(value['Sent at']).toMatch(/1 July 2026/)
   expect(steps.rows[0].slice(1)).toEqual(['Sent to IEC', 'Offer', 'IEC', 'A note'])
+})
+
+it('lists consultations and messages, and says so when messages are cut', () => {
+  const consultations = [{ startsAt: AT, lengthMinutes: 30, adviserName: 'Ann', bookedAt: AT, bookedByStaff: true, withdrawnAt: null }, { startsAt: AT, lengthMinutes: 30, adviserName: 'Ann', bookedAt: AT, bookedByStaff: false, withdrawnAt: null }]
+  const newest = Array.from({ length: PDF_MESSAGES + 1 }, (_, i) => ({ from: i ? 'you' : 'iec', senderName: i ? null : 'Ann', sentAt: AT, readAt: null, text: AT }))
+  const all = sections(person({}, { consultations, messages: { total: 900, newest } }))
+  expect(all[2].rows.map((r) => r.slice(1))).toEqual(['IEC staff', 'You'].map((by) => ['30', 'Ann', expect.stringContaining('12:30'), by, 'No']))
+  expect(all[4].rows).toHaveLength(PDF_MESSAGES)
+  expect(all[4].rows.slice(0, 2).map((r) => r.slice(1))).toEqual([['Ann (IEC)', 'No', AT], ['You', 'No', AT]]) // the text stays as typed
+  expect(all[4].note).toContain(`${PDF_MESSAGES} of 900`)
+  const long = newest.map((m) => ({ ...m, text: 'a\n'.repeat(2500) }))
+  expect(sections(person({}, { messages: { total: 201, newest: long } }))[4]).toMatchObject({ rows: [expect.anything()], note: expect.stringContaining('newest 1 of 201') })
+  for (const end of ['\r', '\r\n', '\u2028', '\u2029']) {
+    const rows = newest.map((m) => ({ ...m, text: `a${end.repeat(Math.floor(4998 / end.length))}a` }))
+    expect(sections(person({}, { messages: { total: 201, newest: rows } }))[4].rows.length, JSON.stringify(end)).toBeGreaterThan(0)
+    expect(sections(person({}, { messages: { total: 201, newest: rows } }))[4].rows.length, JSON.stringify(end)).toBeLessThan(3)
+  }
+})
+
+it('long applications leave less room for messages, and always one', () => {
+  const newest = Array.from({ length: 150 }, () => ({ from: 'you', senderName: null, sentAt: AT, readAt: null, text: 'a'.repeat(1500) }))
+  const shown = (steps: number) => {
+    const history = Array.from({ length: steps }, () => ({ at: AT, from: 'Offer', to: 'Offer', by: 'IEC', note: 'a'.repeat(500) }))
+    return sections(person({}, { applications: [{ course: 'MSc Data', answers: {}, history }], messages: { total: 150, newest } })).find((s) => s.title === 'Messages')!.rows.length
+  }
+  expect(shown(0)).toBe(150)
+  expect(shown(200)).toBeGreaterThan(50)
+  expect(shown(200)).toBeLessThan(110)
+  expect(shown(1000)).toBe(1)
 })
 
 it('gives the PDF process none of our settings or keys', async () => {

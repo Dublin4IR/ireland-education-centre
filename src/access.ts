@@ -14,6 +14,9 @@ export const hasRole = (user: WithRole, ...roles: Role[]): boolean =>
 export const adminOnly: Access = ({ req }) => hasRole(req.user as WithRole, 'admin')
 export const adminOnlyField: FieldAccess = ({ req }) => hasRole(req.user as WithRole, 'admin')
 
+// Who handles applications, holds consultations and answers messages (user model 2.1).
+export const advisers: Access = ({ req }) => hasRole(req.user as WithRole, 'admin', 'adviser')
+
 // Staff read their own row; Admin reads every row.
 export const adminOrSelf: Access = ({ req }) => {
   const user = req.user as WithRole

@@ -85,6 +85,8 @@ export interface Config {
     'saved-items': SavedItem;
     applications: Application;
     'application-events': ApplicationEvent;
+    'consultation-slots': ConsultationSlot;
+    messages: Message;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -115,6 +117,8 @@ export interface Config {
     'saved-items': SavedItemsSelect<false> | SavedItemsSelect<true>;
     applications: ApplicationsSelect<false> | ApplicationsSelect<true>;
     'application-events': ApplicationEventsSelect<false> | ApplicationEventsSelect<true>;
+    'consultation-slots': ConsultationSlotsSelect<false> | ConsultationSlotsSelect<true>;
+    messages: MessagesSelect<false> | MessagesSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -613,6 +617,37 @@ export interface ApplicationEvent {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "consultation-slots".
+ */
+export interface ConsultationSlot {
+  id: string;
+  adviser?: (string | null) | User;
+  startsAt: string;
+  lengthMinutes: number;
+  meetLink: string;
+  bookedBy?: (string | null) | Account;
+  bookedByStaff?: (string | null) | User;
+  bookedAt?: string | null;
+  cancelledAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "messages".
+ */
+export interface Message {
+  id: string;
+  student?: (string | null) | Account;
+  senderUser?: (string | null) | User;
+  senderAccount?: (string | null) | Account;
+  body: string;
+  readAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts".
  */
 export interface TotpAttempt {
@@ -803,6 +838,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'application-events';
         value: string | ApplicationEvent;
+      } | null)
+    | ({
+        relationTo: 'consultation-slots';
+        value: string | ConsultationSlot;
+      } | null)
+    | ({
+        relationTo: 'messages';
+        value: string | Message;
       } | null);
   globalSlug?: string | null;
   user:
@@ -1186,6 +1229,35 @@ export interface ApplicationEventsSelect<T extends boolean = true> {
   byName?: T;
   byAccount?: T;
   note?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "consultation-slots_select".
+ */
+export interface ConsultationSlotsSelect<T extends boolean = true> {
+  adviser?: T;
+  startsAt?: T;
+  lengthMinutes?: T;
+  meetLink?: T;
+  bookedBy?: T;
+  bookedByStaff?: T;
+  bookedAt?: T;
+  cancelledAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "messages_select".
+ */
+export interface MessagesSelect<T extends boolean = true> {
+  student?: T;
+  senderUser?: T;
+  senderAccount?: T;
+  body?: T;
+  readAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }

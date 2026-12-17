@@ -3,8 +3,9 @@ import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { exportPdf } from '../src/accounts/exportPdf'
-import { exportPerson, MAX_SIGN_INS } from '../src/accounts/exportPerson'
+import { exportPerson, MAX_MESSAGE_BYTES, MAX_SIGN_INS } from '../src/accounts/exportPerson'
 import { newAccount } from './accounts.helpers'
+import { ANSWERS } from './applications.helpers'
 import { publish } from './facts.helpers'
 import { payloadInstance } from './helpers'
 
@@ -34,8 +35,10 @@ beforeAll(async () => {
 afterAll(() => payload.destroy())
 const q = async (text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows
 
-// An account someone attacks for months (its sign-in log has no limit), that also saved 2,000 courses.
-it('50,000 sign-in tries and 2,000 saved courses stay under 3 seconds, 300 MB in the server, 300 MB in the PDF process and the 4.5 MB answer limit', async () => {
+// An account someone attacks for months (its sign-in log has no limit), that also saved 2,000 courses, wrote 1,000
+// messages of the greatest length, and sent 10 applications (3 can be
+// open at once) with the longest answers and 10 steps each with the longest notes.
+it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages and 10 full applications stay under 3 seconds, 300 MB in the server, 300 MB in the PDF process and the 4.5 MB answer limit', async () => {
   const { id } = await newAccount(payload)
   const course = await publish(payload, 'courses')
   const mark = `perf-export-${id}`
@@ -45,6 +48,11 @@ it('50,000 sign-in tries and 2,000 saved courses stay under 3 seconds, 300 MB in
     await q(`INSERT INTO courses SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'slug', $2 || '-' || g))).*
       FROM courses c, generate_series(1, 2000) g WHERE c.id = $1`, [course.id, mark])
     await q(`INSERT INTO saved_items (account_id, course_id) SELECT $1, id FROM courses WHERE slug LIKE $2 || '-%'`, [id, mark])
+    await q(`INSERT INTO messages (student_id, sender_account_id, body) SELECT $1, $1, repeat('A "word"' || chr(10), 500) FROM generate_series(1, 1000)`, [id])
+    const answers = { ...ANSWERS, ...Object.fromEntries(['workExperience', 'studyGaps', 'note'].map((key) => [key, 'A "word" '.repeat(222)])) }
+    await q(`WITH a AS (INSERT INTO applications (student_id, status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, answers, submitted_at, closed_at, outcome)
+        SELECT $1, 'refused', 'Test', $2, 'Partner', 'MSc Data', 'Dublin', 9, 2028, $3, now(), now(), 'refused' FROM generate_series(1, 10) RETURNING id)
+      INSERT INTO application_events (application_id, from_status, to_status, note) SELECT a.id, 'offer', 'refused', repeat('A "word" ', 55) FROM a, generate_series(1, 10)`, [id, mark, JSON.stringify(answers)])
     const req = await createLocalReq({ user: { id, collection: 'accounts' } as never }, payload)
     const memory = process.memoryUsage.rss()
     const start = performance.now()
@@ -59,6 +67,11 @@ it('50,000 sign-in tries and 2,000 saved courses stay under 3 seconds, 300 MB in
     expect(data.signIns.newest).toHaveLength(MAX_SIGN_INS)
     expect(data.signIns.total).toBe(50_000)
     expect(data.savedItems).toHaveLength(2000)
+    expect(data.applications.map((a) => a.history.length)).toEqual(Array(10).fill(10))
+    expect(data.messages.total).toBe(1000)
+    // What the applications take is left out of the messages. The stored rows are written a little shorter than the exported ones.
+    const fit = Math.floor((MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(data.applications))) / 4500)
+    expect(Math.abs(data.messages.newest.length - fit), `${data.messages.newest.length} of ${fit}`).toBeLessThanOrEqual(2)
     expect(data.savedItems[0].title, 'read as the student').toBeTruthy()
     expect(json, measured).toBeLessThan(2_500_000)
     expect(pdf.length, measured).toBeLessThan(2_500_000)
@@ -68,6 +81,9 @@ it('50,000 sign-in tries and 2,000 saved courses stay under 3 seconds, 300 MB in
     expect(pdfMemory, 'it was measured').toBeGreaterThan(50)
   } finally {
     await q('DELETE FROM signin_log WHERE account_id = $1', [id])
+    await q('DELETE FROM application_events WHERE application_id IN (SELECT id FROM applications WHERE student_id = $1)', [id])
+    await q('DELETE FROM applications WHERE student_id = $1', [id])
+    await q('DELETE FROM messages WHERE student_id = $1', [id])
     await q('DELETE FROM saved_items WHERE account_id = $1', [id])
     await q(`DELETE FROM courses WHERE slug LIKE $1 || '-%'`, [mark])
   }

@@ -9,6 +9,10 @@ import { siteUrl } from '../siteUrl'
 
 // Sign-in tries are not limited (src/signInLog.ts) and Vercel refuses an answer over 4.5 MB, so only the newest are listed.
 export const MAX_SIGN_INS = 10_000
+// Same reason: the newest messages, up to this many bytes of text, less what the applications take. Line breaks and quotes
+// take two bytes each in JSON.
+export const MAX_MESSAGE_BYTES = 900_000
+const ONE_MESSAGE = 15_000 // 5,000 letters of 3 bytes, the most one can take, so the newest is always there
 
 type Row = Record<string, string | boolean | null> & {
   sessions: { created_at: string | null; expires_at: string }[]
@@ -62,6 +66,10 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
     }
   }
 
+  // Of other people only the name of who answered or held it. The Meet link is left out: other students use it too.
+  const { rows: bookings } = await req.payload.db.drizzle.execute<{ starts_at: string; length: number; booked_at: string | null; by_staff: boolean; cancelled_at: string | null; adviser: string | null }>(sql`
+    SELECT s.starts_at, s.length_minutes::int AS length, s.booked_at, s.booked_by_staff_id IS NOT NULL AS by_staff, s.cancelled_at, u.name AS adviser
+    FROM consultation_slots s LEFT JOIN users u ON u.id = s.adviser_id WHERE s.booked_by_id = ${id} ORDER BY s.starts_at DESC`)
   const { rows: applications } = await req.payload.db.drizzle.execute<ApplicationRow>(sql`
     SELECT id, partner_name, course_title, campus_name, intake_month, intake_year, ${label('status')} AS status, answers,
       submitted_at, closed_at, outcome, papers_deleted_at, created_at, updated_at,
@@ -69,6 +77,14 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
         'by_student', e.by_account_id IS NOT NULL, 'note', e.note) ORDER BY e.created_at), '[]')
         FROM application_events e WHERE e.application_id = applications.id) AS history
     FROM applications WHERE student_id = ${id} ORDER BY created_at DESC`)
+  const room = Math.max(ONE_MESSAGE, MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(applications)))
+  const { rows: messages } = await req.payload.db.drizzle.execute<{ created_at: string; own: boolean; staff: string | null; body: string; read_at: string | null }>(sql`
+    SELECT * FROM (
+      SELECT m.id, m.created_at, m.sender_account_id IS NOT NULL AS own, u.name AS staff, m.body, m.read_at,
+        sum(octet_length(m.body)) OVER (ORDER BY m.created_at DESC, m.id DESC) AS bytes
+      FROM messages m LEFT JOIN users u ON u.id = m.sender_user_id WHERE m.student_id = ${id}
+    ) t WHERE bytes <= ${room} ORDER BY created_at DESC, id DESC`)
+  const { rows: [{ total }] } = await req.payload.db.drizzle.execute<{ total: number }>(sql`SELECT count(*)::int AS total FROM messages WHERE student_id = ${id}`)
 
   return {
     exportedAt: new Date().toISOString(),
@@ -95,6 +111,14 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       passwordResetRequestedAt: iso(a.reset_password_requested_at),
     },
     savedItems: docs.map(saved),
+    consultations: bookings.map((b) => ({
+      startsAt: iso(b.starts_at),
+      lengthMinutes: b.length,
+      adviserName: b.adviser,
+      bookedAt: iso(b.booked_at),
+      bookedByStaff: b.by_staff, // for you, by IEC; not who it was
+      withdrawnAt: iso(b.cancelled_at), // by IEC; one you cancelled yourself is not kept
+    })),
     // Not listed: the copies of the name and email, which are always those of the account.
     applications: applications.map((p) => ({
       id: p.id,
@@ -114,6 +138,10 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       // Who at IEC made a change is not the student's data; the note is.
       history: p.history.map((e) => ({ at: iso(e.at), from: e.from, to: e.to, by: e.by_student ? 'you' : 'IEC', note: e.note })),
     })),
+    messages: {
+      total,
+      newest: messages.map((m) => ({ from: m.own ? 'you' : 'iec', senderName: m.staff, sentAt: iso(m.created_at), readAt: iso(m.read_at), text: m.body })),
+    },
     sessions: a.sessions.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),
     signIns: { total: a.sign_ins_total, newest: a.sign_ins.map((s) => ({ at: iso(s.at), success: s.success })) },
   }

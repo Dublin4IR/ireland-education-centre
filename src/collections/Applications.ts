@@ -14,17 +14,18 @@ import {
   type Payload,
   type PayloadRequest,
 } from 'payload'
-import { accountId, denyAll, hasRole } from '../access'
+import { accountId, advisers, denyAll, hasRole } from '../access'
 import { emails } from '../accounts/emails'
-import { later, post, signedInStudent } from '../accounts/endpoints'
+import { post, signedInStudent } from '../accounts/endpoints'
 import { dublinToday } from '../accounts/rules'
 import { missing, readAnswers, text, type Answers } from '../applications/answers'
 import { requireTx } from '../db/tables'
+import { later } from '../later'
 import type { Application, Campus, Course, Partner } from '../payload-types'
+import { UUID } from './SavedItems'
 
 const MAX_OPEN = 3 // D-147: a constant, not a setting
 const MAX_NOTE = 500
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 type Tx = Pick<Awaited<ReturnType<typeof requireTx>>, 'execute'>
 
@@ -256,7 +257,6 @@ export const applicationChecks: PostgresAdapter['afterSchemaInit'][number] = ({ 
 }
 
 const isCaseStaff = (req: PayloadRequest) => hasRole(req.user, 'admin', 'adviser') // every Adviser sees every student (D-129)
-const caseStaff: Access = ({ req }) => isCaseStaff(req)
 const caseStaffField: FieldAccess = ({ req }) => isCaseStaff(req)
 // Staff see all; a student only rows where `path` is their own account; company people nothing.
 const staffOrOwn =
@@ -283,7 +283,7 @@ export const Applications: CollectionConfig = {
     components: { beforeListTable: [component('StatusFilter')] },
   },
   disableBulkEdit: true, // each change is a decision about one student and sends an email
-  access: { create: denyAll, read: staffOrOwn('student'), update: caseStaff, delete: denyAll, readVersions: denyAll, unlock: denyAll },
+  access: { create: denyAll, read: staffOrOwn('student'), update: advisers, delete: denyAll, readVersions: denyAll, unlock: denyAll },
   endpoints: [statuses, start, save, send, remove],
   hooks: { beforeChange: [guard], afterChange: [firstEvent] },
   fields: [
