@@ -103,6 +103,11 @@ export const openWindow = async () => {
   const sent: string[] = []
   const answers: (((path: string) => Promise<Response>) | undefined)[] = [] // undefined: the real one
   vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string }) => {
+    // A page of ours, with the status Next gives it.
+    if (!url.startsWith('/api/')) {
+      const seen = await ask(browser, url).catch(() => ({ status: 500, redirect: undefined }))
+      return Object.defineProperty(new Response(null, { status: seen.redirect ? 200 : seen.status }), 'redirected', { value: Boolean(seen.redirect) })
+    }
     sent.push(`${init.method} ${url.slice(4)}`)
     return answers.shift()?.(url) ?? browser.fetch(init.method, url.slice(4), init.body)
   })

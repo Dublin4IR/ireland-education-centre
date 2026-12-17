@@ -20,6 +20,13 @@ export const call = async (path: string, body: unknown, method = 'POST'): Promis
   return { ok: false, status: res.status, message, errors }
 }
 
+// The API says "not signed in" when the database is down as well. The sign-in page tells the two apart (session.ts): it
+// fails then, and it sends someone who is still signed in on to their account.
+const sessionEnded = async () => {
+  const page = await fetch('/account/sign-in').catch(() => null)
+  return Boolean(page?.ok && !page.redirected)
+}
+
 const Errors = createContext<Record<string, string>>({})
 
 // What the student changed and did not save yet: every field that differs from its stored value. Passwords do not count:
@@ -53,6 +60,7 @@ type Props = {
   second?: { value: string; label: string } // another way to submit; `pressed` is its value
   about?: string // what the button is about, for screen readers, when a page has many of them
   open?: boolean // works without signing in
+  lost?: string // `open`, and it works only once: what to say, with a link to sign in, when the answer did not arrive
   ask?: (pressed: string) => string | undefined // a question to confirm first
   onError?: ReactNode // shown with every error
   warn?: boolean // ask before leaving with something changed that is not saved
@@ -64,7 +72,7 @@ type Props = {
   children?: ReactNode
 }
 
-export const Form = ({ run, button, second, about, open, ask, onError, warn, clear, go, after, said, children }: Props) => {
+export const Form = ({ run, button, second, about, open, lost, ask, onError, warn, clear, go, after, said, children }: Props) => {
   const router = useRouter()
   const form = useRef<HTMLFormElement>(null)
   const result = useRef<HTMLDivElement>(null)
@@ -117,6 +125,8 @@ export const Form = ({ run, button, second, about, open, ask, onError, warn, cle
 
     const to = answer.ok && typeof go === 'function' ? go(await answer.res.json().catch(() => ({})), pressed) : go
     if (answer.ok && to) return leave(to as string) // stays busy until the page is gone
+    const refused = !answer.ok && !open && (answer.status === 401 || answer.status === 403)
+    const ended = refused && (await sessionEnded())
     busy.current = false
     setSending(false)
     if (answer.ok) {
@@ -126,16 +136,21 @@ export const Form = ({ run, button, second, about, open, ask, onError, warn, cle
       return router.refresh()
     }
     if (answer.saved) markStored(el, data)
-    if (!open && (answer.status === 401 || answer.status === 403)) {
+    if (refused && !ended) return setProblem({ message: text.form.notNow })
+    if (ended) {
       const signIn = signInPath(window.location.pathname + window.location.search)
       return changed(el).size ? setProblem({ message: text.form.signedOut, signIn }) : leave(signIn)
     }
     // An error about something this form has no field for still has to be seen.
     const rest = Object.entries(answer.errors).filter(([name]) => !el.elements.namedItem(name))
     setErrors(answer.errors)
-    // No answer, or a broken one: it may have been done all the same. Without an account page to look at, trying again is safe.
-    const lost = answer.message === text.form.network || answer.message === text.form.failed
-    setProblem({ message: [answer.message, ...(lost ? [open ? text.form.again : text.form.look] : []), ...rest.map(([, message]) => message)].join(' ') })
+    // No answer, or a broken one: it may have been done all the same. Trying again is safe on an `open` form without `lost`.
+    const noAnswer = answer.message === text.form.network || answer.message === text.form.failed
+    const advice = lost ?? (open ? text.form.again : text.form.look)
+    setProblem({
+      message: [answer.message, ...(noAnswer ? [advice] : []), ...rest.map(([, message]) => message)].join(' '),
+      signIn: noAnswer && lost ? '/account/sign-in' : undefined,
+    })
   }
 
   if (done && after) {
@@ -199,7 +214,8 @@ export const Field = ({ name, label, hint, type = 'text', value = '', checked, c
     const [field, before] = [control.current, was.current]
     was.current = { value, checked }
     if (!field) return
-    const [old, next] = isTick(field) ? [!!before.checked, !!checked] : [before.value.trim(), value.trim()]
+    const [came, next] = isTick(field) ? [!!before.checked, !!checked] : [before.value.trim(), value.trim()]
+    const old = stored.get(field) ?? came // what was saved here since then is not a change either
     if (old === next) return
     if (valueOf(field) === old) {
       if (isTick(field)) field.checked = !!checked

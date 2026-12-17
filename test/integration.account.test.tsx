@@ -332,6 +332,32 @@ it('when the session has ended: typed text is kept and the loss is told, otherwi
   expect(await w.goes()).toBe(`/account/sign-in?next=${encodeURIComponent(`/account/saved?course=${course}`)}`)
 })
 
+it('refused while the database is down: no word of a lost session, and the text stays', async () => {
+  const s = await studentBrowser(payload)
+  await w.open(s, '/account/messages')
+  w.fill({ body: 'a long story' })
+  const down = () => Promise.reject(new Error('connect ECONNREFUSED'))
+  const spies = [vi.spyOn(payload, 'findByID').mockImplementation(down), vi.spyOn(payload.db.drizzle, 'execute').mockImplementation(down as never)]
+  try {
+    w.answerWith(async () => Response.json({ errors: [{ message: 'Sign in again and retry.' }] }, { status: 401 })) // as the built site answers
+    w.press('Send')
+    await w.says('Please wait a moment and try again.')
+  } finally {
+    for (const spy of spies) spy.mockRestore()
+  }
+  expect(w.text()).not.toContain('not signed in')
+  expect(w.assign).not.toHaveBeenCalled()
+  expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
+  // The database is back before the second question: still signed in, so still no word of it.
+  w.answerWith(async () => Response.json({ errors: [{ message: 'x' }] }, { status: 401 }))
+  w.press('Send')
+  await vi.waitFor(() => expect(w.button('Send').getAttribute('aria-disabled')).toBe('false'))
+  await w.says('Please wait a moment and try again.')
+  expect(w.text()).not.toContain('not signed in')
+  w.press('Send')
+  await w.says('Your message was sent.')
+})
+
 it('leaving with typed text asks first; saved or untouched text does not', async () => {
   const s = await studentBrowser(payload)
   await w.open(s, '/account/messages')
@@ -387,7 +413,11 @@ it('an old tab sends only what was changed in it, so a withdrawn consent stays w
   // The page is read again: it shows what is stored, keeps what is typed meanwhile, and the old values stay unsent.
   w.fill({ name: 'Typed Meanwhile' })
   expect((await s.send('PATCH', `/accounts/${s.id}`, { name: 'The Other Tab' })).status).toBe(200)
+  // Typed and saved here, or a choice: the browser and React leave both alone, so the page has to show the new ones.
+  expect((await s.send('PATCH', `/accounts/${s.id}`, { phone: '3', levelWanted: 'master' })).status).toBe(200)
   await w.redraw('/account/profile')
+  expect(w.$<HTMLInputElement>('[name=phone]').value).toBe('3')
+  expect(w.$<HTMLInputElement>('[name=levelWanted]').value).toBe('master')
   expect(w.$<HTMLInputElement>('[name=marketingConsent]').checked).toBe(false)
   expect(w.$<HTMLInputElement>('[name=country]').value).toBe('Elsewhere')
   expect(w.$<HTMLInputElement>('[name=name]').value).toBe('Typed Meanwhile')

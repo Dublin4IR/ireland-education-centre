@@ -30,6 +30,16 @@ curl -s -X POST $SITE_URL/api/accounts/sign-up -H 'content-type: application/jso
 Every answer must have `"name":"ValidationError"` and a `data.errors` list with a message for each field. An answer with
 only `"The following fields are invalid: ..."` means two copies: forms no longer show which field is wrong.
 
+An address of an account can hold a one-time token, so also the redirect that drops a last slash must not be kept,
+indexed or passed on:
+
+```
+curl -si "$SITE_URL/account/confirm/?token=abc" | grep -iE '^(HTTP|location|cache-control|x-robots-tag|referrer-policy)'
+```
+
+Expect 308, `private, no-store`, `noindex`, `no-referrer`, and a `location` of `/account/confirm?token=abc`, alone or after
+our own address. Any other host there is wrong.
+
 ## Staff access
 
 - **First Admin:** on an empty database, `/admin` offers a form to create the first person, who always becomes an Admin. Anyone who can open the site can use it, so fill it in right after the first migration, before the address is shared. That Admin then adds the second one.
