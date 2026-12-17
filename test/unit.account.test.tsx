@@ -1,7 +1,7 @@
 import { unstable_getResponseFromNextConfig } from 'next/experimental/testing/server.js'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import nextConfig from '../next.config.mjs'
-import { one, safeNext, signInPath } from '../src/app/(frontend)/account/_lib/next'
+import { one, recall, remember, safeNext, signInPath, withNext } from '../src/app/(frontend)/account/_lib/next'
 import { dayIn, timeIn } from '../src/app/(frontend)/account/_lib/Time'
 
 describe('"return to" after signing in', () => {
@@ -50,6 +50,40 @@ describe('"return to" after signing in', () => {
     expect(safeNext(value)).toBe('/account')
     // As the sign-in page reads it from the address, encoded once.
     if (typeof value === 'string') expect(safeNext(new URL(`http://x${signInPath(value)}`).searchParams.get('next'))).toBe('/account')
+  })
+
+  it('is added to a link only when there is one', () => {
+    expect(withNext('/account/sign-up', '/account')).toBe('/account/sign-up')
+    expect(withNext('/account/sign-up', '/account/saved?course=1&x=2')).toBe('/account/sign-up?next=%2Faccount%2Fsaved%3Fcourse%3D1%26x%3D2')
+    expect(withNext('/account/sign-in?done=confirmed', '/courses')).toBe('/account/sign-in?done=confirmed&next=%2Fcourses')
+  })
+
+  describe('kept in the browser during sign-up', () => {
+    afterEach(() => vi.unstubAllGlobals())
+    const storage = () => {
+      const kept = new Map<string, string>()
+      vi.stubGlobal('window', { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } })
+      return kept
+    }
+    it('is used once, and a later sign-up without one clears it', () => {
+      const kept = storage()
+      remember('/courses')
+      expect([recall(), recall()]).toEqual(['/courses', '/account'])
+      remember('/courses')
+      remember('/account')
+      expect(kept.size).toBe(0)
+    })
+    it('is checked again when read', () => {
+      const kept = storage()
+      remember('/courses')
+      kept.set([...kept.keys()][0], '//evil.invalid')
+      expect(recall()).toBe('/account')
+    })
+    it('a browser that keeps nothing is no error', () => {
+      vi.stubGlobal('window', { get localStorage() { throw new Error('denied') } })
+      expect(() => remember('/courses')).not.toThrow()
+      expect(recall()).toBe('/account')
+    })
   })
 
   it('a name given twice counts as not given', () => {

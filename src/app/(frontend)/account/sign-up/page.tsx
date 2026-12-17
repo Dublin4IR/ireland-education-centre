@@ -1,16 +1,20 @@
+import { getFooterPages } from '../../../../site/data'
 import { SignUpForm } from '../_lib/forms'
+import { one, safeNext, withNext, type Query } from '../_lib/next'
 import { text } from '../_lib/text'
 
 export const metadata = { title: text.signUp.title }
 
-export default function SignUpPage() {
+export default async function SignUpPage({ searchParams }: { searchParams: Query }) {
+  const next = safeNext(one((await searchParams).next))
+  const hasNotice = (await getFooterPages()).some((p) => p.slug === 'privacy') // published ones only
   return (
     <>
       <h1>{text.signUp.title}</h1>
       <p>{text.signUp.intro}</p>
-      <SignUpForm />
+      <SignUpForm next={next} privacy={hasNotice ? '/pages/privacy' : undefined} />
       <p>
-        <a href="/account/sign-in">{text.signUp.have}</a>
+        <a href={withNext('/account/sign-in', next)}>{text.signUp.have}</a>
       </p>
     </>
   )

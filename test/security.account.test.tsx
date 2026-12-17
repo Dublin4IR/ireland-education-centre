@@ -8,7 +8,16 @@ import { Browser } from './http'
 import { newSlot, MEET } from './portal.helpers'
 
 const refresh = vi.hoisted(() => vi.fn())
+const kept = vi.hoisted(() => [] as unknown[])
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/cache', () => ({
+  unstable_cache: (fn: (...a: unknown[]) => Promise<unknown>, key: unknown) => async (...a: unknown[]) => {
+    const answer = await fn(...a)
+    kept.push([key, a, answer])
+    return answer
+  },
+  revalidateTag: vi.fn(),
+}))
 vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }))
 vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => void waiting.push(work) }))
 
@@ -66,6 +75,17 @@ describe('who sees a page', () => {
     for (const browser of [company, adviser]) expect(await htmlOf(browser, '/account/sign-in')).toContain('not with a student account')
     expect(await htmlOf(new Browser(), '/account/sign-in')).not.toContain('not with a student account')
   })
+})
+
+// The menu and footer come from the cache that all visitors share.
+it('nothing about a student goes into the shared cache, the menu or the footer', async () => {
+  const outside = (page: string) => [page.split('<main')[0], page.split('</main>')[1]]
+  const visitor = outside(await htmlOf(new Browser(), '/account/sign-up'))
+  expect(visitor.join()).toContain('<footer')
+  kept.length = 0
+  for (const path of own()) expect(outside(await htmlOf(student, path)), path).toEqual(visitor)
+  expect(kept.length).toBeGreaterThan(0)
+  for (const secret of [student.id, student.email, mine]) expect(JSON.stringify(kept)).not.toContain(secret)
 })
 
 describe('"return to"', () => {

@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react'
 import { ENGLISH, PAYMENT, type Answers } from '../../../../applications/answers'
 import { call, Field, Form, Trap, type Answer } from './Form'
 import { dayIn, timeIn, useZone, ZoneNote } from './Time'
+import { recall, remember, withNext } from './next'
 import { text } from './text'
 
 // The forms of the account pages. Each sends JSON to one endpoint of openapi.json.
@@ -28,12 +29,13 @@ const Options = ({ of }: { of: Record<string, string> }) => (
 
 // ---- Without signing in ----
 
-export const SignUpForm = () => (
+// `privacy`: the address of the privacy notice, when there is one.
+export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }) => (
   <Form
     open
     button={text.signUp.button}
-    run={(d) =>
-      call('/accounts/sign-up', {
+    run={async (d) => {
+      const answer = await call('/accounts/sign-up', {
         name: d.get('name'),
         email: d.get('email'),
         dateOfBirth: d.get('dateOfBirth'),
@@ -42,7 +44,9 @@ export const SignUpForm = () => (
         marketingConsent: ticked(d, 'marketingConsent'),
         website: d.get('website'),
       })
-    }
+      if (answer.ok) remember(next)
+      return answer
+    }}
     after={
       <>
         <h2>{text.signUp.sentTitle}</h2>
@@ -57,7 +61,8 @@ export const SignUpForm = () => (
     <Email />
     <Field name="dateOfBirth" label={f.dateOfBirth} hint={text.signUp.ageHint} type="date" autoComplete="bday" required />
     <Field name="password" label={f.password} hint={f.passwordHint} {...newPassword} />
-    <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required />
+    <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required
+      hint={privacy && <a href={privacy} target="_blank" rel="noreferrer">{text.signUp.readPrivacy}</a>} />
     <Field name="marketingConsent" label={f.marketing} type="checkbox" />
     <Trap />
   </Form>
@@ -77,7 +82,7 @@ export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.but
 
 // The three below act on the button only: mail scanners open the links too.
 export const ConfirmForm = ({ token }: { token: string }) => (
-  <Form open button={text.confirm.button} run={(d) => call('/accounts/confirm', { token, password: d.get('password') })} go="/account/sign-in?done=confirmed">
+  <Form open button={text.confirm.button} run={(d) => call('/accounts/confirm', { token, password: d.get('password') })} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
     <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
   </Form>
 )

@@ -66,11 +66,17 @@ export function Shell({ settings, footerPages, children }: { settings: Settings;
   )
 }
 
-// Behind one switch (portal.ts) until the portal pages exist.
-const Buttons = ({ save, apply }: { save?: boolean; apply?: boolean }) =>
+// Behind one switch (portal.ts). `course`: its id, so that Save and Apply open with that course.
+const Buttons = ({ course, children }: { course?: string; children?: ReactNode }) =>
   PORTAL.open ? (
     <p>
-      {save ? <a href={PORTAL.save}>{text.save}</a> : null} {apply ? <a href={PORTAL.apply}>{text.apply}</a> : null} <a href={PORTAL.book}>{text.book}</a>
+      {children}
+      {course ? (
+        <>
+          <a href={PORTAL.save('course', course)}>{text.save}</a> <a href={PORTAL.apply(course)}>{text.apply}</a>{' '}
+        </>
+      ) : null}
+      <a href={PORTAL.book}>{text.book}</a>
     </p>
   ) : null
 
@@ -390,7 +396,7 @@ export function CourseView({ course, now }: { course: CourseDoc; now?: Date }) {
           </div>
         </>
       ) : null}
-      <Buttons save apply />
+      <Buttons course={course.id} />
     </>
   )
 }
@@ -402,7 +408,7 @@ export function ScholarshipsView({ rows, now }: { rows: ScholarshipRow[]; now?: 
       {rows.length ? (
         <ul>
           {rows.map((s) => (
-            <li key={s.id}>
+            <li key={s.id} id={s.id}>
               <h2>{s.title}</h2>
               {s.amountText ? <p>{text.scholarships.amount}: {s.amountText}</p> : null}
               {s.whoCanApply ? <p>{text.scholarships.who}: {s.whoCanApply}</p> : null}
@@ -410,6 +416,13 @@ export function ScholarshipsView({ rows, now }: { rows: ScholarshipRow[]; now?: 
               <p>
                 <Fact meta={s} now={now} />
               </p>
+              {PORTAL.open ? (
+                <p>
+                  <a href={PORTAL.save('scholarship', s.id)} aria-label={`${text.save}: ${s.title}`}>
+                    {text.save}
+                  </a>
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -512,7 +525,10 @@ export function GuideView({ sections, now }: { sections: GuideRow[]; now?: Date 
       <p>
         <a href="/visa">{text.guide.visaLink}</a>
       </p>
-      <Buttons apply />
+      {/* An application is for one course, so from here it starts at the list of them. */}
+      <Buttons>
+        <a href="/courses">{text.applyFromGuide}</a>{' '}
+      </Buttons>
     </>
   )
 }

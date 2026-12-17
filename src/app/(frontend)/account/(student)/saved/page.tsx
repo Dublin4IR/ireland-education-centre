@@ -1,5 +1,6 @@
 import type { Payload } from 'payload'
 import { isId } from '../../../../../consultations/endpoints'
+import type { Course } from '../../../../../payload-types'
 import { RemoveForm, SaveForm, type Item } from '../../_lib/forms'
 import { one, type Query } from '../../_lib/next'
 import { Done } from '../../_lib/parts'
@@ -23,12 +24,17 @@ export default async function SavedPage({ searchParams }: { searchParams: Query 
   const kind = one(query.course) ? 'course' : 'scholarship'
   const id = one(query[kind])
   const { payload, user } = await student(id ? `/account/saved?${kind}=${encodeURIComponent(id)}` : '/account/saved')
-  const { docs } = await payload.find({ collection: 'saved-items', sort: '-createdAt', depth: 1, pagination: false, overrideAccess: false, user })
+  const { docs } = await payload.find({ collection: 'saved-items', sort: '-createdAt', depth: 2, pagination: false, overrideAccess: false, user })
   // What has left the site comes back as its bare id: the student may not read it any more.
-  const items = docs.flatMap((d): (Item & { gone: boolean })[] => {
-    const [what, value] = d.course ? (['course', d.course] as const) : (['scholarship', d.scholarship] as const)
+  // `page`: where the public sees it. A scholarship has its place in their list.
+  const items = docs.flatMap((d): (Item & { page: string | null })[] => {
+    const [kind, value] = d.course ? (['course', d.course] as const) : (['scholarship', d.scholarship] as const)
     if (!value) return []
-    return typeof value === 'string' ? [{ kind: what, id: value, title: t.gone, gone: true }] : [{ kind: what, id: value.id, title: value.title, gone: false }]
+    if (typeof value === 'string') return [{ kind, id: value, title: t.gone, page: null }]
+    const { id, title } = value
+    if (kind === 'scholarship') return [{ kind, id, title, page: `/scholarships#${id}` }]
+    const { partner, slug } = value as Course
+    return [{ kind, id, title, page: typeof partner === 'object' ? `/courses/${partner.slug}/${slug}` : null }]
   })
   const title = id ? await titleOf(payload, kind, id) : null
   const isSaved = items.some((i) => i.kind === kind && i.id === id)
@@ -46,17 +52,21 @@ export default async function SavedPage({ searchParams }: { searchParams: Query 
           <SaveForm kind={kind} id={id} title={title} />
         </>
       )}
-      {items.length ? null : <p>{t.none}</p>}
+      {items.length ? null : (
+        <p>
+          {t.none} <a href="/courses">{text.start.courses}</a>
+        </p>
+      )}
       {(['course', 'scholarship'] as const).map((what) => {
         const list = items.filter((i) => i.kind === what)
         return list.length ? (
           <section key={what}>
             <h2>{what === 'course' ? t.courses : t.scholarships}</h2>
             <ul>
-              {list.map(({ gone, ...item }) => (
+              {list.map(({ page, ...item }) => (
                 <li key={item.id}>
                   <p>
-                    {item.title} {what === 'course' && !gone ? <a href={`/account/applications/new?course=${item.id}`} aria-label={`${t.apply}: ${item.title}`}>{t.apply}</a> : null}
+                    {page ? <a href={page}>{item.title}</a> : item.title} {what === 'course' && page ? <a href={`/account/applications/new?course=${item.id}`} aria-label={`${t.apply}: ${item.title}`}>{t.apply}</a> : null}
                   </p>
                   <RemoveForm {...item} />
                 </li>

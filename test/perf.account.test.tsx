@@ -4,6 +4,7 @@ import { htmlOf, studentBrowser } from './accountPages.helpers'
 import { newStaff, payloadInstance } from './helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: vi.fn() }) }))
 
 // Budgets in 8 kB pages for everything a page asks the database, the sign-in check included, on about five years of use
@@ -71,11 +72,16 @@ it('the overview, one application and the messages stay within their budgets', a
     }
     const cases: [string, number, number, RegExp][] = [
       // Measured: 25, 100 and 11 pages.
-      // address, pages at most, queries at most, proof that the rows were there
+      // address, pages at most, queries at most besides the shell's, proof that the rows were there
       ['/account', 60, 5, /See or cancel it.*Open applications.*(offer|Offer).*25 or more unread/s],
       [`/account/applications/${one}`, 200, 5, /Steps(.*<time){8}/s],
       ['/account/messages', 40, 2, /Older messages/],
     ]
+    // The menu and footer: the site's version twice (once in real life: React keeps it for the request), the settings
+    // and the list of legal pages (both from the site's cache in real life). Counted apart from what each page asks.
+    const shell = await visit('/account/forgot-password')
+    expect(shell.each.length, JSON.stringify(shell.each)).toBeLessThanOrEqual(4)
+    expect(shell.pages, JSON.stringify(shell.each)).toBeLessThanOrEqual(20)
     const measured: Omit<Awaited<ReturnType<typeof visit>>, 'page'>[] = []
     for (const [path, , , proof] of cases) {
       const { page, ...got } = await visit(path)
@@ -84,7 +90,7 @@ it('the overview, one application and the messages stay within their budgets', a
     }
     cases.forEach(([path, pages, queries], i) => {
       expect(measured[i].pages, `${path}: ${JSON.stringify(measured[i])}`).toBeLessThanOrEqual(pages)
-      expect(measured[i].each.length, `${path}: ${JSON.stringify(measured[i])}`).toBeLessThanOrEqual(queries)
+      expect(measured[i].each.length - shell.each.length, `${path}: ${JSON.stringify(measured[i])}`).toBeLessThanOrEqual(queries)
     })
   } finally {
     vi.restoreAllMocks()

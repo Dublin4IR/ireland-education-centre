@@ -3,14 +3,11 @@ import type { Answers } from '../../../../applications/answers'
 // Every word of the account pages that does not come from the database or an endpoint (T1-15). A translation replaces
 // this file.
 export const text = {
-  siteName: 'Ireland Education Centre',
-  skip: 'Skip to the main content',
   accountMenu: 'Your account',
   needsScript: 'The forms on this page need JavaScript. Please switch it on in your browser.',
   zone: (zone: string) => `Times are shown in this time zone: ${zone}.`,
   none: 'Not given',
   notFound: { title: 'Page not found', line: 'This page does not exist, or it is not yours to see.', back: 'Back to your account' },
-  error: { title: 'Something went wrong', line: 'The page could not be shown. Please try again in a moment.', again: 'Try again' },
   form: {
     network: 'We could not reach the site. Check your connection and try again.',
     tooMany: 'Too many tries. Please wait an hour and try again.',
@@ -57,6 +54,7 @@ export const text = {
     intro: 'For students aged 18 or older. All fields are needed. The last tick is your choice.',
     ageHint: 'You must be 18 or older.',
     privacy: 'I have read the privacy notice.',
+    readPrivacy: 'Read the privacy notice (opens in a new tab)',
     button: 'Create account',
     sentTitle: 'Check your email',
     sent: 'If everything is right, an email is on its way. Open the link in it to confirm your address. No email after a few minutes? Look in your spam folder.',
@@ -137,7 +135,7 @@ export const text = {
     signOut: 'Sign out',
     signOutAll: 'Sign out on all devices',
     download: 'Download my data',
-    downloadIntro: 'A copy of what we hold about you. It is made now and not kept.',
+    downloadIntro: 'A copy of what we hold about you, with any quote requests and sign-ups for news made with this email address. It is made now and not kept.',
     format: 'File type',
     pdf: 'PDF, to read',
     json: 'JSON, the exact data for another service',
@@ -145,7 +143,7 @@ export const text = {
     pdfFailed: 'The PDF could not be made. Please choose JSON instead.',
     downloaded: 'Your file is ready. Look in your downloads.',
     remove: 'Delete my account',
-    removeIntro: 'This is final and happens at once. It deletes your account, your saved courses, your bookings and messages, and any applications you have not sent.',
+    removeIntro: 'This is final and happens at once. It deletes your account, your saved courses, your bookings and messages, any applications you have not sent, and any quote requests and sign-ups for news made with this email address.',
     removeKept: 'Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
     removeButton: 'Delete my account',
     removeAsk: 'Delete your account now? This cannot be undone.',
@@ -217,6 +215,7 @@ export const text = {
     deadline: (day: string) => `apply by ${day}`,
     button: 'Start the application',
     noCourse: 'Choose a course first, then press Apply there.',
+    courses: 'See all courses',
     notOffered: 'This course is not offered any more.',
     noIntakes: 'This course takes no applications now.',
     saved: 'See your saved courses',

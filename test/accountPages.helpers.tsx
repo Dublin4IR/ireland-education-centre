@@ -24,6 +24,7 @@ import SignUpPage from '../src/app/(frontend)/account/sign-up/page'
 
 // The test files start with:
 //   vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+//   vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 //   vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }))
 
 type Page = (props: never) => ReactNode | Promise<ReactNode>
@@ -61,7 +62,8 @@ export const ask = async (browser: Browser, address: string): Promise<Seen> => {
   if (!page) throw new Error(`no page at ${pathname}`)
   try {
     const body = await browser.visit(async () => page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) } as never))
-    return { status: 200, page: <AccountLayout>{OPEN[pathname] ? body : <StudentLayout>{body}</StudentLayout>}</AccountLayout> }
+    // The layout is an async server component, so it is run here, as Next does, and not by React's test renderer.
+    return { status: 200, page: await browser.visit(() => AccountLayout({ children: OPEN[pathname] ? body : <StudentLayout>{body}</StudentLayout> })) }
   } catch (error) {
     const digest = String((error as { digest?: string }).digest)
     if (digest.startsWith('NEXT_REDIRECT')) return { status: 307, redirect: digest.split(';').slice(2, -2).join(';') }

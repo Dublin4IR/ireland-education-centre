@@ -142,7 +142,7 @@ export const Form = ({ run, button, second, about, open, ask, onError, warn, cle
 type FieldProps = {
   name: string
   label: ReactNode
-  hint?: string
+  hint?: ReactNode
   type?: 'text' | 'email' | 'tel' | 'password' | 'date' | 'checkbox' | 'textarea' | 'select'
   value?: string
   checked?: boolean

@@ -14,6 +14,7 @@ import AccountLayout from '../src/app/(frontend)/account/layout'
 import NotFound from '../src/app/(frontend)/account/not-found'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => void waiting.push(work) }))
 
@@ -78,7 +79,7 @@ it('a form with errors, and what comes in its place, pass', async () => {
 })
 
 it('the not found and error pages pass', async () => {
-  for (const view of [<NotFound key="n" />, <AccountError key="e" retry={() => undefined} />]) {
-    expect(await a11yProblems(`<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(<AccountLayout>{view}</AccountLayout>)}</body></html>`)).toEqual([])
+  for (const view of [<NotFound key="n" />, <AccountError key="e" error={new Error('x')} retry={() => undefined} />]) {
+    expect(await a11yProblems(`<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(await AccountLayout({ children: view }))}</body></html>`)).toEqual([])
   }
 })

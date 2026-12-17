@@ -37,6 +37,9 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
       ) : null}
       {intakes.length ? <StartForm intakes={intakes} /> : <p>{!id ? t.noCourse : course ? t.noIntakes : t.notOffered}</p>}
       <p>
+        <a href="/courses">{t.courses}</a>
+      </p>
+      <p>
         <a href="/account/saved">{t.saved}</a>
       </p>
     </>

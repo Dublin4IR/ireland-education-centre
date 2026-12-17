@@ -1,15 +1,18 @@
 import type { Payload } from 'payload'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ask, htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
 import { fakeMail, newEmail, PASSWORD, row, settle, tokenIn, waiting } from './accounts.helpers'
 import { ANSWERS, staffBrowser } from './applications.helpers'
-import { op, publish } from './facts.helpers'
+import { op, publish, rich } from './facts.helpers'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { newSlot } from './portal.helpers'
+import { CoursePage, document, GuidePage, HomePage, ScholarshipsPage, seed } from './public.helpers'
+import { getCourse } from '../src/site/data'
 
 const refresh = vi.hoisted(() => vi.fn())
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }))
 vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => void waiting.push(work) }))
 
@@ -121,6 +124,93 @@ it('a whole visit: sign up, confirm, sign in, save, apply, send, book, message, 
   expect(await w.goes()).toBe('/account/sign-in?done=account-deleted')
   expect(await row(payload, email)).toBeUndefined()
   expect(me.jar.get('payload-token')).toBeFalsy()
+})
+
+const hrefs = (page: string, text: string) => [...page.matchAll(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].filter((m) => m[2] === text).map((m) => m[1].replaceAll('&amp;', '&'))
+
+describe('from the public site', () => {
+  it('every button opens the right place', async () => {
+    const s = await seed(payload)
+    const { course, scholarship } = s.ids
+    const coursePage = await document(CoursePage, { params: { partner: s.slug(s.live.partner), course: s.slug(s.live.course) } })
+    expect(hrefs(coursePage, 'Save')).toEqual([`/account/saved?course=${course}`])
+    expect(hrefs(coursePage, 'Apply')).toEqual([`/account/applications/new?course=${course}`])
+    const list = await document(ScholarshipsPage)
+    expect(hrefs(list, 'Save')).toContain(`/account/saved?scholarship=${scholarship}`)
+    const guide = await document(GuidePage)
+    expect(hrefs(guide, 'Choose a course to apply for')).toEqual(['/courses'])
+    for (const page of [coursePage, guide, await document(HomePage)]) expect(hrefs(page, 'Book a consultation')).toEqual(['/account/consultations'])
+    for (const page of [coursePage, list, guide]) expect(hrefs(page, 'Sign in')).toEqual(['/account/sign-in'])
+
+    // A student gets the page the button promises.
+    const student = await studentBrowser(payload)
+    expect(await htmlOf(student, `/account/saved?course=${course}`)).toContain(`aria-label="Save: Course ${s.live.course}"`)
+    expect(await htmlOf(student, `/account/saved?scholarship=${scholarship}`)).toContain(`aria-label="Save: Award ${s.live.scholarship}"`)
+    expect(await htmlOf(student, `/account/applications/new?course=${course}`)).toContain(`Course ${s.live.course}`)
+    // With no course named there is a way to the list of them.
+    expect(hrefs(await htmlOf(student, '/account/applications/new'), 'See all courses')).toEqual(['/courses'])
+  })
+
+  it.each(['save a course', 'save a scholarship', 'apply', 'book'])('a new visitor who pressed %s comes back to it after signing up', async (what) => {
+    const { course } = await oneIntake()
+    const scholarship = await publish(payload, 'scholarships', {})
+    const wanted = { 'save a course': `/account/saved?course=${course}`, 'save a scholarship': `/account/saved?scholarship=${scholarship.id}`, apply: `/account/applications/new?course=${course}`, book: '/account/consultations' }[what]!
+    const me = new Browser()
+    const email = newEmail()
+    const signIn = (await ask(me, wanted)).redirect!
+    await w.open(me, signIn)
+    await w.open(me, w.$('a[href^="/account/sign-up"]').getAttribute('href')!)
+    // The way back for someone who has an account after all.
+    expect(w.$('a[href^="/account/sign-in?"]').getAttribute('href')).toBe(signIn)
+    w.fill({ name: 'New Person', email, dateOfBirth: '2000-01-31', password: PASSWORD, privacyNotice: true })
+    w.press('Create account')
+    await w.says('Check your email')
+    await settle()
+    await w.open(me, `/account/confirm?token=${tokenIn(mail[0])}`)
+    w.fill({ password: PASSWORD })
+    w.press('Confirm')
+    await w.open(me, await w.goes())
+    await w.says('You can sign in now')
+    w.fill({ email, password: PASSWORD })
+    w.press('Sign in')
+    expect(await w.goes()).toBe(wanted)
+    expect(w.window.localStorage.length).toBe(0) // used once
+    expect((await ask(me, wanted)).status).toBe(200)
+  })
+
+  it('the privacy notice is linked when it is published, and only then', async () => {
+    const { docs } = await payload.find({ collection: 'pages', where: { slug: { equals: 'privacy' } }, limit: 1 })
+    expect(docs, 'no test leaves one behind').toHaveLength(0)
+    const link = async () => (await htmlOf(new Browser(), '/account/sign-up')).match(/<a href="\/pages\/privacy"[^>]*>Read the privacy/g)
+    expect(await link()).toBeNull()
+    const draft = await op(payload, 'create', 'pages', { title: 'Privacy', slug: 'privacy', body: rich(), lastUpdated: '2026-12-01T12:00:00.000Z' }, { draft: true })
+    try {
+      expect(await link()).toBeNull()
+      await op(payload, 'update', 'pages', { _status: 'published' }, { id: draft.id })
+      expect(await link()).toHaveLength(1)
+    } finally {
+      await payload.delete({ collection: 'pages', id: draft.id as string })
+    }
+  })
+
+  it('saved rows link to their public pages, and to none that is gone', async () => {
+    const s = await seed(payload)
+    const student = await studentBrowser(payload)
+    await student.post('/saved-items/save', { course: s.ids.course })
+    await student.post('/saved-items/save', { scholarship: s.ids.scholarship })
+    const address = `/courses/${s.slug(s.live.partner)}/${s.slug(s.live.course)}`
+    const title = `Course ${s.live.course}`
+    let page = await htmlOf(student, '/account/saved')
+    expect(hrefs(page, title)).toEqual([address])
+    expect(hrefs(page, `Award ${s.live.scholarship}`)).toEqual([`/scholarships#${s.ids.scholarship}`])
+    expect(await document(ScholarshipsPage)).toContain(`<li id="${s.ids.scholarship}">`)
+    await op(payload, 'update', 'partners', { archivedAt: '2026-12-02T12:00:00.000Z', _status: 'published' }, { id: s.ids.partner })
+    expect(await getCourse(s.slug(s.live.partner), s.slug(s.live.course))).toBeNull()
+    page = await htmlOf(student, '/account/saved')
+    expect(page).not.toContain(address)
+    expect(page).not.toContain('/scholarships#')
+    expect(page).not.toContain('applications/new?course')
+  })
 })
 
 it('sign-up says the same for an address that has an account', async () => {

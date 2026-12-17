@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { accountId } from '../../../../access'
 import { SignInForm, SignOut } from '../_lib/forms'
-import { one, safeNext, type Query } from '../_lib/next'
+import { one, safeNext, withNext, type Query } from '../_lib/next'
 import { Done } from '../_lib/parts'
 import { isStudent, whoIsHere } from '../_lib/session'
 import { text } from '../_lib/text'
@@ -23,7 +23,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Query
         <a href="/account/forgot-password">{text.signIn.forgot}</a>
       </p>
       <p>
-        <a href="/account/sign-up">{text.signIn.signUp}</a>
+        <a href={withNext('/account/sign-up', next)}>{text.signIn.signUp}</a>
       </p>
       {accountId(user) ? <SignOut /> : null}
     </>
