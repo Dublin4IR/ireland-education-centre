@@ -101,6 +101,33 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
   a second step). M11 builds the screen for people with accounts.
 - Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step).
 
+## First data load
+
+For the **first** load only. Once the data is in, staff edit in `/admin`; do not use this again to change it. A partner or web address name that staff changed makes a **double** on a rerun, because rows are found by the name (partner by the web address made from its name, course by partner and title, offering by course, campus and intake).
+
+Loads partners, campuses, courses and offerings from four CSV files (`partners.csv`, `campuses.csv`, `courses.csv`, `offerings.csv`) with the fixed headings of the sheet in doc 06 section 7. `test/sheet/` holds a fake example. Save each as "CSV UTF-8". Run by hand, never by a job:
+
+```
+npm run load -- <folder>                    # dry run (the default): checks everything, writes nothing
+npm run load -- <folder> --write            # loads as drafts
+npm run load -- <folder> --write --publish  # loads and publishes
+```
+
+- Only `--write` writes. `--publish` without `--write` is still a dry run (and says so; it shows what publishing would do). Unknown flags and more than one folder are refused. Exit code 0 only if nothing was skipped or failed; 1 for a problem; 2 for a bad command.
+- It goes through Payload, so hooks and versions run. One transaction per partner: a problem in a partner's rows skips that partner and loads nothing of it; the others still load. A problem that cannot be tied to one listed partner (a missing file or heading, a quote that is not closed, a row with the wrong number of cells, a child row whose partner name is blank, mistyped or a formula) stops the **whole** load. A dry run does the same work and rolls it back.
+- The report names file, **spreadsheet row** and column. The row is the number your spreadsheet shows: the heading is row 1, blank rows count, and a line break inside a quoted cell does not start a new row.
+- Rows already there are changed only where a cell differs. The report (dry run too) lists each change as `CHANGE <file> row <n> (<name>): <field> "old" -> "new"`. A blank cell never clears a stored value (`KEPT ...`). With `--publish` it also lists every record whose pending unpublished draft would go live (`GOES LIVE ...`), including drafts staff saved. Without `--publish` a rerun only writes drafts and never changes what the public sees.
+- Dates are `YYYY-MM-DD`, euro as `12500` or `12500.50`, links `https://` only. A text cell starting with `= + - @` is refused (it would run as a formula in a spreadsheet program).
+- Blanks. Without `--publish`, a blank subject, duration, mode, visa list status or application deadline loads as a draft and the report lists it (`BLANK ...`); a blank list name is listed only when the visa list status is "on list". With `--publish` each of these is a problem and that partner is skipped. Blank cells in the partner (logo file name) and campus (city, county, address) columns, and the EU fee, never stop publishing; the campus and partner ones are listed as `BLANK`.
+- A cell may not hold a line break (only the address may), nor invisible, direction or control characters or the replacement mark. The same heading twice is a problem. Anything printed in the report that came from the sheet or the database has such characters shown as `¶`.
+- It prints the database host, port and name as the database driver resolves them (address, `?host=`, `PG*` variables), never the password, and refuses any host that is not this computer unless `--allow-remote` is given. An address it cannot read cleanly (for example a `/` or `#` in the password that is not percent-encoded) is refused and none of it is printed.
+- The "logo file name" column is read and checked but not loaded: upload logos in `/admin`.
+- Rows go in through the Payload local API with access checks off (an operator tool). Run it only against the database you mean.
+- The public site sees a load at once: a database trigger raises the site version when the load commits. A dry run, or a partner that fails, commits nothing and raises nothing.
+- The trigger does **not** fire for `TRUNCATE`, for a load made with `session_replication_role = replica`, or after restoring an older backup. After any of those, raise the number by hand:
+  `INSERT INTO site_version (id, n) VALUES (1, (extract(epoch FROM clock_timestamp()) * 1000)::bigint) ON CONFLICT (id) DO UPDATE SET n = GREATEST(site_version.n + 1, EXCLUDED.n);`
+- Do not copy rows with raw SQL: `partners`, `courses`, `scholarships` and `guide_pages` have a generated `search` column that a copy must leave out.
+
 ## Not set up yet
 
 - Supabase project `iec-preview`: waiting for the Supabase plan decision (Q-035).
