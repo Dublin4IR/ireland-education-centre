@@ -183,8 +183,115 @@ npm run load -- <folder> --write --publish  # loads and publishes
   `INSERT INTO site_version (id, n) VALUES (1, (extract(epoch FROM clock_timestamp()) * 1000)::bigint) ON CONFLICT (id) DO UPDATE SET n = GREATEST(site_version.n + 1, EXCLUDED.n);`
 - Do not copy rows with raw SQL: `partners`, `courses`, `scholarships` and `guide_pages` have a generated `search` column that a copy must leave out.
 
+## Backups and the monthly copy
+
+Supabase stays on the **Free plan**, also for production, until the load needs Pro (owner, 18 Dec 2026). Free has **no
+daily backups**, so the monthly copy below is the **only backup**: after a total loss, up to a month of changes is gone. A
+free project also pauses when it has been idle for a week (doc 08 section 3); a paused project does not answer, so unpause
+it in the Supabase dashboard before copying from it. Pro, with daily backups, is a decision for when the load needs it.
+
+**Once a month** (put it on the monthly checklist; doc 06 11.6), on the Builder's machine. It needs the Supabase CLI (which
+needs Docker), `gpg` and `sha256sum` (and `psql` for the restore test below), and the database address from the Supabase dashboard (the session pooler, or the
+direct connection if your network has IPv6). Percent-encode the password in it: `/`, `?` and `#` **must** be encoded (`%2F`, `%3F`, `%23`; the script refuses the
+address without showing it otherwise), and so should `@` (`%40`), `:` (`%3A`) and `%` (`%25`).
+
+Keep the address in a file only you can read, so the password is on no command line and in no shell history:
+
+```
+umask 077; read -rs -p 'Address: ' a && printf '%s\n' "$a" > ~/.iec-db-address; unset a    # once; type the address (typing is hidden)
+scripts/monthly-copy.sh --db-url-file ~/.iec-db-address
+```
+
+The address looks like `postgres://USER:PASSWORD@HOST:5432/postgres`. The copies go to `~/iec-copy-DATE` unless you give
+`--out DIR`. Instead of the file, `--db-url -` asks for the address at a silent prompt. `--db-url URL` works too, but it
+puts the password in your shell history and the process list, and the script warns about it. Delete the address file when
+you no longer need it.
+
+- It runs the three `supabase db dump` commands of doc 07 9.2: `--role-only`, the schema (the default), and `--data-only
+  --use-copy`. The default dump has no data, so a data file with no rows is refused.
+- **Encryption is `gpg --symmetric` with AES-256.** `gpg` is on any normal Linux machine and, unlike `openssl enc`, checks
+  that the file was not changed. The key is asked for twice (16 characters or more), or read from `--passphrase-file`. The
+  Admin and the Builder both hold it; it is never in Drive, in the repository or beside the copies.
+- It decrypts each file again and compares it with the dump, deletes the plain files, and prints a checklist: file sizes,
+  the rows in the data file, and what is left to do by hand.
+- **You upload the three `.gpg` files** to the team's backup folder in Google Drive (folder still to be confirmed), keep
+  the last 3 copies, delete the older ones, and delete the local folder. The copy holds student records.
+- It refuses to run without an address: no environment variable or `.env` file is read, so it never copies a database you
+  did not name. Only `HOST:PORT/NAME` of the address is ever printed, and only after a strict check; an address that fails
+  the check is refused without showing any of it. What the CLI says is cleaned of the address and password.
+- **What cannot be avoided:** the Supabase CLI receives the address on its own command line (`--db-url`), so another user
+  of the same computer could see the password in the process list while it runs. Run it on your own machine.
+- The key goes to gpg through a pipe, never a file or a command line. The plain dumps are written to memory-backed storage
+  (`$XDG_RUNTIME_DIR` or `/dev/shm`) unless you set `TMPDIR` yourself, and are removed after encryption, or when it fails.
+- The Supabase CLI calls the flag `--db-url` in the version doc 07 names. Newer versions call it `--remote` and mark
+  `--db-url` as deprecated; if it stops working, change the line `DB_FLAG=--db-url` in `scripts/monthly-copy.sh`, the only place.
+- `test/unit.monthlyCopy.test.ts` and `test/integration.monthlyCopy.test.ts` run the script with a fake `supabase`. Nothing
+  tests it against Supabase.
+
+### Restore test (every quarter, and before Part A opens)
+
+A copy nobody has restored is a hope. Do this with the **newest** copy. Never restore into the live project (the one free Supabase
+project, used as production until the load needs Pro): the restore goes into a second, throwaway free project. The test project holds real student data for a few hours, so do it the same day and
+delete it at the end. Needs `psql` (the PostgreSQL client) on your machine. Steps only; the test has not been run yet.
+
+1. **Check there is room.** In the Supabase dashboard, create a new project `iec-restore-test` in the same region as the
+   live one, on the Free plan. If the dashboard says no free project is left, stop and ask the Admin: do not pause or
+   delete another project to make room. Note its database address
+   **without the password** (`postgres://postgres.PROJECT@HOST:5432/postgres`, same kind as for the copy). Never put the
+   password in a `psql` command: `psql` asks for it, or reads it from a `PGPASSFILE` that only you can read.
+2. **Before restoring, note the live counts** to compare with. On the live database, read only (`psql 'LIVE_ADDRESS_WITHOUT_PASSWORD'`, then paste the query; it asks for the password):
+   `select 'partners', count(*) from partners union all select 'courses', count(*) from courses union all select 'offerings', count(*) from offerings union all select 'accounts', count(*) from accounts union all select 'quote_requests', count(*) from quote_requests union all select 'signups', count(*) from signups union all select 'companies', count(*) from companies union all select 'company_members', count(*) from company_members union all select 'student_documents', count(*) from student_documents union all select 'document_access_log', count(*) from document_access_log;`
+   Changes made since the copy will make the live numbers a little higher; they must never be lower.
+3. **Decrypt** the three files into a new empty folder in memory-backed storage (`mkdir -m 700 "${XDG_RUNTIME_DIR:-/dev/shm}/restore"`;
+   `gpg --output "$D/roles.sql" --decrypt iec-DATE-roles.sql.gpg`, the same for `schema` and `data`; gpg asks for the key).
+4. **Restore** them into the test project, as the Supabase backup and restore guide does
+   (supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore, read 18 Dec 2026):
+   ```
+   psql --single-transaction --variable ON_ERROR_STOP=1 --file roles.sql --file schema.sql \
+     --command 'SET session_replication_role = replica' --file data.sql --dbname 'TEST_PROJECT_ADDRESS_WITHOUT_PASSWORD'
+   ```
+   (run it inside that folder; `psql` asks for the password.)
+   Any error stops it and leaves nothing half-restored. Note the error and fix the cause before trusting the copy.
+5. **Count rows** in the test project with the query from step 2. Each number must be the same as the live one, or a
+   little lower (changes since the copy explain the gap). A table with no rows where the live one has rows means the
+   restore failed, whatever `psql` said.
+6. **Check the migrations came along:** with `DATABASE_URL` set to the test project (type it without echo: `read -rs DATABASE_URL; export DATABASE_URL`, so it is
+   not in your history; it needs the password), `npx payload migrate:status` must list
+   every migration of `src/migrations` as run, and `npx payload migrate` must have nothing to do.
+7. **Check the site works** (doc 06 11.6): on your own machine, with `DATABASE_URL` set to the test project, any local
+   `PAYLOAD_SECRET` and `SITE_URL=http://localhost:3105`, run `npm run build && npx next start -p 3105`, open `/courses`,
+   `/universities` and a course page, and check the lists are not empty. Do not sign in as a student and do not run the
+   scheduled jobs (they send emails); stop the server when done.
+8. **Delete the project** in the dashboard, then the decrypted folder (`rm -rf` it) and any note holding its address. Write the date,
+   the copy used and the result in the monthly checklist.
+
+The copy holds the rows of `companies`, `company_members`, `student_documents` and `document_access_log`, but **not the
+PDF files themselves**: they are in the storage bucket, not in Supabase. After a restore, a document row may point at a file
+that is there (the bucket is untouched) or one that is not; nothing here checks the bucket. A lost bucket means students upload
+again (doc 06 11.6).
+
+If a step fails, the copy is not good: make a new one the same day and try again.
+
+## Performance budgets (Part A)
+
+Doc 06 section 10 sets the numbers. Each is a failing test, not a hope:
+
+| Budget | Test |
+|---|---|
+| Course filter, up to 2,000 offerings: under 100 ms of database time, on its indexes | `test/perf.public.test.tsx` |
+| Search: under 150 ms, on the full-text index | `test/perf.public.test.tsx` |
+| `/go/` redirect: under 50 ms, on the slug index | `test/perf.public.test.tsx` |
+| Overdue list and weekly email: under 100 ms, on the review date index | `test/perf.budgets.test.tsx` (the wall clock of a whole run, 2 s, is in `test/perf.jobs.test.ts`) |
+| Every public page type, and the quote and notify-me pages: under 100 ms of database time and a count of pages read | `test/perf.budgets.test.tsx` |
+| Quote request and notify-me sign-up: under half a second | `test/perf.leads.test.ts` |
+| Home and course pages: 2.5 s Largest Contentful Paint on a mid-range phone on 4G (T1-01) | **no test**: it needs a real browser on a slow network and the designs. Measure it by hand on the preview before opening Part A |
+
+The Part B budgets (document open, student home, slot booking) belong to their own tests.
+
 ## Not set up yet
 
-- Supabase project `iec-preview`: waiting for the Supabase plan decision (Q-035).
-- Vercel project `iec` and the deployed skeleton: waits for the database.
-- Sentry project `iec`.
+Set up: the Vercel project and the Supabase project (Free plan, see Backups). Not set up yet:
+- Sentry (errors and alerts).
+- Resend (email: until then the confirmation and alert emails are only logged).
+- File storage for student documents.
+- The domain.
