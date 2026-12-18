@@ -1,9 +1,13 @@
+import { useFakeS3 } from './fakeS3'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
 // Local defaults; CI sets its own.
 if (!process.env.DATABASE_URL) process.loadEnvFile('.env.example')
+
+// Student documents go to a fake S3 on loopback (test/fakeS3.ts); test/security.documentsOff.test.ts clears this again.
+await useFakeS3()
 
 // Uploaded test files stay out of the repo; the media test removes this folder.
 process.env.MEDIA_DIR = path.join(os.tmpdir(), `iec-media-test-${process.pid}`)

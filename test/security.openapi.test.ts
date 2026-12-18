@@ -32,7 +32,11 @@ beforeEach(() => {
   waiting.length = 0
 })
 
-const bodySchema = (path: string) => operations.find((o) => o.path === path && o.operation.requestBody)!.operation.requestBody!.content['application/json'].schema
+const bodySchema = (path: string) => {
+  const { operation } = operations.find((o) => o.path === path && o.operation.requestBody)!
+  if (operation.operationId === 'createDocument') return {} // a form, with no JSON body
+  return operation.requestBody!.content['application/json'].schema
+}
 // Exactly the fields openapi.json calls required, with its own examples where the test gives no value.
 const requiredBody = (path: string, live: Record<string, unknown> = {}) => {
   const { required = [], properties = {} } = bodySchema(path)
@@ -115,7 +119,7 @@ describe('security', () => {
 
 describe('bodies', () => {
   // Payload's own routes read the body another way.
-  const PAYLOADS = ['signIn', 'resetPassword', 'updateAccount']
+  const PAYLOADS = ['signIn', 'resetPassword', 'updateAccount', 'createDocument', 'documentUploadLink'] // the last also takes text/plain: Payload's admin sends it so
 
   it('every endpoint of ours that takes a body takes only a JSON object', async () => {
     const { cookie } = await signedIn(payload)

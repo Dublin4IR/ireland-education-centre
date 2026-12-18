@@ -113,6 +113,11 @@ deployment. On preview branches schedules are off until someone turns them on.
   again. Until M11 builds the screen to confirm a paused run, the way through is: check the retention setting, and if the
   run is right, have the engineer delete in batches. M11 also owns guard 2 (typing the number of rows when a period is
   lowered). Neither screen exists yet.
+- `scan-check`, every 2 minutes: reads GuardDuty's tag on each new student document. Clean (and really a PDF of the size
+  sent): it can be opened. Infected, not readable or not a PDF: the file is deleted and the student sees "please upload
+  again". The run fails (so Vercel shows it) while any file has waited more than 30 minutes for its scan.
+- `orphan-files`, daily 04:30: deletes files under `docs/` older than a day that no row points to (an upload that was
+  refused or given up, or a delete whose storage call failed).
 - `run-queued-jobs`, every 5 minutes: tries failed jobs again, up to 2 more times.
 
 To start one by hand: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/jobs/clear-old-logs`.
@@ -126,6 +131,30 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
 - Privacy requests from people with no account: Admin with 2-step opens `/admin/leads-privacy` (find, export, delete with
   a second step). M11 builds the screen for people with accounts.
 - Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step).
+
+## Student documents
+
+Off until the bucket exists: with any of the four `DOCS_S3_*` settings missing, the documents page says uploading is not
+open, every upload step answers 503, no file is served, and nothing is written anywhere (`src/documents/storage.ts`).
+To switch on, in Vercel (production only) set:
+
+- `DOCS_S3_BUCKET`, `DOCS_S3_REGION` (`eu-west-1`), `DOCS_S3_ACCESS_KEY_ID`, `DOCS_S3_SECRET_ACCESS_KEY`: an IAM user of
+  IEC's own, used for nothing else, allowed only `s3:PutObject`, `s3:GetObject`, `s3:GetObjectTagging`,
+  `s3:DeleteObject` and `s3:ListBucket` on this bucket. `DOCS_S3_ENDPOINT` is for tests only and is refused unless it
+  is this machine.
+- The bucket: private (Block Public Access on), versioning off (no backups of papers, M8 brief), default encryption on,
+  GuardDuty Malware Protection for S3 on with tagging on. A bucket policy that refuses `s3:GetObject` unless the tag
+  `GuardDutyMalwareScanStatus` is `NO_THREATS_FOUND` (the scan role excepted), so a file is never served before its scan,
+  even if the app were wrong. CORS: `PUT` from the site's own address only, headers `content-type`, `content-length`,
+  `if-none-match`.
+- Then redeploy, upload one PDF as a test student, wait for `scan-check`, open it, and look for the line in
+  `/admin/document-log`.
+
+Who: the student their own files; Advisers and Admins with 2-step every student's; nobody else. A student deletes a file
+until the application is sent; after that only staff. Every upload, opening and delete is in `/admin/document-log`
+(Admin with 2-step), kept as long as the file; the delete line for the sign-in log period. Papers go 12 months after an
+application closes (M11). To try it locally: `node test/fakeS3.ts 9090` and the four settings plus
+`DOCS_S3_ENDPOINT=http://127.0.0.1:9090` in `.env.local`; the fake marks nothing clean by itself.
 
 ## First data load
 

@@ -14,10 +14,13 @@ import { messageChecks, Messages } from './collections/Messages'
 import { QuoteRequests, quoteIndexes } from './collections/QuoteRequests'
 import { SavedItems, savedItemChecks } from './collections/SavedItems'
 import { Signups, signupIndexes } from './collections/Signups'
+import { documentChecks, guardUploadLink, keepCreatesOffStorage, StudentDocuments } from './collections/StudentDocuments'
 import { Users } from './collections/Users'
 import { addFormRate } from './db/formRate'
 import { guardStaleWrites } from './db/staleWrites'
 import { staffTables } from './db/tables'
+import { orphanFiles, scanCheck } from './documents/jobs'
+import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
 import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
@@ -50,17 +53,19 @@ const config = buildConfig({
       views: {
         counts: { Component: '/components/CountsView#CountsView', path: '/counts' },
         leadsPrivacy: { Component: '/components/LeadsPrivacyView#LeadsPrivacyView', path: '/leads-privacy' },
+        documentLog: { Component: '/components/DocumentLogView#DocumentLogView', path: '/document-log' },
       },
-      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink'],
+      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink', '/components/DocumentLogView#DocumentLogLink'],
     },
   },
-  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers],
+  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers, StudentDocuments],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob, countsEndpoint, privacyEndpoint, goEndpoint, searchEndpoint],
   jobs: {
-    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, deleteOldLeadsTask],
+    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, deleteOldLeadsTask, scanCheck, orphanFiles],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
   },
+  upload: { limits: { fileSize: MAX_BYTES } }, // also makes S3 check the size of a browser upload (doc 07 4.5)
   secret: env('PAYLOAD_SECRET'),
   csrf: [new URL(siteUrl).origin], // the login cookie counts only on requests from our own pages
   telemetry: false,
@@ -71,11 +76,12 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables, companyIndexes],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables, companyIndexes, documentChecks],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),
   plugins: [
+    documentStorage,
     payloadTotp({ collection: 'users', forceSetup: true, totp: { issuer: 'IEC' } }), // must stay last (G13)
   ],
 })
@@ -110,5 +116,7 @@ export default config.then((c) => {
   }
   for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
   bindTotpToSession(own('users'))
+  guardUploadLink(c.endpoints as never)
+  keepCreatesOffStorage(own('student-documents') as never)
   return c
 })

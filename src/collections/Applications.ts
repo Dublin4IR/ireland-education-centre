@@ -20,6 +20,8 @@ import { post, signedInStudent } from '../accounts/endpoints'
 import { dublinToday } from '../accounts/rules'
 import { missing, readAnswers, text, type Answers } from '../applications/answers'
 import { requireTx } from '../db/tables'
+import { dropDocuments } from '../documents/files'
+import { removeFiles } from '../documents/storage'
 import { later } from '../later'
 import type { Application, Campus, Course, Offering, Partner } from '../payload-types'
 import { UUID } from './SavedItems'
@@ -221,16 +223,20 @@ const send = onDraft('/:id/send', async ({ payload }, draft) => {
   return Response.json({ message: 'Your application was sent to IEC.' })
 })
 
-// Its events go with it (G12). A sent one stays: only an adviser can withdraw it.
+// Its events and its papers go with it (G12; papers are only ever for an application, owner 18 Dec 2026). A sent one
+// stays: only an adviser can withdraw it.
 const remove = onDraft('/:id/delete', async ({ payload }, draft) => {
-  const gone = await payload.db.drizzle.transaction(async (tx) => {
+  const files = await payload.db.drizzle.transaction(async (tx) => {
+    await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${draft.student} FOR UPDATE`) // the account first, as everywhere
     const { rowCount } = await tx.execute(sql`SELECT 1 FROM applications WHERE ${unsent(draft)} FOR UPDATE`)
-    if (!rowCount) return false
+    if (!rowCount) return null
+    const files = await dropDocuments(tx, sql`application_id = ${draft.id}`, { account: draft.student })
     await tx.execute(sql`DELETE FROM application_events WHERE application_id = ${draft.id}`)
     await tx.execute(sql`DELETE FROM applications WHERE id = ${draft.id}`)
-    return true
+    return files
   })
-  if (!gone) throw alreadySent()
+  if (!files) throw alreadySent()
+  await removeFiles(payload, files)
   return Response.json({ message: 'Your application was deleted.' })
 })
 

@@ -9,6 +9,8 @@ import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { newSlot } from './portal.helpers'
 import { waiting } from './accounts.helpers'
+import { scan, upload } from './documents.helpers'
+import { checkScans } from '../src/documents/jobs'
 import AccountError from '../src/app/(frontend)/account/error'
 import AccountLayout from '../src/app/(frontend)/account/layout'
 import NotFound from '../src/app/(frontend)/account/not-found'
@@ -45,6 +47,10 @@ it('every student page passes, empty and full', async () => {
   await s.post('/messages/send', { body: 'Hello' })
   await adviser.send('POST', '/messages/reply', { student: s.id, body: 'Hello to you' })
   await newSlot(payload, adviser.id, `now() + interval '${20_000 + Math.floor(Math.random() * 10_000)} hours'`)
+  const clean = await upload(s, sent, 'enrolment_proof', 'Offer letter.pdf')
+  scan(clean.key)
+  await checkScans(payload)
+  await upload(s, draft, 'cv', 'My CV.pdf') // still being checked, and can be deleted
   const other = await publish(payload, 'courses')
   const full = [
     ...studentPages, `/account/applications/${draft}?done=started`, `/account/applications/${sent}?done=sent`,

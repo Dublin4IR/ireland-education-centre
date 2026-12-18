@@ -1,6 +1,6 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
-import { exportPdf, PDF_MESSAGES, PDF_QUOTES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
+import { exportPdf, PDF_FILES, PDF_MESSAGES, PDF_QUOTES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
 import type { PersonExport } from '../src/accounts/exportPerson'
 
 const started = vi.hoisted(() => [] as ExecFileOptions[])
@@ -24,6 +24,7 @@ const person = (account: object = {}, more: object = {}) =>
     signIns: { total: 0, newest: [] },
     consultations: [],
     messages: { total: 0, newest: [] },
+    documents: [],
     ...more,
   }) as unknown as PersonExport
 
@@ -43,9 +44,9 @@ it('says so when a saved item has left the site, and when sign-ins are cut', () 
   const newest = Array.from({ length: PDF_SIGN_INS + 1 }, () => ({ at: AT, success: true }))
   const all = sections(person({}, { savedItems: [{ kind: 'course', id: null, title: null, savedAt: AT }], signIns: { total: 5000, newest } }))
   expect(all[1].rows[0].slice(0, 2)).toEqual(['Course', 'No longer offered'])
-  expect(all.map((s) => s.title)).toEqual(['Your account', 'Saved courses and scholarships', 'Consultations', 'Applications', 'Messages', 'Quote requests you sent', 'News sign-ups', 'Sessions', 'Sign-ins'])
-  expect(all[8].rows).toHaveLength(PDF_SIGN_INS)
-  expect(all[8].note).toContain('100 of 5000')
+  expect(all.map((s) => s.title)).toEqual(['Your account', 'Saved courses and scholarships', 'Consultations', 'Applications', 'Messages', 'Documents you uploaded or IEC added (names only)', 'Quote requests you sent', 'News sign-ups', 'Sessions', 'Sign-ins'])
+  expect(all[9].rows).toHaveLength(PDF_SIGN_INS)
+  expect(all[9].note).toContain('50 of 5000')
 })
 
 it('prints each application with every question, its steps and the notes', () => {
@@ -107,7 +108,7 @@ it('lists the quote requests and sign-ups after the messages, newest few on pape
   const quote = { id: 'q', companyName: 'Example Ltd', contactName: 'Sam', email: 'a@test.invalid', teamSize: 5, topic: 'Other', topicOther: null, message: 'Hello', status: 'new', pillar: '4', actedOn: null, createdAt: AT }
   const all = sections(person({}, { quoteRequests: { total: 40, newest: Array.from({ length: 12 }, () => quote) }, signups: [{ id: 's', email: 'a@test.invalid', pillar: '5', isAdult: true, marketingConsent: true, confirmedAt: null, createdAt: AT }] }))
   const quotes = all.find((s) => s.title === 'Quote requests you sent')!
-  expect(all.map((s) => s.title).slice(4, 7)).toEqual(['Messages', 'Quote requests you sent', 'News sign-ups'])
+  expect(all.map((s) => s.title).slice(4, 8)).toEqual(['Messages', 'Documents you uploaded or IEC added (names only)', 'Quote requests you sent', 'News sign-ups'])
   expect(quotes.rows).toHaveLength(PDF_QUOTES)
   expect(quotes.note).toBe(`The newest ${PDF_QUOTES} of 40. The JSON file lists more.`)
   expect(quotes.rows[0].at(-1)).toBe('Hello') // the message is in the wide, last column
@@ -120,4 +121,17 @@ it('lists the companies only for a company person, so a student file does not gr
   const at = all.findIndex((s) => s.title === 'Companies')
   expect(all[at - 1].title).toBe('Messages') // step 4 of doc 07 7.2, like the messages
   expect(all[at].rows).toEqual([['Example <b>Ltd</b>', expect.stringMatching(/company admin/i), expect.any(String)]])
+  // Both, in the order of doc 07 7.2: the companies (step 4), then the papers (step 6), then the quotes (step 7).
+  const both = sections(person({}, { companies: [{ company: 'C', role: 'company_admin', since: AT }], documents: [{ name: 'F.pdf', kind: 'cv', check: 'clean', applicationId: null, uploadedBy: 'you', uploadedAt: AT }] }))
+  expect(both.map((s) => s.title).slice(4, 8)).toEqual(['Messages', 'Companies', 'Documents you uploaded or IEC added (names only)', 'Quote requests you sent'])
+})
+
+it('lists the newest file names after the messages, and points to the JSON file for the rest', () => {
+  const file = (i: number) => ({ name: `File ${i} <b>.pdf`, kind: 'cv', check: i ? 'clean' : 'infected', applicationId: null, uploadedBy: i % 2 ? 'IEC' : 'you', uploadedAt: AT })
+  const few = sections(person({}, { documents: [file(0), file(1)] })).find((s) => s.title.startsWith('Documents'))!
+  expect(few.rows).toEqual([[expect.any(String), 'Cv', 'You', 'Infected', 'File 0 <b>.pdf'], [expect.any(String), 'Cv', 'IEC', 'Clean', 'File 1 <b>.pdf']])
+  expect(few.note).toBeUndefined()
+  const many = sections(person({}, { documents: Array.from({ length: 100 }, (_, i) => file(i)) })).find((s) => s.title.startsWith('Documents'))!
+  expect(many.rows).toHaveLength(PDF_FILES)
+  expect(many.note).toBe(`The newest ${PDF_FILES} of 100. The JSON file lists all.`)
 })

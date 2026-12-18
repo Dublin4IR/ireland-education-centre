@@ -193,11 +193,13 @@ describe('delete my account', () => {
       'companies', // main_contact_account_id: blanked by the database (SN); the company stays (doc 07 7.1)
       'company_members',
       'consultation_slots',
+      'document_access_log', // step 8 blanks the student; no foreign key
       'messages',
       'payload_locked_documents_rels', // staff edit locks, cascade
       'payload_preferences_rels', // staff only, cascade
       'saved_items',
       'signin_log',
+      'student_documents', // step 6, proof of enrolment kept
     ])
   })
 })

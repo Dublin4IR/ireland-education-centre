@@ -6,6 +6,7 @@ import { text } from '../_lib/text'
 const MENU = [
   ['/account', text.home.title],
   ['/account/applications', text.applications.title],
+  ['/account/documents', text.documents.title],
   ['/account/consultations', text.consultations.title],
   ['/account/messages', text.messages.title],
   ['/account/saved', text.saved.title],

@@ -6,9 +6,10 @@ import type { PersonExport } from './exportPerson'
 
 // The readable copy of the export (D-192). Typst, because PDFKit prints the words of an Arabic name in the wrong order.
 
-export const PDF_SIGN_INS = 100
+export const PDF_SIGN_INS = 50 // was 100; 50 rows of sign-in tries made room for the files (M8), the JSON keeps more
 export const PDF_MESSAGES = 200
 export const PDF_QUOTES = 5
+export const PDF_FILES = 10
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 const words = (key: string) => {
@@ -35,7 +36,7 @@ const forPaper = (newest: PersonExport['messages']['newest'], applications: stri
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, consultations, applications, messages, quoteRequests, signups, companies, sessions, signIns }: PersonExport): Section[] => {
+export const sections = ({ account, savedItems, consultations, applications, documents, messages, quoteRequests, signups, companies, sessions, signIns }: PersonExport): Section[] => {
   const aboutApplications = applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
     {
       title: `Application ${i + 1}: ${facts.course}`,
@@ -54,7 +55,15 @@ export const sections = ({ account, savedItems, consultations, applications, mes
       rows: history.map((e) => [time(e.at), e.from, e.to, e.by, show(e.note)]),
     },
   ])
-  const shown = forPaper(messages.newest, [...aboutApplications.flatMap((s) => s.rows.flat()), ...quoteRequests.newest.slice(0, PDF_QUOTES).flatMap((q) => [q.companyName, q.contactName, q.topicOther ?? q.topic, q.status, q.message ?? ''])])
+  // Names only, the newest few: the PDF was near its 2.5 MB budget before (test/perf.export.test.ts), and the applications
+  // can leave no room in the messages to take it from. The JSON file lists every one.
+  const files: Section = {
+    title: 'Documents you uploaded or IEC added (names only)',
+    head: ['Uploaded', 'Kind', 'By', 'Check', 'Name'],
+    rows: documents.slice(0, PDF_FILES).map((f) => [time(f.uploadedAt), choice(f.kind), f.uploadedBy === 'IEC' ? 'IEC' : 'You', choice(f.check), show(f.name)]),
+    ...(documents.length > PDF_FILES ? { note: `The newest ${PDF_FILES} of ${documents.length}. The JSON file lists all.` } : {}),
+  }
+  const shown = forPaper(messages.newest, [...files.rows.flat(), ...aboutApplications.flatMap((s) => s.rows.flat()), ...quoteRequests.newest.slice(0, PDF_QUOTES).flatMap((q) => [q.companyName, q.contactName, q.topicOther ?? q.topic, q.status, q.message ?? ''])])
   return [
     { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
     {
@@ -76,7 +85,8 @@ export const sections = ({ account, savedItems, consultations, applications, mes
     },
     // Step 4 of doc 07 7.2, like the messages. Only for a company person, so the student's file, which is near its size budget, does not grow.
     ...(companies.length ? [{ title: 'Companies', head: ['Company', 'Role', 'Since'], rows: companies.map((c) => [c.company, choice(c.role), time(c.since)]) }] : []),
-    // Step 7 of doc 07 7.2, after the companies.
+    files, // step 6 of doc 07 7.2
+    // Step 7 of doc 07 7.2, after the companies and the papers.
     {
       title: 'Quote requests you sent',
       head: ['Sent', 'Company', 'Contact', 'Team size', 'Topic', 'Status', 'Text'], // the message last: that column is the wide one
@@ -118,7 +128,7 @@ This is the readable copy. The JSON file holds the same data exactly as stored: 
   = #s.title
   #if s.rows.len() == 0 [None.] else {
     table(
-      columns: if s.head.last() in ("Value", "Text", "Note") { s.head.slice(0, -1).map(_ => 1fr) + (3fr,) } else { s.head.map(_ => 1fr) },
+      columns: if s.head.last() in ("Value", "Text", "Note", "Name") { s.head.slice(0, -1).map(_ => 1fr) + (3fr,) } else { s.head.map(_ => 1fr) },
       stroke: 0.5pt + luma(180),
       fill: (_, y) => if y == 0 { luma(235) },
       table.header(..s.head.map(h => [#h])),

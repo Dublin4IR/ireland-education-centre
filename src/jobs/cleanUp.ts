@@ -1,7 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { TaskConfig } from 'payload'
 
-// Doc 07 4.7: form counters are kept for a day, the sign-in log for `signinLogMonths`.
+// Doc 07 4.7: form counters are kept for a day, the sign-in log and the rows of deleted student files for `signinLogMonths`.
 export const clearOldLogs: TaskConfig<'clear-old-logs'> = {
   slug: 'clear-old-logs',
   retries: 2,
@@ -9,6 +9,8 @@ export const clearOldLogs: TaskConfig<'clear-old-logs'> = {
     const { signinLogMonths } = await payload.findGlobal({ slug: 'retention-settings' })
     await payload.db.drizzle.execute(sql`DELETE FROM form_rate WHERE hour < now() - interval '1 day'`)
     await payload.db.drizzle.execute(sql`DELETE FROM signin_log WHERE at < now() - make_interval(months => ${signinLogMonths}::int)`)
+    // The one row kept for each deleted student file (doc 07 4.7), for as long as sign-ins.
+    await payload.db.drizzle.execute(sql`DELETE FROM document_access_log WHERE action = 'delete' AND at < now() - make_interval(months => ${signinLogMonths}::int)`)
     return { output: {} }
   },
 }

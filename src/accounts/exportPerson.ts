@@ -86,7 +86,20 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
   const address = String(a.email).toLowerCase()
   const leads = ours ? await leadsOf(req.payload.db.drizzle, address, MAX_QUOTES) : { quoteRequests: [], signups: [] }
   const quoteTotal = ours ? (await req.payload.db.drizzle.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM quote_requests WHERE email = ${address}`)).rows[0].n : 0
-  const room = Math.max(ONE_MESSAGE, MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(applications)) - Buffer.byteLength(JSON.stringify(leads)))
+  // The list of files, never the files (owner, 18 Dec 2026): at most 10 for each application.
+  const { rows: files } = await req.payload.db.drizzle.execute<{ original_name: string | null; doc_type: string; scan_status: string; application_id: string | null; by_staff: boolean; created_at: string }>(sql`
+    SELECT original_name, doc_type, scan_status, application_id, uploaded_by_user_id IS NOT NULL AS by_staff, created_at
+    FROM student_documents WHERE student_id = ${id} ORDER BY created_at DESC`)
+  const documents = files.map((f) => ({
+    name: f.original_name,
+    kind: f.doc_type,
+    check: f.scan_status,
+    applicationId: f.application_id,
+    uploadedBy: f.by_staff ? 'IEC' : 'you',
+    uploadedAt: iso(f.created_at),
+  }))
+  const taken = [applications, leads, documents].reduce((n, part) => n + Buffer.byteLength(JSON.stringify(part)), 0)
+  const room = Math.max(ONE_MESSAGE, MAX_MESSAGE_BYTES - taken)
   const { rows: messages } = await req.payload.db.drizzle.execute<{ created_at: string; own: boolean; staff: string | null; body: string; read_at: string | null }>(sql`
     SELECT * FROM (
       SELECT m.id, m.created_at, m.sender_account_id IS NOT NULL AS own, u.name AS staff, m.body, m.read_at,
@@ -155,6 +168,7 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       newest: messages.map((m) => ({ from: m.own ? 'you' : 'iec', senderName: m.staff, sentAt: iso(m.created_at), readAt: iso(m.read_at), text: m.body })),
     },
     companies: companies.map((c) => ({ company: c.name, role: c.member_role, since: iso(c.created_at) })), // step 4, like the messages
+    documents, // doc 07 7.2 step 6
     // Doc 07 7.2 step 7: the same address, a confirmed student only.
     quoteRequests: { total: quoteTotal, newest: leads.quoteRequests },
     signups: leads.signups,

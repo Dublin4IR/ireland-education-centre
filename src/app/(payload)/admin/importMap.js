@@ -20,12 +20,15 @@ import { InviteCompany as InviteCompany_fa48ea6df9c7395fb02256dbba5053b1 } from 
 import { WithdrawInvite as WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
 import { CountsLink as CountsLink_4cf402bf2070d57b62510814d90073ab } from '../../../components/CountsView'
 import { LeadsPrivacyLink as LeadsPrivacyLink_819a829a73ed7ec84e8e9f914e8a30a8 } from '../../../components/LeadsPrivacyView'
+import { DocumentLogLink as DocumentLogLink_4996a6c8b0c604e2cb1758a7da6dcb74 } from '../../../components/DocumentLogView'
 import { TOTPProvider as TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { TOTPSetup as TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { TOTPVerify as TOTPVerify_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { CountsView as CountsView_4cf402bf2070d57b62510814d90073ab } from '../../../components/CountsView'
 import { LeadsPrivacyView as LeadsPrivacyView_819a829a73ed7ec84e8e9f914e8a30a8 } from '../../../components/LeadsPrivacyView'
+import { DocumentLogView as DocumentLogView_4996a6c8b0c604e2cb1758a7da6dcb74 } from '../../../components/DocumentLogView'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
+import { S3ClientUploadHandler as S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24 } from '@payloadcms/storage-s3/client'
 
 /** @type import('payload').ImportMap */
 export const importMap = {
@@ -51,10 +54,13 @@ export const importMap = {
   "/components/InviteCompany#WithdrawInvite": WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1,
   "/components/CountsView#CountsLink": CountsLink_4cf402bf2070d57b62510814d90073ab,
   "/components/LeadsPrivacyView#LeadsPrivacyLink": LeadsPrivacyLink_819a829a73ed7ec84e8e9f914e8a30a8,
+  "/components/DocumentLogView#DocumentLogLink": DocumentLogLink_4996a6c8b0c604e2cb1758a7da6dcb74,
   "payload-totp/rsc#TOTPProvider": TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512,
   "payload-totp/rsc#TOTPSetup": TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512,
   "payload-totp/rsc#TOTPVerify": TOTPVerify_4eaf6cb33cfb75be01716613e3c9a512,
   "/components/CountsView#CountsView": CountsView_4cf402bf2070d57b62510814d90073ab,
   "/components/LeadsPrivacyView#LeadsPrivacyView": LeadsPrivacyView_819a829a73ed7ec84e8e9f914e8a30a8,
-  "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
+  "/components/DocumentLogView#DocumentLogView": DocumentLogView_4996a6c8b0c604e2cb1758a7da6dcb74,
+  "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1,
+  "@payloadcms/storage-s3/client#S3ClientUploadHandler": S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24
 }

@@ -3,7 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, type ReactNode } from 'react'
 import { ENGLISH, PAYMENT, type Answers } from '../../../../applications/answers'
-import { call, Field, Form, Trap, type Answer } from './Form'
+import { MAX_BYTES } from '../../../../documents/limits'
+import { answerOf, call, Field, Form, forStudent, Trap, type Answer } from './Form'
 import { dayIn, timeIn, useZone, ZoneNote } from './Time'
 import { forget, nextFor, recall, remember, withNext } from './next'
 import { text } from './text'
@@ -381,3 +382,45 @@ export const MarkRead = ({ upTo }: { upTo: string }): ReactNode => {
   useEffect(() => void call('/messages/read', { upTo }), [upTo])
   return null
 }
+
+// ---- Documents ----
+
+const d = text.documents
+const refused = (path: string, message: string): Answer => ({ ok: false, status: 400, message: text.form.check, errors: { [path]: message } })
+
+// Three steps (doc 06 4.2): a link from us, the file straight to the storage, then the row. The stored name is random, so a
+// name like "passport-firstname.pdf" never becomes a storage key; the real name is kept for the student to see.
+const upload = async (data: FormData): Promise<Answer> => {
+  const file = data.get('file')
+  if (!(file instanceof File) || !file.size) return refused('file', d.noFile)
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return refused('file', d.pdfOnly)
+  if (file.size > MAX_BYTES) return refused('file', d.tooBig)
+  const link = await call('/storage-s3-generate-signed-url', { collectionSlug: 'student-documents', filename: 'upload.pdf', mimeType: 'application/pdf', filesize: file.size }) // the server picks the name
+  if (!link.ok) return link
+  const signed = (await link.res.json()) as { url: string; filename: string; clientUploadContext: unknown }
+  // The browser sets the length itself; the type is the one the link was signed for.
+  const sent = await fetch(signed.url, { method: 'PUT', headers: { 'content-type': 'application/pdf', 'if-none-match': '*' }, body: file }).catch(() => null)
+  if (!sent?.ok) return { ok: false, status: sent?.status ?? 0, message: d.sendFailed, errors: {} }
+  const form = new FormData()
+  form.append('file', JSON.stringify({ filename: signed.filename, mimeType: 'application/pdf', size: file.size, clientUploadContext: signed.clientUploadContext }))
+  form.append('_payload', JSON.stringify({ application: data.get('application'), docType: data.get('docType'), originalName: file.name }))
+  return answerOf(await fetch('/api/student-documents', { method: 'POST', headers: forStudent(), body: form }).catch(() => null))
+}
+
+export const UploadForm = ({ applications, canProve }: { applications: { id: string; title: string }[]; canProve: boolean }) => {
+  return (
+    <Form button={d.button} clear said={d.done} run={upload}>
+      <Field name="application" label={d.applicationField} type="select" required>
+        <Options of={Object.fromEntries(applications.map((a) => [a.id, a.title]))} />
+      </Field>
+      <Field name="docType" label={d.kind} type="select" required hint={canProve ? undefined : d.proofLater}>
+        <Options of={canProve ? d.types : Object.fromEntries(Object.entries(d.types).filter(([key]) => key !== 'enrolment_proof'))} />
+      </Field>
+      <Field name="file" label={d.file} hint={d.fileHint} type="file" accept="application/pdf,.pdf" required />
+    </Form>
+  )
+}
+
+export const DeleteFileForm = ({ id, name }: { id: string; name: string }) => (
+  <Form button={d.remove} about={name} ask={() => d.removeAsk} said={d.removed} run={() => call(`/student-documents/${id}/delete`, {})} />
+)

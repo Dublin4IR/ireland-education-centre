@@ -17,9 +17,14 @@ export const ForStudent = ({ id }: { id?: string }) => {
   return null
 }
 
+export const forStudent = (): Record<string, string> => (pageFor ? { 'x-iec-student': pageFor } : {})
+
 // One call to our own API. Never throws.
-export const call = async (path: string, body: unknown, method = 'POST'): Promise<Answer> => {
-  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...(pageFor ? { 'x-iec-student': pageFor } : {}) }, body: JSON.stringify(body) }).catch(() => null)
+export const call = async (path: string, body: unknown, method = 'POST'): Promise<Answer> =>
+  answerOf(await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...forStudent() }, body: JSON.stringify(body) }).catch(() => null))
+
+// What our API answered, as a form shows it. Null: no answer at all.
+export const answerOf = async (res: Response | null): Promise<Answer> => {
   if (!res) return { ok: false, status: 0, message: text.form.network, errors: {} }
   if (res.ok) return { ok: true, res }
   const error = (await res.json().catch(() => null))?.errors?.[0] as { message?: string; data?: { errors?: { path: string; message: string }[] } } | undefined
@@ -207,7 +212,8 @@ type FieldProps = {
   name: string
   label: ReactNode
   hint?: ReactNode
-  type?: 'text' | 'email' | 'tel' | 'password' | 'date' | 'checkbox' | 'textarea' | 'select'
+  type?: 'text' | 'email' | 'tel' | 'password' | 'date' | 'checkbox' | 'textarea' | 'select' | 'file'
+  accept?: string
   value?: string
   checked?: boolean
   required?: boolean
