@@ -63,6 +63,9 @@ export default async function CompanyHome() {
           )}
         </section>
       ))}
+      <p>
+        <a href="/account/company/settings">{t.home.settings}</a>
+      </p>
       <SignOut />
     </>
   )

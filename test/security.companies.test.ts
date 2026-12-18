@@ -59,7 +59,7 @@ describe('every endpoint, as every role', () => {
     'invite-from-quote': ['admin', 'sales'],
     invite: ['company admin'],
     resend: ['admin', 'sales', 'company admin'],
-    remove: ['company admin'],
+    remove: ['admin', 'sales', 'company admin'], // staff: a waiting invite only (below)
     'set-role': ['company admin'],
   }
 
@@ -132,6 +132,31 @@ describe('every endpoint, as every role', () => {
   })
 })
 
+describe('Sales and Admin withdraw a waiting invite', () => {
+  it('only one nobody has joined with: a joined person, the last admin included, stays', async () => {
+    const pending = await waitingInvite(payload, a.admin, a.company)
+    for (const row of [a.adminRow, a.memberRow, crypto.randomUUID()]) {
+      const before = await rowsOf(a.company)
+      expect((await people.sales.send('POST', '/company-members/remove', { member: row })).status, row).toBe(404)
+      expect(await rowsOf(a.company)).toEqual(before)
+    }
+    expect((await people.admin.send('POST', '/company-members/remove', { member: pending.row })).status).toBe(200)
+    expect(await q(payload, 'SELECT 1 FROM company_members WHERE id = $1', [pending.row])).toEqual([])
+    expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, pending.email), name: 'X' })).status).toBe(400)
+  })
+
+  it('a withdraw and an accept at the same moment: one of them wins whole', async () => {
+    const pending = await waitingInvite(payload, a.admin, a.company)
+    const [out, joined] = await Promise.all([
+      people.sales.send('POST', '/company-members/remove', { member: pending.row }),
+      new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, pending.email), name: 'X' }),
+    ])
+    const rows = await q(payload, 'SELECT account_id FROM company_members WHERE id = $1', [pending.row])
+    if (out.status === 200) expect([joined.status, rows]).toEqual([400, []])
+    else expect([out.status, joined.status, rows.length, rows[0]?.account_id === null]).toEqual([404, 200, 1, false])
+  })
+})
+
 describe('the last company admin', () => {
   it('cannot remove or demote themselves; a waiting admin invite does not count', async () => {
     const c = await newCompany(payload, mail, people.sales)
@@ -189,6 +214,40 @@ describe('invite links', () => {
     expect((await a.admin.send('POST', '/company-members/resend', { member: row })).status).toBe(200)
     await settle()
     expect((await tryLink(linkFor(mail, email))).status).toBe(200)
+  })
+
+  it('the page says who is signed in on this browser, and accepting does sign them out', async () => {
+    const { email } = await waitingInvite(payload, a.admin, a.company)
+    const path = `/account/company/accept?token=${linkFor(mail, email)}`
+    expect(await htmlOf(new Browser(), path)).not.toContain('signed in on this browser')
+    for (const who of ['student', 'member', 'sales'] as Who[]) {
+      const html = await htmlOf(people[who], path)
+      expect(html, who).toContain('signed in on this browser as')
+      expect(html, who).toContain('Accepting signs you out')
+    }
+    // An existing company account joining: no new session, the old one's cookie is cleared.
+    const c = await newCompany(payload, mail, people.sales)
+    expect((await c.admin.send('POST', '/company-members/invite', { company: c.company, email: a.member.email, role: 'member' })).status).toBe(200)
+    await settle()
+    const someoneElse = new Browser()
+    expect((await someoneElse.send('POST', '/accounts/login', { email: (await newAccount(payload)).email, password: PASSWORD })).status).toBe(200)
+    const res = await someoneElse.fetch('POST', '/company-members/accept', JSON.stringify({ token: linkFor(mail, a.member.email) }))
+    expect(res.status).toBe(200)
+    const cookie = res.headers.get('set-cookie')!
+    expect(cookie).toMatch(/^payload-token=;/)
+    expect(Date.parse(cookie.match(/Expires=([^;]+)/)![1])).toBeLessThanOrEqual(Date.now())
+    expect((await someoneElse.send('GET', '/accounts/me')).body.user).toBeNull()
+  })
+
+  it('an unconfirmed student account at the address is not "an account" on the page', async () => {
+    const { email } = await newAccount(payload, { _verified: false })
+    expect((await a.admin.send('POST', '/company-members/invite', { company: a.company, email, role: 'member' })).status).toBe(200)
+    await settle()
+    const html = await htmlOf(new Browser(), `/account/company/accept?token=${linkFor(mail, email)}`)
+    expect(html).not.toContain('has an account already')
+    expect(html).toContain('Your name')
+    await q(payload, 'UPDATE accounts SET _verified = true WHERE email = $1', [email])
+    expect(await htmlOf(new Browser(), `/account/company/accept?token=${linkFor(mail, email)}`)).toContain('has an account already')
   })
 
   it('a used link is refused, also after a password was set with it, and used twice at once it works once', async () => {
@@ -408,12 +467,25 @@ describe('the company pages', () => {
     expect(await htmlOf(people.student, '/account/sign-in').catch(() => '')).not.toContain('href="/account/company"')
   })
 
+  it('the account page (password, data, delete): only company people', async () => {
+    const path = '/account/company/settings'
+    for (const who of ['anonymous', 'student', 'adviser', 'admin', 'admin without 2-step'] as Who[]) expect((await ask(people[who], path)).redirect, who).toBe(back(path))
+    const html = await htmlOf(a.member, path)
+    for (const words of [a.member.email, 'Change password', 'Download my data', 'Delete my account', 'Forgot your password?']) expect(html).toContain(words)
+    expect(await htmlOf(a.admin, '/account/company')).toContain('href="/account/company/settings"')
+  })
+
+  it('a company person on a student page goes to the company home, not to sign in', async () => {
+    for (const path of ['/account', '/account/profile', '/account/saved']) expect((await ask(a.member, path)).redirect, path).toBe('/account/company')
+  })
+
   it('every company page passes the accessibility check', async () => {
     const pending = await waitingInvite(payload, a.admin, a.company)
     const pages: [Browser, string][] = [
       [a.admin, '/account/company'],
       [a.member, '/account/company'],
       [a.admin, `/account/company/members?company=${a.company}`],
+      [a.member, '/account/company/settings'],
       [new Browser(), `/account/company/accept?token=${linkFor(mail, pending.email)}`],
       [new Browser(), '/account/company/accept?token=nothing'],
     ]

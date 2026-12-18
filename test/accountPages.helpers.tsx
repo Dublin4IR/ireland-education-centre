@@ -24,6 +24,7 @@ import SignUpPage from '../src/app/(frontend)/account/sign-up/page'
 import CompanyHome from '../src/app/(frontend)/account/company/page'
 import CompanyMembers from '../src/app/(frontend)/account/company/members/page'
 import CompanyAccept from '../src/app/(frontend)/account/company/accept/page'
+import CompanySettings from '../src/app/(frontend)/account/company/settings/page'
 
 // The test files start with:
 //   vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -53,6 +54,7 @@ const COMPANY: Record<string, Page> = {
   '/account/company': CompanyHome,
   '/account/company/members': CompanyMembers,
   '/account/company/accept': CompanyAccept,
+  '/account/company/settings': CompanySettings,
 }
 export const openPages = Object.keys(OPEN)
 export const studentPages = Object.keys(STUDENT)

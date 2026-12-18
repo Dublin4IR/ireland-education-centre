@@ -674,6 +674,9 @@ export interface QuoteRequest {
   createdAt: string;
   pillar: '1' | '2' | '3' | '4' | '5';
   company?: (string | null) | Company;
+  /**
+   * The company's own admins read this note, as written, on their company page. Keep anything meant only for IEC out of it.
+   */
   companyNote?: string | null;
   updatedAt: string;
 }

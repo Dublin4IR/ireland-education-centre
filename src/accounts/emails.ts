@@ -81,6 +81,14 @@ export const emails = {
       'If it was not you, contact us.',
     ),
   }),
+  companyAccountDeleted: (name: string) => ({
+    subject: 'Your account was deleted',
+    html: page(
+      hello(name),
+      'Your account, the record of your sign-ins and your place in each company were deleted, as asked. The quote requests stay with the company.',
+      'If it was not you, contact us.',
+    ),
+  }),
   emailChanged: (name: string) => ({
     subject: 'Your email address was changed',
     html: page(hello(name), 'Your account now uses another email address, and this one no longer signs in. If it was not you, contact us.'),

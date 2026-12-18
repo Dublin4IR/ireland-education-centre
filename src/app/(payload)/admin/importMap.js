@@ -17,6 +17,7 @@ import { StatusFilter as StatusFilter_6a1b0ff87453147e9d6df3aa6aead8e7 } from '.
 import { ConsultationsView as ConsultationsView_0087bfe10040dba05e916566946f64ad } from '../../../components/ConsultationsView'
 import { MessagesView as MessagesView_32e738745c2f8654cd8cc4e4de332924 } from '../../../components/MessagesView'
 import { InviteCompany as InviteCompany_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
+import { WithdrawInvite as WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
 import { CountsLink as CountsLink_4cf402bf2070d57b62510814d90073ab } from '../../../components/CountsView'
 import { LeadsPrivacyLink as LeadsPrivacyLink_819a829a73ed7ec84e8e9f914e8a30a8 } from '../../../components/LeadsPrivacyView'
 import { TOTPProvider as TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
@@ -47,6 +48,7 @@ export const importMap = {
   "/components/ConsultationsView#ConsultationsView": ConsultationsView_0087bfe10040dba05e916566946f64ad,
   "/components/MessagesView#MessagesView": MessagesView_32e738745c2f8654cd8cc4e4de332924,
   "/components/InviteCompany#InviteCompany": InviteCompany_fa48ea6df9c7395fb02256dbba5053b1,
+  "/components/InviteCompany#WithdrawInvite": WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1,
   "/components/CountsView#CountsLink": CountsLink_4cf402bf2070d57b62510814d90073ab,
   "/components/LeadsPrivacyView#LeadsPrivacyLink": LeadsPrivacyLink_819a829a73ed7ec84e8e9f914e8a30a8,
   "payload-totp/rsc#TOTPProvider": TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512,

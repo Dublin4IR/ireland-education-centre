@@ -1102,7 +1102,7 @@
           "Student accounts"
         ],
         "summary": "Download your own data",
-        "description": "One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
+        "description": "Students and company people. One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
         "security": [
           {
             "login": []
@@ -1180,7 +1180,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "This is a company account.",
+            "description": "The request came from a page made for somebody else: reload it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1277,7 +1277,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "This is a company account.",
+            "description": "The request came from a page made for somebody else: reload it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1293,7 +1293,7 @@
             "$ref": "#/components/responses/NotJson"
           }
         },
-        "description": "Saved items, bookings, messages and unsent applications go. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn."
+        "description": "Students and company people. Saved items, bookings, messages and unsent applications go, and so does the person's place in each company. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn. The last company admin is not refused: Sales or Admin then invites a new one."
       }
     },
     "/saved-items": {
@@ -4121,7 +4121,7 @@
           "Leads"
         ],
         "summary": "Find, export or delete what we hold for an email address with no account",
-        "description": "For someone who only sent a quote request or signed up. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company will stay with the company once companies exist.",
+        "description": "For someone who only sent a quote request or signed up. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company someone has joined stay with the company.",
         "security": [
           {
             "login": [],
@@ -4708,8 +4708,8 @@
         "tags": [
           "Company accounts"
         ],
-        "summary": "Remove a person or a waiting invite from your company (company admin)",
-        "description": "Ends the membership only: the person's account stays. The last company admin who has joined cannot be removed.",
+        "summary": "Remove a person or a waiting invite from a company (company admin), or withdraw a waiting invite (Sales or Admin)",
+        "description": "Ends the membership only: the person's account stays. The last company admin who has joined cannot be removed. Sales or Admin, after 2-step, may withdraw only an invite nobody has joined with; its link stops working.",
         "security": [
           {
             "login": []
@@ -4740,7 +4740,7 @@
         },
         "responses": {
           "200": {
-            "description": "Removed.",
+            "description": "Removed, or the invite withdrawn.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4773,7 +4773,7 @@
             }
           },
           "404": {
-            "description": "No such person or invite in your company.",
+            "description": "No such person or invite in your company; for Sales or Admin, no such invite still waiting.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4913,7 +4913,7 @@
           "Company accounts"
         ],
         "summary": "Accept a company invite",
-        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie); without a password they choose one later with 'forgot password'. Someone who has a company account already joins with it and signs in as usual. The link works once.",
+        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie); without a password they choose one later with 'forgot password'. Someone who has a company account already joins with it, is signed out of this browser and signs in as usual. An unconfirmed student account at the address is deleted first (it cannot sign in and owns nothing). The link works once.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -4971,6 +4971,14 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The new account's login cookie, or, for an existing company account, a cleared cookie: whoever was signed in here is signed out.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "400": {
@@ -4984,7 +4992,7 @@
             }
           },
           "409": {
-            "description": "The address has a student account, or is in this company already.",
+            "description": "The address has a confirmed student account, or is in this company already.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5530,7 +5538,10 @@
                 "format": "uuid"
               },
               "kind": {
-                "const": "student"
+                "enum": [
+                  "student",
+                  "company"
+                ]
               },
               "name": {
                 "type": "string"

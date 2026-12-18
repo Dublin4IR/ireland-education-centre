@@ -267,14 +267,16 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   return Response.json({ message: 'Your email address was changed.' })
 })
 
-// Asks for the password, so an open laptop or a stolen session cannot do it. Students only: a company person leaves
-// through Sales, because the company needs an admin (doc 07 7.1).
+// Asks for the password, so an open laptop or a stolen session cannot do it. Students and company people (GDPR erasure):
+// the last company admin is not refused (doc 07 7.1), Sales or Admin then invites a new one from the quote. Staff have
+// no account here, so they get 401.
 const deleteAccount = post('/delete', async (req, body) => {
   const { payload } = req
-  const account = signedInStudent(req)
+  const account = signedIn(req)
   const hash = await checkPassword(payload, account, body.currentPassword)
   if (!(await deletePerson(payload, account.id, { hash }))) throw changedMeanwhile()
-  later(payload, () => payload.sendEmail({ to: account.email, ...emails.accountDeleted(account.name) }))
+  const email = account.kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted
+  later(payload, () => payload.sendEmail({ to: account.email, ...email(account.name) }))
   const cookie = generateExpiredPayloadCookie({
     collectionAuthConfig: payload.collections.accounts.config.auth,
     cookiePrefix: payload.config.cookiePrefix,
@@ -282,10 +284,10 @@ const deleteAccount = post('/delete', async (req, body) => {
   return Response.json({ message: 'Your account was deleted.' }, { headers: { 'Set-Cookie': cookie } })
 })
 
-// One file per call, made on the spot and kept nowhere (D-192). Students only, like deleting: a company person asks staff.
+// One file per call, made on the spot and kept nowhere (D-192). Students and company people, like deleting.
 const exportData = post('/export', async (req, body) => {
   const { payload } = req
-  const account = signedInStudent(req)
+  const account = signedIn(req)
   const { format } = body
   if (format !== 'json' && format !== 'pdf') throw new APIError('Send the format: json or pdf.', 400)
   if (await overLimit(req, '/export', { who: account.id })) return tooMany()

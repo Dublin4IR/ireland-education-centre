@@ -23,14 +23,16 @@ const q = async (text: string, values: unknown[] = []) => (await payload.db.pool
 const ask = { format: 'json', currentPassword: PASSWORD }
 
 describe('download my data', () => {
-  it('needs the password, a known format, and a signed-in student, whatever else the body says', async () => {
+  // Company people too since M10 (GDPR access); before that they got 403.
+  it('needs the password, a known format, and a signed-in person, whatever else the body says', async () => {
     const [s, victim, company] = [await signedIn(payload), await signedIn(payload), await signedIn(payload, { kind: 'company' })]
     for (const currentPassword of ['wrong-password-123', '', undefined, { a: 1 }]) {
       expect((await s.post('/accounts/export', { ...ask, currentPassword })).status).toBe(400)
     }
     for (const format of ['html', '', undefined, ['pdf'], '../pdf']) expect((await s.post('/accounts/export', { ...ask, format })).status).toBe(400)
     expect((await api('POST', '/accounts/export', ask)).status).toBe(401)
-    expect((await company.post('/accounts/export', ask)).status).toBe(403)
+    expect((await company.post('/accounts/export', { ...ask, currentPassword: 'wrong-password-123' })).status).toBe(400)
+    expect((await company.post('/accounts/export', { ...ask, id: victim.id })).json.account.id).toBe(company.id)
     const { json } = await s.post('/accounts/export', { ...ask, id: victim.id, account: victim.id, email: victim.email })
     expect(json.account.id).toBe(s.id)
   })
@@ -41,6 +43,8 @@ describe('download my data', () => {
     await admin.enrol(email)
     expect(await admin.strategy()).toBe('totp')
     expect((await admin.send('POST', '/accounts/export', ask)).status).toBe(401)
+    expect((await admin.send('POST', '/accounts/delete', { currentPassword: PASSWORD })).status).toBe(401) // and deleting, now open to company people
+    expect((await admin.send('GET', '/users/me')).body.user.email).toBe(email)
   })
 
   it('stops after 10 tries an hour for one account, from any address', async () => {
@@ -121,7 +125,7 @@ describe('download my data', () => {
     await newSlot(payload, adviser.id, undefined, s.id)
     await s.post('/messages/send', { body: 'Own words' })
     const { json } = await s.post('/accounts/export', ask)
-    expect(Object.keys(json).slice(2)).toEqual(['account', 'savedItems', 'consultations', 'applications', 'messages', 'quoteRequests', 'signups', 'companies', 'sessions', 'signIns'])
+    expect(Object.keys(json).slice(2)).toEqual(['account', 'savedItems', 'consultations', 'applications', 'messages', 'companies', 'quoteRequests', 'signups', 'sessions', 'signIns'])
     expect(json).toMatchObject({ applications: [{ id, answers: ANSWERS, history: [{}, {}] }], consultations: [{ adviserName: 'adviser' }], messages: { total: 1, newest: [{ text: 'Own words' }] } })
     expect((await s.post('/accounts/export', { ...ask, format: 'pdf' })).status).toBe(200)
   })

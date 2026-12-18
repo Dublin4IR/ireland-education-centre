@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The real button on the quote screen in a fake browser, with a fake fetch. The admin panel's document is a fake too.
-const doc = vi.hoisted(() => ({ id: 'q1' as string | undefined }))
-vi.mock('@payloadcms/ui', () => ({ useDocumentInfo: () => ({ id: doc.id }) }))
-const { InviteCompany } = await import('../src/components/InviteCompany')
+const doc = vi.hoisted(() => ({ id: 'q1' as string | undefined, account: null as string | null }))
+vi.mock('@payloadcms/ui', () => ({
+  useDocumentInfo: () => ({ id: doc.id }),
+  useFormFields: (pick: (c: [Record<string, { value: unknown }>]) => unknown) => pick([{ account: { value: doc.account } }]),
+}))
+const { InviteCompany, WithdrawInvite } = await import('../src/components/InviteCompany')
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let sent: { url: string; body: unknown }[]
@@ -25,10 +28,16 @@ afterEach(async () => {
   box.remove()
   vi.unstubAllGlobals()
   doc.id = 'q1'
+  doc.account = null
 })
 
 const show = () => act(async () => root.render(<InviteCompany />))
-const press = () => act(async () => void box.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+const click = (text: string) =>
+  act(async () => void [...box.querySelectorAll('button')].find((b) => b.textContent === text)!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+const press = async () => {
+  await click('Invite to an account')
+  await click('Yes, send the invite')
+}
 const type = (value: string) =>
   act(async () => {
     const input = box.querySelector('input')!
@@ -49,6 +58,19 @@ it('sends the quote, and the other address only when one is typed', async () => 
   expect(box.querySelector('[role=status]')!.textContent).toContain('on its way')
 })
 
+it('asks first, naming the address; Cancel sends nothing', async () => {
+  await show()
+  await click('Invite to an account')
+  expect(box.textContent).toContain("Email an invite to the quote's address?")
+  await click('Cancel')
+  await type('other@test.invalid')
+  await click('Invite to an account')
+  expect(box.textContent).toContain('Email an invite to other@test.invalid?')
+  await click('Cancel')
+  expect(sent).toEqual([])
+  expect(box.querySelector('button')!.textContent).toBe('Invite to an account')
+})
+
 it("says the server's reason, or that it did not work", async () => {
   await show()
   answer = async () => Response.json({ errors: [{ message: 'This person is in the company already.' }] }, { status: 409 })
@@ -63,4 +85,28 @@ it('shows nothing on a quote not saved yet', async () => {
   doc.id = undefined
   await show()
   expect(box.innerHTML).toBe('')
+})
+
+describe('withdrawing a waiting invite', () => {
+  const showWithdraw = () => act(async () => root.render(<WithdrawInvite />))
+  it('asks, then sends the row; says the reason when refused', async () => {
+    doc.id = 'm1'
+    await showWithdraw()
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    await click('Withdraw the invite')
+    expect(sent).toEqual([])
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await click('Withdraw the invite')
+    expect(sent).toEqual([{ url: '/api/company-members/remove', body: { member: 'm1' } }])
+    expect(box.querySelector('[role=status]')!.textContent).toBe('The invite is withdrawn.')
+    answer = async () => Response.json({ errors: [{ message: 'There is no such person or invite in your company.' }] }, { status: 404 })
+    await click('Withdraw the invite')
+    expect(box.querySelector('[role=alert]')!.textContent).toBe('There is no such person or invite in your company.')
+  })
+  it('is not shown once someone has joined', async () => {
+    doc.id = 'm1'
+    doc.account = 'a1'
+    await showWithdraw()
+    expect(box.innerHTML).toBe('')
+  })
 })

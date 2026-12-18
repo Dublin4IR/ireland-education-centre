@@ -43,6 +43,8 @@ export const CompanyMembers: CollectionConfig = {
     { name: 'inviteTokenHash', type: 'text', unique: true, hidden: true, access: { ...system, read: never } },
     { name: 'inviteExpiresAt', type: 'date', access: system },
     createdAt,
+    // "Withdraw the invite" for Sales and Admin, on a row nobody has joined with. Stores nothing.
+    { name: 'withdrawInvite', type: 'ui', admin: { components: { Field: '/components/InviteCompany#WithdrawInvite' } } },
   ],
 }
 

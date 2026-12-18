@@ -6,10 +6,12 @@ import { companyText as t } from '../text'
 
 export const metadata = { title: t.accept.title }
 
-// The page of the invite link. It only reads: mail scanners open links, so the invite is used by the button.
+// The page of the invite link. It only reads: mail scanners open links, so the invite is used by the button. Accepting
+// signs out whoever is signed in on this browser, so the page says who that is.
 export default async function AcceptPage({ searchParams }: { searchParams: Query }) {
   const token = one((await searchParams).token)
-  const { payload } = await whoIsHere()
+  const { payload, user } = await whoIsHere()
+  const here = user?.email ?? null
   const invite = token ? await inviteFor(payload.db.drizzle, hashToken(token)) : null
   return (
     <>
@@ -23,6 +25,7 @@ export default async function AcceptPage({ searchParams }: { searchParams: Query
             {t.accept.address}: {invite.email}
           </p>
           {invite.has_account ? <p>{t.accept.hasAccount}</p> : null}
+          {here ? <p style={{ overflowWrap: 'anywhere' }}>{t.accept.signedInAs(here)}</p> : null}
           <AcceptForm token={token} hasAccount={invite.has_account} />
         </>
       )}

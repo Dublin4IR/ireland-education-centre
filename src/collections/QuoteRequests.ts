@@ -57,7 +57,12 @@ export const QuoteRequests: CollectionConfig = {
     // Set when Sales invites the company (src/companies/endpoints.ts). The quote then stays with the company (D-162).
     { name: 'company', type: 'relationship', relationTo: 'companies', access: system },
     // IEC's reply, which the company admin reads on the company page next to the status. Sales and Admin write it.
-    { name: 'companyNote', type: 'textarea', maxLength: 2000 },
+    {
+      name: 'companyNote',
+      type: 'textarea',
+      maxLength: 2000,
+      admin: { description: "The company's own admins read this note, as written, on their company page. Keep anything meant only for IEC out of it." },
+    },
     // "Invite to an account" (system design 4.4). Stores nothing; the endpoint checks Sales or Admin and 2-step.
     { name: 'inviteCompany', type: 'ui', admin: { components: { Field: '/components/InviteCompany#InviteCompany' } } },
   ],

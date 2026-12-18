@@ -154,10 +154,10 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       total,
       newest: messages.map((m) => ({ from: m.own ? 'you' : 'iec', senderName: m.staff, sentAt: iso(m.created_at), readAt: iso(m.read_at), text: m.body })),
     },
-    // Doc 07 7.2 step 7, after the messages: the same address, a confirmed student only.
+    companies: companies.map((c) => ({ company: c.name, role: c.member_role, since: iso(c.created_at) })), // step 4, like the messages
+    // Doc 07 7.2 step 7: the same address, a confirmed student only.
     quoteRequests: { total: quoteTotal, newest: leads.quoteRequests },
     signups: leads.signups,
-    companies: companies.map((c) => ({ company: c.name, role: c.member_role, since: iso(c.created_at) })),
     sessions: a.sessions.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),
     signIns: { total: a.sign_ins_total, newest: a.sign_ins.map((s) => ({ at: iso(s.at), success: s.success })) },
   }

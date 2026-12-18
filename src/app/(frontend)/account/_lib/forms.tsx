@@ -231,10 +231,11 @@ export const DownloadForm = () => (
   </Form>
 )
 
-export const DeleteAccountForm = () => (
+// `ask`: the question before it goes; the company pages have their own.
+export const DeleteAccountForm = ({ ask = text.profile.removeAsk }: { ask?: string }) => (
   <Form
     button={text.profile.removeButton}
-    ask={() => text.profile.removeAsk}
+    ask={() => ask}
     run={(d) => andForget(call('/accounts/delete', { currentPassword: d.get('currentPassword') }))}
     go="/account/sign-in?done=account-deleted"
   >
