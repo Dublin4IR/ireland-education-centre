@@ -1,6 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import { randomBytes } from 'node:crypto'
-import { APIError, createLocalReq, Forbidden, generatePayloadCookie, loginOperation, UnauthorizedError, type PayloadRequest } from 'payload'
+import { APIError, createLocalReq, Forbidden, generateExpiredPayloadCookie, generatePayloadCookie, loginOperation, UnauthorizedError, type PayloadRequest } from 'payload'
 import { totpAccess } from 'payload-totp'
 import { accountId, hasRole } from '../access'
 import { emailError, invalid, post, refuseOtherPage, tooMany } from '../accounts/endpoints'
@@ -37,10 +37,16 @@ const companyPerson = (req: PayloadRequest): Account => {
 const noSuch = () => new APIError('There is no such person or invite in your company.', 404)
 const onlyAdmins = () => new APIError('Only a company admin can do this.', 403)
 const lastAdmin = () => new APIError('A company needs at least one company admin. Make someone else a company admin first.', 409)
+const studentThere = () =>
+  new APIError('This email address has a student account, so it cannot join a company. Ask for an invite to another address.', 409)
 const badLink = () => new APIError('This link does not work any more. Ask for a new invite.', 400)
 
-// Locks the company row: from here until the commit, nobody else changes who is admin there.
-const lockCompany = (tx: Db, company: string) => tx.execute(sql`SELECT 1 FROM companies WHERE id = ${company} FOR UPDATE`)
+// Locks the company row: from here until the commit, nobody else changes who is admin there. Outside a transaction the
+// lock would end with the statement, so it refuses: only a drizzle transaction has `rollback`.
+export const lockCompany = async (tx: Db, company: string) => {
+  if (!('rollback' in tx)) throw new Error('lockCompany must run inside a transaction')
+  await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${company} FOR UPDATE`)
+}
 const mustBeAdmin = async (tx: Db, company: string, me: string) => {
   const role = await roleIn(tx, company, me)
   if (!role) throw noSuch()
@@ -146,10 +152,16 @@ const adminsLeft = async (tx: Db, company: string) =>
   (await tx.execute<{ n: number }>(sql`
     SELECT count(*)::int AS n FROM company_members WHERE company_id = ${company} AND member_role = 'company_admin' AND account_id IS NOT NULL`)).rows[0].n
 
-// Ends the membership only. The person's account stays (it is deleted after 24 months unused, M11).
+// Ends the membership only. The person's account stays (it is deleted after 24 months unused, M11). Sales or Admin may
+// withdraw only an invite nobody has joined with: one statement, so an accept at the same moment wins or loses whole.
 const remove = post('/remove', async (req, body) => {
-  const me = companyPerson(req)
   const member = idOf(body.member, 'person')
+  if (await isSales(req)) {
+    const { rowCount } = await req.payload.db.drizzle.execute(sql`DELETE FROM company_members WHERE id = ${member} AND account_id IS NULL`)
+    if (!rowCount) throw noSuch()
+    return Response.json({ message: 'The invite is withdrawn. Its link no longer works.' })
+  }
+  const me = companyPerson(req)
   await req.payload.db.drizzle.transaction(async (tx) => {
     const target = await lockAsAdmin(tx, me.id, member)
     if (target.joined && target.member_role === 'company_admin' && (await adminsLeft(tx, target.company)) <= 1) throw lastAdmin()
@@ -173,17 +185,19 @@ const setRole = post('/set-role', async (req, body) => {
 
 // The link proves the address. A new person gets an account and is signed in at once (one click); the password is
 // optional, and without one they sign in later through "forgot password". Someone who already has a company account
-// joins with it and signs in with their own password. A student account cannot join a company. The link works once.
+// joins with it and signs in with their own password. A confirmed student account cannot join a company; an unconfirmed
+// one at that address is deleted, as the unconfirmed-accounts job would (src/jobs/cleanUp.ts): it cannot sign in and owns
+// nothing, and the link proves the address. Whoever was signed in on this browser is signed out. The link works once.
 const accept = post('/accept', async (req, body) => {
   const { payload } = req
   const token = typeof body.token === 'string' ? body.token : ''
   const hash = hashToken(token)
   const waiting = token ? await inviteFor(payload.db.drizzle, hash) : null
   if (!waiting) throw badLink()
-  const existing = await payload.db.findOne<Account>({ collection: 'accounts', where: { email: { equals: waiting.email } } })
-  if (existing && existing.kind !== 'company') {
-    throw new APIError('This email address has a student account, so it cannot join a company. Ask for an invite to another address.', 409)
-  }
+  const found = await payload.db.findOne<Account>({ collection: 'accounts', where: { email: { equals: waiting.email } } })
+  if (found && found.kind !== 'company' && found._verified) throw studentThere()
+  const existing = found?.kind === 'company' ? found : null
+  const unconfirmed = found && !existing ? found.id : null
   const given = body.password === undefined || body.password === null || body.password === '' ? null : body.password
   invalid({
     name: existing ? null : nameError(body.name),
@@ -202,6 +216,13 @@ const accept = post('/accept', async (req, body) => {
       WHERE invite_token_hash = ${hash} AND invite_expires_at > now() AND account_id IS NULL RETURNING id, company_id, member_role`)
     const [m] = rows
     if (!m) throw badLink()
+    if (unconfirmed) {
+      await tx.execute(sql`
+        WITH gone AS (DELETE FROM accounts WHERE id = ${unconfirmed} AND kind = 'student' AND _verified = false RETURNING id)
+        DELETE FROM signin_log WHERE account_id IN (SELECT id FROM gone)`)
+      // Confirmed meanwhile: the address is theirs after all.
+      if ((await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${unconfirmed}`)).rowCount) throw studentThere()
+    }
     const account =
       existing?.id ??
       (
@@ -224,7 +245,10 @@ const accept = post('/accept', async (req, body) => {
     throw err
   }
 
-  if (existing) return Response.json({ message: 'You joined the company. Sign in with your own password.', signedIn: false })
+  if (existing) {
+    const gone = generateExpiredPayloadCookie({ collectionAuthConfig: payload.collections.accounts.config.auth, cookiePrefix: payload.config.cookiePrefix })
+    return Response.json({ message: 'You joined the company. Sign in with your own password.', signedIn: false }, { headers: { 'Set-Cookie': gone } })
+  }
   // Through Payload's login, so the session, the sign-in log and the last sign-in date are the usual ones.
   const { token: session } = await loginOperation({ collection: payload.collections.accounts, data: { email: waiting.email, password }, req })
   const cookie = generatePayloadCookie({ collectionAuthConfig: payload.collections.accounts.config.auth, cookiePrefix: payload.config.cookiePrefix, token: session! })

@@ -1,14 +1,17 @@
 import type { TaskConfig } from 'payload'
+import { deleteExpiredInvites } from '../companies/data'
 import { deleteOldLeads, TooManyToDelete } from '../leads/data'
 import { leadEmails } from '../leads/emails'
 
 // Daily 03:00 (system design 5). The rules are in deleteOldLeads. A run over the cap deletes nothing, emails every active
 // Admin the counts (no names), and fails, so Vercel shows it. No retries: the five-minute queue run would send the same
-// email again and again; tomorrow's run looks again.
+// email again and again; tomorrow's run looks again. Expired company invites go first and are not capped: each one is
+// a link that ended over a week ago, and a paused leads run must not keep them.
 export const deleteOldLeadsTask: TaskConfig<'delete-old-leads'> = {
   slug: 'delete-old-leads',
   retries: 0,
   handler: async ({ req: { payload } }) => {
+    await deleteExpiredInvites(payload.db.drizzle)
     try {
       await deleteOldLeads(payload)
     } catch (error) {

@@ -5,7 +5,9 @@ import { createHash } from 'node:crypto'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { Db } from '../src/consultations/slots'
-import { inviteFor, membersOf, membershipsOf, quotesOf, roleIn } from '../src/companies/data'
+import { sql } from '@payloadcms/db-postgres'
+import { deleteExpiredInvites, inviteFor, membersOf, membershipsOf, quotesOf, roleIn } from '../src/companies/data'
+import { notKeptByCompany } from '../src/leads/data'
 import { payloadInstance } from './helpers'
 
 // The company home and the member list (M10): at most 100 ms and a few pages each, on many years of use: 2,000 companies
@@ -40,6 +42,10 @@ it('the company home, the member list and the invite page stay within 100 ms and
       INSERT INTO quote_requests (company_name, contact_name, email, topic, company_id, company_note, created_at)
       SELECT 'Q', 'Sam', 'q-' || g || '@test.invalid', 'Other', CASE WHEN g % 2 = 0 THEN (SELECT id FROM companies ORDER BY name OFFSET (g % 2000) LIMIT 1) END,
         repeat('n', 500), now() - g * interval '1 hour' FROM generate_series(1, 50000) g`)
+    // One invite per company whose link ended 8 days ago, for the daily job.
+    await c.query(`
+      INSERT INTO company_members (company_id, invite_email, member_role, invite_token_hash, invite_expires_at)
+      SELECT id, 'ended-' || id || '@test.invalid', 'member', md5('e' || id), now() - interval '8 days' FROM companies`)
     await c.query(`UPDATE quote_requests SET company_id = $1 WHERE id IN (SELECT id FROM quote_requests WHERE company_id IS NULL LIMIT 200)`, [big])
     for (const t of TABLES) await c.query(`ANALYZE ${t}`)
     const admin = (await c.query(`SELECT account_id FROM company_members WHERE company_id = $1 AND member_role = 'company_admin' LIMIT 1`, [big])).rows[0].account_id as string
@@ -69,6 +75,10 @@ it('the company home, the member list and the invite page stay within 100 ms and
       ["a company's people", 400, 320, (db) => membersOf(db, big, admin)],
       ['a role in a company', 8, 1, (db) => roleIn(db, big, admin)],
       ['the invite page', 12, 1, (db) => inviteFor(db, md5(1))],
+      // The daily leads job, once a day: the same rule as its delete, read (a whole pass over the table, about 3,700 pages
+      // here); and the expired invites (rows: a delete reports none). Measured 18 Dec 2026: 3,959 and 2,051 pages.
+      ['old quotes no joined company keeps', 5000, 20000, (db) => db.execute(sql`SELECT id FROM quote_requests WHERE ${notKeptByCompany} AND created_at < now() - interval '1 year'`)],
+      ['the expired invites', 3000, 0, (db) => deleteExpiredInvites(db)],
     ]
     const measured: Record<string, { pages: number; rows: number; ms: number }> = {}
     for (const [name, , , run] of cases) measured[name] = await measure(run)
@@ -84,6 +94,7 @@ it('the company home, the member list and the invite page stay within 100 ms and
       for (const run of runs) await run(real)
       return performance.now() - started
     }
+    expect((await c.query(`SELECT count(*)::int AS n FROM company_members WHERE invite_expires_at < now()`)).rows[0].n).toBe(0)
     expect(await page((db) => membershipsOf(db, admin), (db) => quotesOf(db, big))).toBeLessThan(100)
     expect(await page((db) => membershipsOf(db, admin), (db) => membersOf(db, big, admin))).toBeLessThan(100)
   } finally {

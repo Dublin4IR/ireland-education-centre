@@ -1,12 +1,13 @@
 import { createLocalReq, type Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fakeMail, newAccount, newEmail, PASSWORD, settle, signUpBody, waiting } from './accounts.helpers'
+import { api, fakeMail, newAccount, newEmail, PASSWORD, settle, signUpBody, waiting } from './accounts.helpers'
 import { staffBrowser } from './applications.helpers'
 import { accept, linkFor, newCompany, newQuote, q, waitingInvite } from './companies.helpers'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { deletePerson } from '../src/accounts/deletePerson'
 import { exportPerson } from '../src/accounts/exportPerson'
+import { lockCompany } from '../src/companies/endpoints'
 import { deleteOldLeads, eraseLeadsOf } from '../src/leads/data'
 import type { Account } from '../src/payload-types'
 
@@ -146,6 +147,40 @@ describe('a company from its quote', () => {
     expect(await q(payload, 'SELECT invite_token_hash IS NOT NULL AS waiting FROM company_members WHERE invite_email = $1', [email])).toEqual([{ waiting: true }])
   })
 
+  it('an unconfirmed student account at the address does not block: accepting deletes it and makes a company account', async () => {
+    const { company, admin } = await newCompany(payload, mail, sales)
+    const { email, id } = await newAccount(payload, { _verified: false })
+    await q(payload, `INSERT INTO signin_log (account_id, success) VALUES ($1, false)`, [id])
+    expect((await admin.send('POST', '/company-members/invite', { company, email, role: 'member' })).status).toBe(200)
+    await settle()
+    const joined = await accept(mail, email, { name: 'Real Owner', password: 'a-new-password-12' })
+    expect(joined.id).not.toBe('')
+    expect(await q(payload, 'SELECT kind, _verified FROM accounts WHERE email = $1', [email])).toEqual([{ kind: 'company', _verified: true }])
+    expect(await q(payload, 'SELECT 1 FROM accounts WHERE id = $1', [id])).toEqual([])
+    expect(await q(payload, 'SELECT 1 FROM signin_log WHERE account_id = $1', [id])).toEqual([]) // owned nothing else
+    expect(await q(payload, 'SELECT member_role FROM company_members WHERE account_id = $1', [joined.id])).toEqual([{ member_role: 'member' }])
+  })
+
+  it('a student who confirms between the page check and the claim keeps the address; the invite is not used up', async () => {
+    const { company, admin } = await newCompany(payload, mail, sales)
+    const { email, id } = await newAccount(payload, { _verified: false })
+    expect((await admin.send('POST', '/company-members/invite', { company, email, role: 'member' })).status).toBe(200)
+    await settle()
+    const real = payload.db.findOne.bind(payload.db)
+    const spy = vi.spyOn(payload.db, 'findOne').mockImplementationOnce(async (args) => {
+      const found = await real(args)
+      await q(payload, 'UPDATE accounts SET _verified = true WHERE id = $1', [id])
+      return found
+    })
+    try {
+      expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'X' })).status).toBe(409)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await q(payload, 'SELECT kind, _verified FROM accounts WHERE id = $1', [id])).toEqual([{ kind: 'student', _verified: true }])
+    expect(await q(payload, 'SELECT invite_token_hash IS NOT NULL AS waiting FROM company_members WHERE invite_email = $1', [email])).toEqual([{ waiting: true }])
+  })
+
   it('a refused account create leaves the invite waiting (one transaction)', async () => {
     const { company, admin } = await newCompany(payload, mail, sales)
     const { email } = await waitingInvite(payload, admin, company)
@@ -160,6 +195,74 @@ describe('a company from its quote', () => {
   })
 })
 
+describe("a company person's own account (GDPR)", () => {
+  it('downloads their data, JSON and PDF, from the company pages; the Companies part comes with the messages (step 4)', async () => {
+    const { admin } = await newCompany(payload, mail, sales, { companyName: 'Download Ltd' })
+    const page = { 'x-iec-student': admin.id }
+    const res = await admin.fetch('POST', '/accounts/export', JSON.stringify({ format: 'json', currentPassword: 'x' }), page)
+    expect(res.status).toBe(400) // joined without a password: none works until "forgot password"
+    const withPassword = await newCompanyPerson()
+    const json = await (await withPassword.browser.fetch('POST', '/accounts/export', JSON.stringify({ format: 'json', currentPassword: PASSWORD }), { 'x-iec-student': withPassword.id })).json()
+    expect(Object.keys(json).indexOf('companies')).toBe(Object.keys(json).indexOf('messages') + 1)
+    expect(json.companies).toEqual([{ company: 'Password Ltd', role: 'company_admin', since: expect.any(String) }])
+    const pdf = await withPassword.browser.fetch('POST', '/accounts/export', JSON.stringify({ format: 'pdf', currentPassword: PASSWORD }), { 'x-iec-student': withPassword.id })
+    expect([pdf.status, pdf.headers.get('content-type')]).toEqual([200, 'application/pdf'])
+  })
+
+  it('the last company admin may delete their account: the company and its quote stay, the email says so', async () => {
+    const { browser, id, email, company, quote } = await newCompanyPerson()
+    expect((await browser.send('POST', '/accounts/change-password', { currentPassword: PASSWORD, newPassword: 'a-changed-password-56' })).status).toBe(200)
+    expect((await browser.send('POST', '/accounts/delete', { currentPassword: 'a-changed-password-56' })).status).toBe(200)
+    await settle()
+    expect(await q(payload, 'SELECT 1 FROM accounts WHERE id = $1', [id])).toEqual([])
+    expect(await q(payload, 'SELECT 1 FROM company_members WHERE company_id = $1 AND account_id IS NOT NULL', [company])).toEqual([])
+    expect(await q(payload, 'SELECT company_id FROM quote_requests WHERE id = $1', [quote])).toEqual([{ company_id: company }])
+    const sent = mail.findLast((m) => m.to === email)!
+    expect(sent.subject).toBe('Your account was deleted')
+    expect(sent.html).toContain('your place in each company')
+    expect(sent.html).not.toContain('saved courses')
+    // Sales invites a new company admin from the same quote.
+    expect((await sales.send('POST', '/company-members/invite-from-quote', { quote, email: newEmail() })).status).toBe(200)
+  })
+})
+
+it('the company lock refuses the plain connection and works in a real transaction', async () => {
+  const { company } = await newCompany(payload, mail, sales)
+  await expect(lockCompany(payload.db.drizzle as never, company)).rejects.toThrow('inside a transaction')
+  await payload.db.drizzle.transaction((tx) => lockCompany(tx, company))
+})
+
+describe('expired invites', () => {
+  // Through the job's own route, as Vercel starts it. Its status is the leads part's (whose cap other files' old quotes
+  // may reach); the invites go first either way.
+  const run = () => {
+    vi.stubEnv('CRON_SECRET', 'fake-cron-secret-1234')
+    return api('POST', '/jobs/delete-old-leads', undefined, { headers: { authorization: 'Bearer fake-cron-secret-1234' } })
+  }
+  it('the daily leads job deletes invites whose link ended more than 7 days ago, and nothing else', async () => {
+    const { company, admin, adminRow, memberRow } = await newCompany(payload, mail, sales)
+    const old = await waitingInvite(payload, admin, company)
+    const recent = await waitingInvite(payload, admin, company)
+    const fresh = await waitingInvite(payload, admin, company)
+    await q(payload, `UPDATE company_members SET invite_expires_at = now() - interval '8 days' WHERE id = $1`, [old.row])
+    await q(payload, `UPDATE company_members SET invite_expires_at = now() - interval '6 days' WHERE id = $1`, [recent.row])
+    await q(payload, `UPDATE company_members SET created_at = now() - interval '5 years' WHERE id = ANY($1)`, [[adminRow, memberRow]]) // joined rows never go
+    await run()
+    const left = (await q(payload, 'SELECT id FROM company_members WHERE company_id = $1', [company])).map((r) => r.id).sort()
+    expect(left).toEqual([adminRow, memberRow, recent.row, fresh.row].sort())
+  })
+})
+
+// A company admin who chose a password when accepting.
+const newCompanyPerson = async () => {
+  const quote = await newQuote(payload, { companyName: 'Password Ltd' })
+  expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })).status).toBe(200)
+  await settle()
+  const browser = await accept(mail, quote.email, { name: 'Pat Test', password: PASSWORD })
+  const [{ company_id: company }] = await q(payload, 'SELECT company_id FROM quote_requests WHERE id = $1', [quote.id])
+  return { browser, id: browser.id, email: quote.email, company: company as string, quote: quote.id }
+}
+
 const tokenOf = (html: string) => html.match(/token=([0-9a-f]+)/)![1]
 
 describe('deleting and exporting a person', () => {
@@ -173,11 +276,16 @@ describe('deleting and exporting a person', () => {
     expect(await q(payload, 'SELECT company_id FROM quote_requests WHERE id = $1', [quote.id])).toEqual([{ company_id: company }])
   })
 
-  it("a confirmed student's delete and the privacy tool leave a quote that became a company", async () => {
+  it("a confirmed student's delete and the privacy tool leave a quote that became a company someone joined, and only that", async () => {
     const student = await newAccount(payload)
     await newQuote(payload, { email: student.email }) // deleted with the account
+    const invitedOnly = await newQuote(payload, { email: student.email }) // invited, nobody joined: deleted too
+    expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: invitedOnly.id, email: newEmail() })).status).toBe(200)
     const kept = await newQuote(payload, { email: student.email })
-    expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: kept.id, email: newEmail() })).status).toBe(200)
+    const joiner = newEmail()
+    expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: kept.id, email: joiner })).status).toBe(200)
+    await settle()
+    await accept(mail, joiner)
     expect(await deletePerson(payload, student.id)).toBe(true)
     expect(await q(payload, 'SELECT id FROM quote_requests WHERE email = $1', [student.email])).toEqual([{ id: kept.id }])
     await newQuote(payload, { email: student.email }) // deleted by the privacy tool
@@ -185,16 +293,25 @@ describe('deleting and exporting a person', () => {
     expect((await q(payload, 'SELECT id FROM quote_requests WHERE email = $1', [student.email])).map((r) => r.id)).toEqual([kept.id])
   })
 
-  it('the leads job keeps old quotes that became a company, answered or not', async () => {
+  it('the leads job keeps old quotes that became a company someone joined, answered or not; an invite nobody accepted keeps nothing', async () => {
     const months = (await payload.findGlobal({ slug: 'retention-settings' })).leadsMonths
     const old = `now() - make_interval(months => ${months + 1})`
-    const make = async (status: string, company: boolean) => {
+    const make = async (status: string, company: 'joined' | 'invited' | false) => {
       const { id } = await newQuote(payload)
-      if (company) expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: id, email: newEmail() })).status).toBe(200)
+      const to = newEmail()
+      if (company) expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: id, email: to })).status).toBe(200)
+      await settle()
+      if (company === 'joined') await accept(mail, to)
       await q(payload, `UPDATE quote_requests SET status = $2::text::enum_quote_requests_status, created_at = ${old}, acted_on = CASE WHEN $2::text = 'new' THEN NULL ELSE ${old} END WHERE id = $1`, [id, status])
       return id
     }
-    const ids = { answered: await make('won', true), unanswered: await make('new', true), gone: await make('won', false), goneToo: await make('new', false) }
+    const ids = {
+      answered: await make('won', 'joined'),
+      unanswered: await make('new', 'joined'),
+      gone: await make('won', false),
+      goneToo: await make('new', false),
+      invitedOnly: await make('won', 'invited'),
+    }
     await deleteOldLeads(payload)
     const left = (await q(payload, 'SELECT id FROM quote_requests WHERE id = ANY($1)', [Object.values(ids)])).map((r) => r.id)
     expect(left.sort()).toEqual([ids.answered, ids.unanswered].sort())

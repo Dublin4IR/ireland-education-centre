@@ -1,6 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 import { freeBookings, tellFreed } from '../consultations/slots'
+import { notKeptByCompany } from '../leads/data'
 
 // The one way to delete a person (doc 07 7.2). Papers join it with their table, in the order given there;
 // test/security.deleteAccount.test.ts fails until they do.
@@ -32,9 +33,10 @@ export const deletePerson = async (payload: Payload, id: string, { hash = null }
     // Not refused for the last company admin (doc 07 7.1): Sales or Admin then invites a new one from the quote.
     await tx.execute(sql`DELETE FROM company_members WHERE account_id = ${id}`)
     // Step 7: quotes and sign-ups with this address, only for a student who confirmed it, so that opening an account
-    // with someone else's address cannot delete their sign-ups. Company accounts leave their quotes (D-153).
+    // with someone else's address cannot delete their sign-ups. Company accounts leave their quotes (D-153), and
+    // so does a student for a quote that became a company someone joined.
     const address = sql`(SELECT lower(email) FROM accounts WHERE id = ${id} AND kind = 'student' AND _verified = true)`
-    await tx.execute(sql`DELETE FROM quote_requests WHERE email = ${address} AND company_id IS NULL`)
+    await tx.execute(sql`DELETE FROM quote_requests WHERE email = ${address} AND ${notKeptByCompany}`)
     await tx.execute(sql`DELETE FROM signups WHERE email = ${address}`)
     await tx.execute(sql`DELETE FROM accounts WHERE id = ${id}`) // its sessions go with it
     return bookings

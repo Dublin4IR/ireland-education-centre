@@ -53,8 +53,18 @@ export const roleIn = async (db: Db, company: string, account: string): Promise<
     SELECT member_role FROM company_members WHERE company_id = ${company} AND account_id = ${account}`)).rows[0]?.member_role ?? null
 
 // What the invite page shows before the button is pressed. Reads only: mail scanners open the link too.
+// `has_account`: one that signs in with its own password. An unconfirmed student account at the address does not count:
+// accepting deletes it (src/companies/endpoints.ts).
 export const inviteFor = async (db: Db, hash: string) =>
   (await db.execute<{ company: string; email: string; has_account: boolean }>(sql`
-    SELECT c.name AS company, m.invite_email AS email, EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email) AS has_account
+    SELECT c.name AS company, m.invite_email AS email, EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email AND (a.kind = 'company' OR a._verified)) AS has_account
     FROM company_members m JOIN companies c ON c.id = m.company_id
     WHERE m.invite_token_hash = ${hash} AND m.invite_expires_at > now() AND m.account_id IS NULL`)).rows[0] ?? null
+
+// Part of the daily leads job (src/jobs/leads.ts). An invite nobody used holds an address that nobody proved: it goes
+// a week after its link ended, so the company admin still sees it as ended for a while and can send it again.
+export const EXPIRED_INVITE_GRACE_DAYS = 7
+export const deleteExpiredInvites = async (db: Db, now = new Date()) =>
+  (await db.execute(sql`
+    DELETE FROM company_members WHERE account_id IS NULL
+      AND invite_expires_at < ${now.toISOString()}::timestamptz - make_interval(days => ${EXPIRED_INVITE_GRACE_DAYS})`)).rowCount ?? 0
