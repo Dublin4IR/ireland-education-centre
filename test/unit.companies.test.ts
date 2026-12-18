@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
+import { nextFor } from '../src/app/(frontend)/account/_lib/next'
 import { companyText } from '../src/app/(frontend)/account/company/text'
 import { hashToken } from '../src/companies/data'
 import { INVITE_DAYS, inviteEmail } from '../src/companies/emails'
@@ -22,4 +23,15 @@ it('only the SHA-256 of an invite link is stored', () => {
 it('every Sales status has words for the company', () => {
   expect(Object.keys(companyText.statuses).sort()).toEqual(['contacted', 'lost', 'new', 'won'])
   expect(companyText.accept.intro('<b>X</b>')).toBe('You are invited to the company account of <b>X</b>.') // React escapes it on the page
+})
+
+it('after signing in, company people go to their pages and students never to those', () => {
+  expect(nextFor('company', '/account')).toBe('/account/company')
+  expect(nextFor('company', '/account/applications')).toBe('/account/company')
+  expect(nextFor('company', '/account/company/members?company=x')).toBe('/account/company/members?company=x')
+  expect(nextFor('student', '/account/company')).toBe('/account')
+  expect(nextFor('student', '/account/company/members?company=x')).toBe('/account')
+  expect(nextFor('student', '/account/companyish')).toBe('/account/companyish')
+  expect(nextFor('student', '/account/saved')).toBe('/account/saved')
+  expect(nextFor(undefined, '/account/saved')).toBe('/account/saved')
 })

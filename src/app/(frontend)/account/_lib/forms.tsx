@@ -5,7 +5,7 @@ import { useEffect, type ReactNode } from 'react'
 import { ENGLISH, PAYMENT, type Answers } from '../../../../applications/answers'
 import { call, Field, Form, Trap, type Answer } from './Form'
 import { dayIn, timeIn, useZone, ZoneNote } from './Time'
-import { forget, recall, remember, withNext } from './next'
+import { forget, nextFor, recall, remember, withNext } from './next'
 import { text } from './text'
 
 // The forms of the account pages. Each sends JSON to one endpoint of openapi.json.
@@ -121,8 +121,7 @@ export const SignInForm = ({ next }: { next: string }) => (
     open
     button={text.signIn.button}
     run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
-    // A company person has no student pages: their own are under /account/company.
-    go={(answer) => ((answer.user as { kind?: string } | undefined)?.kind === 'company' && !next.startsWith('/account/company') ? '/account/company' : next)}
+    go={(answer) => nextFor((answer.user as { kind?: string } | undefined)?.kind, next)}
     onError={
       <>
         <p>{text.signIn.paused}</p>

@@ -220,6 +220,22 @@ describe('invite links', () => {
     expect((await tryLink(third)).status).toBe(200)
   })
 
+  it('a link that runs out between the page check and the claim is refused all the same', async () => {
+    const { email, row } = await waitingInvite(payload, a.admin, a.company)
+    const look = payload.db.findOne.bind(payload.db)
+    // The account lookup sits between the two: the invite expires right there.
+    const spy = vi.spyOn(payload.db, 'findOne').mockImplementationOnce(async (args) => {
+      await q(payload, `UPDATE company_members SET invite_expires_at = now() - interval '1 second' WHERE id = $1`, [row])
+      return look(args)
+    })
+    try {
+      expect((await tryLink(linkFor(mail, email))).status).toBe(400)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await q(payload, 'SELECT count(*)::int AS n FROM accounts WHERE email = $1', [email])).toEqual([{ n: 0 }])
+  })
+
   it('a removed invite is refused', async () => {
     const { email, row } = await waitingInvite(payload, a.admin, a.company)
     expect((await a.admin.send('POST', '/company-members/remove', { member: row })).status).toBe(200)
@@ -377,6 +393,14 @@ describe('the company pages', () => {
     for (const who of ['member', 'other company admin'] as Who[]) expect((await ask(people[who], path)).status, who).toBe(404)
     for (const who of ['anonymous', 'student', 'sales'] as Who[]) expect((await ask(people[who], path)).redirect, who).toBe(back(path))
     for (const bad of ['', 'x', crypto.randomUUID(), `${a.company}&company=${b.company}`]) expect((await ask(a.admin, `/account/company/members?company=${bad}`)).status, bad).toBe(404)
+  })
+
+  it('a student sent to sign in from a company page is not sent back there (no loop)', async () => {
+    for (const path of ['/account/company', `/account/company/members?company=${a.company}`]) {
+      const first = (await ask(people.student, path)).redirect!
+      expect(first).toBe(back(path))
+      expect((await ask(people.student, first)).redirect, path).toBe('/account')
+    }
   })
 
   it('the sign-in page sends a signed-in company person on to their pages', async () => {
