@@ -268,8 +268,8 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
 })
 
 // Asks for the password, so an open laptop or a stolen session cannot do it. Students and company people (GDPR erasure):
-// the last company admin is not refused (doc 07 7.1), Sales or Admin then invites a new one from the quote. Staff have
-// no account here, so they get 401.
+// the last company admin is not refused (doc 07 7.1). Sales or Admin can invite a new one from the quote while it is
+// kept: once nobody is in the company, the leads job treats it like any quote. Staff have no account here, so they get 401.
 const deleteAccount = post('/delete', async (req, body) => {
   const { payload } = req
   const account = signedIn(req)

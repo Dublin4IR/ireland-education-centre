@@ -221,8 +221,20 @@ describe("a company person's own account (GDPR)", () => {
     expect(sent.subject).toBe('Your account was deleted')
     expect(sent.html).toContain('your place in each company')
     expect(sent.html).not.toContain('saved courses')
-    // Sales invites a new company admin from the same quote.
+    // Sales invites a new company admin from the same quote, while it is kept.
     expect((await sales.send('POST', '/company-members/invite-from-quote', { quote, email: newEmail() })).status).toBe(200)
+  })
+
+  it('once nobody is in the company, an old quote of it goes with the leads job like any other', async () => {
+    const { browser, company, quote } = await newCompanyPerson()
+    const months = (await payload.findGlobal({ slug: 'retention-settings' })).leadsMonths
+    await q(payload, `UPDATE quote_requests SET created_at = now() - make_interval(months => ${months + 1}) WHERE id = $1`, [quote])
+    await deleteOldLeads(payload)
+    expect(await q(payload, 'SELECT 1 FROM quote_requests WHERE id = $1', [quote])).toHaveLength(1) // someone is in it
+    expect((await browser.send('POST', '/accounts/delete', { currentPassword: PASSWORD })).status).toBe(200)
+    await deleteOldLeads(payload)
+    expect(await q(payload, 'SELECT 1 FROM quote_requests WHERE id = $1', [quote])).toEqual([])
+    expect(await q(payload, 'SELECT 1 FROM companies WHERE id = $1', [company])).toHaveLength(1) // the company row stays, without people
   })
 })
 

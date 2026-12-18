@@ -24,7 +24,7 @@ export const companyText = {
     download: 'Download my data',
     downloadIntro: 'A copy of what we hold about you: your account, your sign-ins and the companies you are in. It is made now and not kept.',
     remove: 'Delete my account',
-    removeIntro: 'This is final and happens at once. It deletes your account, the record of your sign-ins and your place in each company. The quote requests stay with the company. If you are its only company admin, IEC can invite a new one.',
+    removeIntro: "This is final and happens at once. It deletes your account, the record of your sign-ins and your place in each company. The company's quote requests stay while someone is still in the company; after that they are kept only as long as any quote request. If you are its only company admin, ask IEC to invite another one first.",
     removeAsk: 'Delete your account now? You leave every company you are in. This cannot be undone.',
   },
   // What IEC's Sales status means to the company.

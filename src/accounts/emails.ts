@@ -85,7 +85,7 @@ export const emails = {
     subject: 'Your account was deleted',
     html: page(
       hello(name),
-      'Your account, the record of your sign-ins and your place in each company were deleted, as asked. The quote requests stay with the company.',
+      "Your account, the record of your sign-ins and your place in each company were deleted, as asked. The company's quote requests stay while someone is still in it.",
       'If it was not you, contact us.',
     ),
   }),

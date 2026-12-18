@@ -1293,7 +1293,7 @@
             "$ref": "#/components/responses/NotJson"
           }
         },
-        "description": "Students and company people. Saved items, bookings, messages and unsent applications go, and so does the person's place in each company. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn. The last company admin is not refused: Sales or Admin then invites a new one."
+        "description": "Students and company people. Saved items, bookings, messages and unsent applications go, and so does the person's place in each company. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn. The last company admin is not refused. A company's quote requests stay while someone is still in it; after that they are kept only as long as any quote request."
       }
     },
     "/saved-items": {
