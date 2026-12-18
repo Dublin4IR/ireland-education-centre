@@ -20,12 +20,12 @@ export class PasswordIsRight extends Error {}
 // One answer for every form that takes an email, whether or not it has an account.
 const SENT = { message: 'If everything is right, an email is on its way. Please check your inbox.' }
 
-const invalid = (errors: Record<string, string | null>) => {
+export const invalid = (errors: Record<string, string | null>) => {
   const found = Object.entries(errors).flatMap(([path, message]) => (message ? [{ path, message }] : []))
   if (found.length) throw new ValidationError({ collection: 'accounts', errors: found })
 }
 
-const emailError = (email: string, req: PayloadRequest): string | null =>
+export const emailError = (email: string, req: PayloadRequest): string | null =>
   email.length > 254 || checkEmail(email, { req, required: true } as Parameters<typeof checkEmail>[1]) !== true ? 'Enter a valid email address.' : null
 
 // JSON only: a page on another site cannot send that with the visitor's cookie unless CORS allows it, and it does not.
@@ -132,7 +132,7 @@ export const refuseOtherPage = (req: PayloadRequest) => {
   if (page != null && id && page !== String(id)) throw new APIError('This page was made for somebody else. Reload it.', 403)
 }
 
-const signedIn = (req: PayloadRequest): Account => {
+export const signedIn = (req: PayloadRequest): Account => {
   if (!accountId(req.user)) throw new UnauthorizedError(req.t)
   refuseOtherPage(req)
   return req.user as unknown as Account

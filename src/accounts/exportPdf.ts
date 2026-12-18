@@ -35,7 +35,7 @@ const forPaper = (newest: PersonExport['messages']['newest'], applications: stri
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, consultations, applications, messages, quoteRequests, signups, sessions, signIns }: PersonExport): Section[] => {
+export const sections = ({ account, savedItems, consultations, applications, messages, quoteRequests, signups, companies, sessions, signIns }: PersonExport): Section[] => {
   const aboutApplications = applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
     {
       title: `Application ${i + 1}: ${facts.course}`,
@@ -86,6 +86,8 @@ export const sections = ({ account, savedItems, consultations, applications, mes
       head: ['Signed up', 'List', 'Email confirmed', 'Marketing emails'],
       rows: signups.map((s) => [time(s.createdAt), `List ${s.pillar}`, time(s.confirmedAt), show(s.marketingConsent)]),
     },
+    // Only for a company person, so the student's file, which is near its size budget, does not grow.
+    ...(companies.length ? [{ title: 'Companies', head: ['Company', 'Role', 'Since'], rows: companies.map((c) => [c.company, choice(c.role), time(c.since)]) }] : []),
     { title: 'Sessions', head: ['Signed in', 'Ends'], rows: sessions.map((s) => [time(s.createdAt), time(s.expiresAt)]) },
     {
       title: 'Sign-ins',

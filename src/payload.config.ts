@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url'
 import { denyAll, isStaff } from './access'
 import { Accounts } from './collections/Accounts'
 import { ApplicationEvents, Applications, applicationChecks } from './collections/Applications'
+import { Companies, CompanyMembers, companyIndexes } from './collections/Companies'
 import { ConsultationSlots, slotIndexes } from './collections/ConsultationSlots'
 import * as facts from './collections/facts'
 import { Media } from './collections/Media'
@@ -53,7 +54,7 @@ const config = buildConfig({
       afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink'],
     },
   },
-  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups],
+  collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob, countsEndpoint, privacyEndpoint, goEndpoint, searchEndpoint],
   jobs: {
@@ -70,7 +71,7 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables, companyIndexes],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),

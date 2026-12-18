@@ -64,11 +64,10 @@ export const leadsOf = async (db: Db, address: string, newestQuotes?: number): P
   }
 }
 
-// Inside the caller's transaction. A quote that has become a company stays with it (doc 07 7.1): that column
-// (`company_id`) arrives with the companies table, and this statement then gains `AND company_id IS NULL`.
+// Inside the caller's transaction. A quote that has become a company stays with it (doc 07 7.1, D-162).
 export const deleteLeadsOf = async (db: Db, address: string): Promise<{ quoteRequests: number; signups: number }> => {
   const email = cleanEmail(address)
-  const quoteRequests = (await db.execute(sql`DELETE FROM quote_requests WHERE email = ${email}`)).rowCount ?? 0
+  const quoteRequests = (await db.execute(sql`DELETE FROM quote_requests WHERE email = ${email} AND company_id IS NULL`)).rowCount ?? 0
   const signups = (await db.execute(sql`DELETE FROM signups WHERE email = ${email}`)).rowCount ?? 0
   return { quoteRequests, signups }
 }
@@ -122,7 +121,8 @@ const MOST_AT_ONCE = 50 // or this share of the table, whichever is larger (doc 
 // The leads job (doc 07 4.3, D-146, D-162). Older than the limit, not "at" it: a row exactly `leadsMonths` old stays
 // until the next day's run. Un-actioned quotes count from `created_at`, answered ones from `acted_on`. A sign-up
 // counts from its confirmation, or from `created_at` if never confirmed (what "not acted on" means for a confirmed
-// one is still open, Q-023). `company_id` is left out until the companies table exists (M10).
+// one is still open, Q-023). A quote that became a company stays with it (D-162), answered or not: Sales may invite
+// from a quote whose status is still `new`.
 // The cap: more than 50 rows or a tenth of the table, whichever is larger, in either table, and the whole run is rolled
 // back. Each table is counted in the very statement that deletes from it, so the number checked is the number removed
 // even when rows arrive meanwhile. Confirming a paused run is a screen for M11; until then Admin is emailed.
@@ -138,7 +138,7 @@ export const deleteOldLeads = async (payload: Payload, now = new Date()) => {
         SELECT (SELECT count(*) FROM gone)::int AS found, (SELECT n FROM total) AS rows`)
       return { found: rows[0].found, rows: rows[0].rows, limit: Math.max(MOST_AT_ONCE, rows[0].rows / 10) }
     }
-    const quoteRequests = await run('quote_requests', sql`(acted_on IS NULL AND created_at < ${limit}) OR acted_on < ${limit}`)
+    const quoteRequests = await run('quote_requests', sql`company_id IS NULL AND ((acted_on IS NULL AND created_at < ${limit}) OR acted_on < ${limit})`)
     const signups = await run('signups', sql`coalesce(confirmed_at, created_at) < ${limit}`)
     if (quoteRequests.found > quoteRequests.limit || signups.found > signups.limit) throw new TooManyToDelete({ quoteRequests, signups }) // rolls both back
     return { quoteRequests: quoteRequests.found, signups: signups.found }
