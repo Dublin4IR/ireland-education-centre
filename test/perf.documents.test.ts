@@ -41,9 +41,11 @@ const measure = async (studentId: string, run: (req: PayloadRequest, db: Db) => 
   try {
     await db.execute(`INSERT INTO accounts (kind, name, email, _verified) SELECT 'student', 'p', 'perf-doc-' || g || '-' || gen_random_uuid() || '@test.invalid', true FROM generate_series(1, 5000) g`)
     await db.execute(`
-      INSERT INTO applications (status, student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at, created_at)
-      SELECT 'sent_to_iec', a.id, 'p', 'p@test.invalid', 'P', 'C', 'C', 9, 2027, now(), now() - g * interval '1 day'
+      INSERT INTO applications (status, student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at, closed_at, outcome, created_at)
+      SELECT 'refused', a.id, 'p', 'p@test.invalid', 'P', 'C', 'C', 9, 2027, now(), now(), 'refused', now() - g * interval '1 day'
       FROM accounts a, generate_series(1, 3) g WHERE a.email LIKE 'perf-doc-%'`)
+    // Closed, like most of five years of applications. Open ones would put 15,000 entries into the indexes of open
+    // applications on every run: the rollback leaves them there until a vacuum, and other files' plans then read them.
     await db.execute(`
       INSERT INTO student_documents (application_id, student_id, doc_type, scan_status, filename, prefix, _objectkey, mime_type, filesize, original_name, uploaded_by_account_id, created_at)
       SELECT p.id, p.student_id, 'cv', 'clean', gen_random_uuid() || '.pdf', 'docs', gen_random_uuid(), 'application/pdf', 100000, repeat('n', 200), p.student_id, now() - g * interval '1 hour'
