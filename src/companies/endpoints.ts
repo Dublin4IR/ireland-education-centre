@@ -1,0 +1,258 @@
+import { sql } from '@payloadcms/db-postgres'
+import { randomBytes } from 'node:crypto'
+import { APIError, createLocalReq, Forbidden, generateExpiredPayloadCookie, generatePayloadCookie, loginOperation, UnauthorizedError, type PayloadRequest } from 'payload'
+import { totpAccess } from 'payload-totp'
+import { accountId, hasRole } from '../access'
+import { emailError, invalid, post, refuseOtherPage, tooMany } from '../accounts/endpoints'
+import { cleanEmail, nameError, passwordError } from '../accounts/rules'
+import type { Db } from '../consultations/slots'
+import { idOf } from '../consultations/endpoints'
+import { requireTx } from '../db/tables'
+import { overLimit } from '../db/formRate'
+import { later } from '../later'
+import type { Account } from '../payload-types'
+import { hashToken, inviteFor, roleIn, type Role } from './data'
+import { INVITE_DAYS, inviteEmail } from './emails'
+
+// Company accounts (T1-32, doc 07 4.4 and 4.10). Sales or Admin invites a company from its quote; company admins invite,
+// renew, remove and change their own company's people. The last company admin who has joined cannot be removed or made a
+// member (G12): every path that could do that locks the company row first, then counts.
+
+const ROLES: Role[] = ['company_admin', 'member']
+const MAILS_AN_HOUR = 20 // each invite emails an address nobody has proved yet
+
+const salesOrAdmin = ({ req }: { req: PayloadRequest }) => hasRole(req.user as never, 'admin', 'sales')
+const isSales = async (req: PayloadRequest) => (await totpAccess(salesOrAdmin)({ req })) === true
+const signedInSales = async (req: PayloadRequest) => {
+  if (!req.user) throw new UnauthorizedError(req.t)
+  if (!(await isSales(req))) throw new Forbidden(req.t)
+}
+const companyPerson = (req: PayloadRequest): Account => {
+  if (!req.user) throw new UnauthorizedError(req.t)
+  if (!accountId(req.user) || (req.user as unknown as Account).kind !== 'company') throw new Forbidden(req.t)
+  refuseOtherPage(req)
+  return req.user as unknown as Account
+}
+
+const noSuch = () => new APIError('There is no such person or invite in your company.', 404)
+const onlyAdmins = () => new APIError('Only a company admin can do this.', 403)
+const lastAdmin = () => new APIError('A company needs at least one company admin. Make someone else a company admin first.', 409)
+const studentThere = () =>
+  new APIError('This email address has a student account, so it cannot join a company. Ask for an invite to another address.', 409)
+const badLink = () => new APIError('This link does not work any more. Ask for a new invite.', 400)
+
+// Locks the company row: from here until the commit, nobody else changes who is admin there. Outside a transaction the
+// lock would end with the statement, so it refuses: only a drizzle transaction has `rollback`.
+export const lockCompany = async (tx: Db, company: string) => {
+  if (!('rollback' in tx)) throw new Error('lockCompany must run inside a transaction')
+  await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${company} FOR UPDATE`)
+}
+const mustBeAdmin = async (tx: Db, company: string, me: string) => {
+  const role = await roleIn(tx, company, me)
+  if (!role) throw noSuch()
+  if (role !== 'company_admin') throw onlyAdmins()
+}
+
+// Inside the caller's transaction. A waiting invite for the same address is renewed: a new link, the old one stops.
+const invite = async (tx: Db, company: string, email: string, role: Role) => {
+  const { rowCount } = await tx.execute(sql`
+    SELECT 1 FROM company_members m JOIN accounts a ON a.id = m.account_id WHERE m.company_id = ${company} AND a.email = ${email}`)
+  if (rowCount) throw new APIError('This person is in the company already.', 409)
+  const token = randomBytes(32).toString('hex')
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    INSERT INTO company_members (company_id, invite_email, member_role, invite_token_hash, invite_expires_at)
+    VALUES (${company}, ${email}, ${role}, ${hashToken(token)}, now() + make_interval(days => ${INVITE_DAYS}))
+    ON CONFLICT (company_id, invite_email) WHERE account_id IS NULL DO UPDATE SET member_role = excluded.member_role,
+      invite_token_hash = excluded.invite_token_hash, invite_expires_at = excluded.invite_expires_at, updated_at = now()
+    RETURNING id`)
+  return { member: rows[0].id, to: email, token }
+}
+const send = (req: PayloadRequest, { to, token }: { to: string; token: string }) =>
+  later(req.payload, () => req.payload.sendEmail({ to, ...inviteEmail(token) }))
+
+const optionalEmail = (req: PayloadRequest, value: unknown): string | null => {
+  if (value === undefined || value === null || value === '') return null
+  const email = cleanEmail(value)
+  invalid({ email: emailError(email, req) })
+  return email
+}
+
+// Sales or Admin, from a quote request. The first time, the quote becomes a company (named as the quote says); later
+// calls add another company admin to it, such as after the only one left, or renew the invite. Locking the quote makes two
+// clicks at once one company.
+const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
+  await signedInSales(req)
+  const quote = idOf(body.quote, 'quote request')
+  const email = optionalEmail(req, body.email)
+  const done = await req.payload.db.drizzle.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ company_name: string; email: string; company_id: string | null }>(sql`
+      SELECT company_name, email, company_id FROM quote_requests WHERE id = ${quote} FOR UPDATE`)
+    const [q] = rows
+    if (!q) throw new APIError('There is no such quote request.', 404)
+    let company = q.company_id
+    if (!company) {
+      company = (await tx.execute<{ id: string }>(sql`INSERT INTO companies (name, trusted, blocked) VALUES (${q.company_name}, false, false) RETURNING id`)).rows[0].id
+      await tx.execute(sql`UPDATE quote_requests SET company_id = ${company}, updated_at = now() WHERE id = ${quote}`)
+    }
+    return { company, ...(await invite(tx, company, email ?? cleanEmail(q.email), 'company_admin')) }
+  })
+  send(req, done)
+  return Response.json({ message: 'The invite is on its way.', company: done.company, member: done.member })
+})
+
+const inviteByAdmin = post('/invite', async (req, body) => {
+  const me = companyPerson(req)
+  const company = idOf(body.company, 'company')
+  const email = cleanEmail(body.email)
+  invalid({ email: emailError(email, req), role: ROLES.includes(body.role as Role) ? null : 'Choose company admin or member.' })
+  if (await overLimit(req, '/company-members/invite', { who: me.id, max: MAILS_AN_HOUR })) return tooMany()
+  const done = await req.payload.db.drizzle.transaction(async (tx) => {
+    await lockCompany(tx, company)
+    await mustBeAdmin(tx, company, me.id)
+    return invite(tx, company, email, body.role as Role)
+  })
+  send(req, done)
+  return Response.json({ message: 'The invite is on its way.', member: done.member })
+})
+
+// A new link for an invite still waiting; the old one stops working. Sales, Admin, or a company admin of that company.
+const resend = post('/resend', async (req, body) => {
+  const member = idOf(body.member, 'invite')
+  const me = (await isSales(req)) ? null : companyPerson(req)
+  if (me && (await overLimit(req, '/company-members/invite', { who: me.id, max: MAILS_AN_HOUR }))) return tooMany()
+  const done = await req.payload.db.drizzle.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ company_id: string; invite_email: string }>(sql`
+      SELECT company_id, invite_email FROM company_members WHERE id = ${member} AND account_id IS NULL FOR UPDATE`)
+    const [m] = rows
+    if (!m) throw noSuch()
+    if (me) await mustBeAdmin(tx, m.company_id, me.id)
+    const token = randomBytes(32).toString('hex')
+    await tx.execute(sql`
+      UPDATE company_members SET invite_token_hash = ${hashToken(token)}, invite_expires_at = now() + make_interval(days => ${INVITE_DAYS}),
+        updated_at = now() WHERE id = ${member}`)
+    return { to: m.invite_email, token }
+  })
+  send(req, done)
+  return Response.json({ message: 'A new invite is on its way. The old link no longer works.' })
+})
+
+// The company is locked before the caller's own role is read, so two admins removing each other at once end with one.
+const lockAsAdmin = async (tx: Db, me: string, member: string) => {
+  const { rows } = await tx.execute<{ company_id: string }>(sql`SELECT company_id FROM company_members WHERE id = ${member}`)
+  if (!rows[0]) throw noSuch()
+  const company = rows[0].company_id
+  await lockCompany(tx, company)
+  await mustBeAdmin(tx, company, me)
+  const { rows: target } = await tx.execute<{ member_role: Role; joined: boolean }>(sql`
+    SELECT member_role, account_id IS NOT NULL AS joined FROM company_members WHERE id = ${member} FOR UPDATE`)
+  if (!target[0]) throw noSuch() // removed meanwhile
+  return { company, ...target[0] }
+}
+const adminsLeft = async (tx: Db, company: string) =>
+  (await tx.execute<{ n: number }>(sql`
+    SELECT count(*)::int AS n FROM company_members WHERE company_id = ${company} AND member_role = 'company_admin' AND account_id IS NOT NULL`)).rows[0].n
+
+// Ends the membership only. The person's account stays (it is deleted after 24 months unused, M11). Sales or Admin may
+// withdraw only an invite nobody has joined with: one statement, so an accept at the same moment wins or loses whole.
+const remove = post('/remove', async (req, body) => {
+  const member = idOf(body.member, 'person')
+  if (await isSales(req)) {
+    const { rowCount } = await req.payload.db.drizzle.execute(sql`DELETE FROM company_members WHERE id = ${member} AND account_id IS NULL`)
+    if (!rowCount) throw noSuch()
+    return Response.json({ message: 'The invite is withdrawn. Its link no longer works.' })
+  }
+  const me = companyPerson(req)
+  await req.payload.db.drizzle.transaction(async (tx) => {
+    const target = await lockAsAdmin(tx, me.id, member)
+    if (target.joined && target.member_role === 'company_admin' && (await adminsLeft(tx, target.company)) <= 1) throw lastAdmin()
+    await tx.execute(sql`DELETE FROM company_members WHERE id = ${member}`)
+  })
+  return Response.json({ message: 'Removed from the company.' })
+})
+
+const setRole = post('/set-role', async (req, body) => {
+  const me = companyPerson(req)
+  const member = idOf(body.member, 'person')
+  const role = body.role as Role
+  invalid({ role: ROLES.includes(role) ? null : 'Choose company admin or member.' })
+  await req.payload.db.drizzle.transaction(async (tx) => {
+    const target = await lockAsAdmin(tx, me.id, member)
+    if (role === 'member' && target.joined && target.member_role === 'company_admin' && (await adminsLeft(tx, target.company)) <= 1) throw lastAdmin()
+    await tx.execute(sql`UPDATE company_members SET member_role = ${role}, updated_at = now() WHERE id = ${member}`)
+  })
+  return Response.json({ message: 'The role is changed.' })
+})
+
+// The link proves the address. A new person gets an account and is signed in at once (one click); the password is
+// optional, and without one they sign in later through "forgot password". Someone who already has a company account
+// joins with it and signs in with their own password. A confirmed student account cannot join a company; an unconfirmed
+// one at that address is deleted, as the unconfirmed-accounts job would (src/jobs/cleanUp.ts): it cannot sign in and owns
+// nothing, and the link proves the address. Whoever was signed in on this browser is signed out. The link works once.
+const accept = post('/accept', async (req, body) => {
+  const { payload } = req
+  const token = typeof body.token === 'string' ? body.token : ''
+  const hash = hashToken(token)
+  const waiting = token ? await inviteFor(payload.db.drizzle, hash) : null
+  if (!waiting) throw badLink()
+  const found = await payload.db.findOne<Account>({ collection: 'accounts', where: { email: { equals: waiting.email } } })
+  if (found && found.kind !== 'company' && found._verified) throw studentThere()
+  const existing = found?.kind === 'company' ? found : null
+  const unconfirmed = found && !existing ? found.id : null
+  const given = body.password === undefined || body.password === null || body.password === '' ? null : body.password
+  invalid({
+    name: existing ? null : nameError(body.name),
+    password: given === null ? null : existing ? 'You have an account already: leave this empty and sign in with your own password.' : passwordError(given),
+  })
+  const password = (given as string | null) ?? randomBytes(32).toString('base64url') // nobody knows it
+
+  const transactionID = await payload.db.beginTransaction()
+  const inTx = await createLocalReq({}, payload)
+  inTx.transactionID = transactionID ?? undefined
+  try {
+    const tx = await requireTx(inTx)
+    // One statement: a link used twice at the same moment works once.
+    const { rows } = await tx.execute<{ id: string; company_id: string; member_role: Role }>(sql`
+      UPDATE company_members SET invite_token_hash = NULL, invite_expires_at = NULL, invite_email = NULL, updated_at = now()
+      WHERE invite_token_hash = ${hash} AND invite_expires_at > now() AND account_id IS NULL RETURNING id, company_id, member_role`)
+    const [m] = rows
+    if (!m) throw badLink()
+    if (unconfirmed) {
+      await tx.execute(sql`
+        WITH gone AS (DELETE FROM accounts WHERE id = ${unconfirmed} AND kind = 'student' AND _verified = false RETURNING id)
+        DELETE FROM signin_log WHERE account_id IN (SELECT id FROM gone)`)
+      // Confirmed meanwhile: the address is theirs after all.
+      if ((await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${unconfirmed}`)).rowCount) throw studentThere()
+    }
+    const account =
+      existing?.id ??
+      (
+        await payload.create({
+          collection: 'accounts',
+          req: inTx,
+          disableVerificationEmail: true,
+          data: { kind: 'company', name: (body.name as string).trim(), email: waiting.email, password, marketingConsent: false, _verified: true, lastSigninAt: new Date().toISOString() },
+        })
+      ).id
+    await tx.execute(sql`UPDATE company_members SET account_id = ${account} WHERE id = ${m.id}`)
+    if (m.member_role === 'company_admin') {
+      await tx.execute(sql`UPDATE companies SET main_contact_account_id = ${account} WHERE id = ${m.company_id} AND main_contact_account_id IS NULL`)
+    }
+    await payload.db.commitTransaction(transactionID!)
+  } catch (err) {
+    await payload.db.rollbackTransaction(transactionID!)
+    const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code
+    if (code === '23505') throw new APIError('You are in this company already.', 409)
+    throw err
+  }
+
+  if (existing) {
+    const gone = generateExpiredPayloadCookie({ collectionAuthConfig: payload.collections.accounts.config.auth, cookiePrefix: payload.config.cookiePrefix })
+    return Response.json({ message: 'You joined the company. Sign in with your own password.', signedIn: false }, { headers: { 'Set-Cookie': gone } })
+  }
+  // Through Payload's login, so the session, the sign-in log and the last sign-in date are the usual ones.
+  const { token: session } = await loginOperation({ collection: payload.collections.accounts, data: { email: waiting.email, password }, req })
+  const cookie = generatePayloadCookie({ collectionAuthConfig: payload.collections.accounts.config.auth, cookiePrefix: payload.config.cookiePrefix, token: session! })
+  return Response.json({ message: 'Welcome. Your company account is ready.', signedIn: true }, { headers: { 'Set-Cookie': cookie } })
+})
+
+export const companyEndpoints = [inviteFromQuote, inviteByAdmin, resend, remove, setRole, accept]

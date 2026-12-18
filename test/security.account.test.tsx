@@ -66,11 +66,15 @@ describe('who sees a page', () => {
   it('a student sees every student page', async () => {
     for (const path of own()) expect((await ask(student, path)).status, path).toBe(200)
   })
-  it.each(['a visitor', 'a company account', 'an Adviser', 'staff without 2-step'])('%s sees no student page, and comes back to it after signing in', async (who) => {
+  it.each(['a visitor', 'an Adviser', 'staff without 2-step'])('%s sees no student page, and comes back to it after signing in', async (who) => {
     const half = new Browser()
     if (who === 'staff without 2-step') await half.login(adviser.email)
-    const browser = who === 'a visitor' ? new Browser() : who === 'a company account' ? company : who === 'an Adviser' ? adviser : half
+    const browser = who === 'a visitor' ? new Browser() : who === 'an Adviser' ? adviser : half
     for (const path of own()) expect((await ask(browser, path)).redirect, path).toBe(back(path))
+  })
+  // Signed in already, so the sign-in page would only send them on: a bookmark, or the link after "forgot password".
+  it('a company account sees no student page and goes to the company home', async () => {
+    for (const path of own()) expect((await ask(company, path)).redirect, path).toBe('/account/company')
   })
   it('a session that has ended is a visitor', async () => {
     const gone = await studentBrowser(payload)

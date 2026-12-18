@@ -87,6 +87,7 @@ export const text = {
     forgot: 'Forgot your password?',
     signUp: 'Create an account',
     wrongKind: 'You are signed in, but not with a student account. These pages are for students. To go on, sign in with a student account: that ends the other session in this browser.',
+    toCompany: 'Go to your company account',
   },
   forgot: {
     title: 'Forgot your password?',

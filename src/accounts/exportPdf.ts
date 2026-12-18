@@ -35,7 +35,7 @@ const forPaper = (newest: PersonExport['messages']['newest'], applications: stri
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, consultations, applications, messages, quoteRequests, signups, sessions, signIns }: PersonExport): Section[] => {
+export const sections = ({ account, savedItems, consultations, applications, messages, quoteRequests, signups, companies, sessions, signIns }: PersonExport): Section[] => {
   const aboutApplications = applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
     {
       title: `Application ${i + 1}: ${facts.course}`,
@@ -74,7 +74,9 @@ export const sections = ({ account, savedItems, consultations, applications, mes
       rows: shown.map((m) => [time(m.sentAt), m.from === 'you' ? 'You' : `${m.senderName ?? 'Staff'} (IEC)`, m.readAt ? time(m.readAt) : 'No', m.text]),
       ...(messages.total > shown.length ? { note: `The newest ${shown.length} of ${messages.total}. The JSON file lists more.` } : {}),
     },
-    // Step 7 of doc 07 7.2, after the messages.
+    // Step 4 of doc 07 7.2, like the messages. Only for a company person, so the student's file, which is near its size budget, does not grow.
+    ...(companies.length ? [{ title: 'Companies', head: ['Company', 'Role', 'Since'], rows: companies.map((c) => [c.company, choice(c.role), time(c.since)]) }] : []),
+    // Step 7 of doc 07 7.2, after the companies.
     {
       title: 'Quote requests you sent',
       head: ['Sent', 'Company', 'Contact', 'Team size', 'Topic', 'Status', 'Text'], // the message last: that column is the wide one

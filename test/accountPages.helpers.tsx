@@ -21,6 +21,10 @@ import ForgotPasswordPage from '../src/app/(frontend)/account/forgot-password/pa
 import ResetPasswordPage from '../src/app/(frontend)/account/reset-password/page'
 import SignInPage from '../src/app/(frontend)/account/sign-in/page'
 import SignUpPage from '../src/app/(frontend)/account/sign-up/page'
+import CompanyHome from '../src/app/(frontend)/account/company/page'
+import CompanyMembers from '../src/app/(frontend)/account/company/members/page'
+import CompanyAccept from '../src/app/(frontend)/account/company/accept/page'
+import CompanySettings from '../src/app/(frontend)/account/company/settings/page'
 
 // The test files start with:
 //   vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -45,6 +49,13 @@ const STUDENT: Record<string, Page> = {
   '/account/consultations': ConsultationsPage,
   '/account/messages': MessagesPage,
 }
+// Company pages (M10): outside the student group, so without its layout. The invite page needs no sign-in.
+const COMPANY: Record<string, Page> = {
+  '/account/company': CompanyHome,
+  '/account/company/members': CompanyMembers,
+  '/account/company/accept': CompanyAccept,
+  '/account/company/settings': CompanySettings,
+}
 export const openPages = Object.keys(OPEN)
 export const studentPages = Object.keys(STUDENT)
 
@@ -58,12 +69,12 @@ export const ask = async (browser: Browser, address: string): Promise<Seen> => {
     query[key] = all.length > 1 ? all : all[0]
   }
   const id = STUDENT[pathname] ? undefined : pathname.match(/^\/account\/applications\/([^/]+)$/)?.[1]
-  const page = OPEN[pathname] ?? STUDENT[pathname] ?? (id && ApplicationPage)
+  const page = OPEN[pathname] ?? STUDENT[pathname] ?? COMPANY[pathname] ?? (id && ApplicationPage)
   if (!page) throw new Error(`no page at ${pathname}`)
   try {
     const body = await browser.visit(async () => page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) } as never))
     // The layout is an async server component, so it is run here, as Next does, and not by React's test renderer.
-    const inner = OPEN[pathname] ? body : await browser.visit(() => StudentLayout({ children: body }))
+    const inner = OPEN[pathname] || COMPANY[pathname] ? body : await browser.visit(() => StudentLayout({ children: body }))
     return { status: 200, page: await browser.visit(() => AccountLayout({ children: inner })) }
   } catch (error) {
     const digest = String((error as { digest?: string }).digest)

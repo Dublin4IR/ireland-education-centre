@@ -54,6 +54,17 @@ export const QuoteRequests: CollectionConfig = {
     // Payload's own column, named here because it lets Sales PATCH it otherwise, and the leads job counts from it.
     { name: 'createdAt', type: 'date', index: true, access: system, admin: { disableBulkEdit: true, hidden: true } },
     { name: 'pillar', type: 'select', required: true, defaultValue: '4', options: ['1', '2', '3', '4', '5'], index: true, access: system },
+    // Set when Sales invites the company (src/companies/endpoints.ts). The quote then stays with the company (D-162).
+    { name: 'company', type: 'relationship', relationTo: 'companies', access: system },
+    // IEC's reply, which the company admin reads on the company page next to the status. Sales and Admin write it.
+    {
+      name: 'companyNote',
+      type: 'textarea',
+      maxLength: 2000,
+      admin: { description: "The company's own admins read this note, as written, on their company page. Keep anything meant only for IEC out of it." },
+    },
+    // "Invite to an account" (system design 4.4). Stores nothing; the endpoint checks Sales or Admin and 2-step.
+    { name: 'inviteCompany', type: 'ui', admin: { components: { Field: '/components/InviteCompany#InviteCompany' } } },
   ],
 }
 

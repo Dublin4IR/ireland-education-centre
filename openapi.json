@@ -37,6 +37,9 @@
     },
     {
       "name": "Public site"
+    },
+    {
+      "name": "Company accounts"
     }
   ],
   "paths": {
@@ -1099,7 +1102,7 @@
           "Student accounts"
         ],
         "summary": "Download your own data",
-        "description": "One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
+        "description": "Students and company people. One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
         "security": [
           {
             "login": []
@@ -1177,7 +1180,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "This is a company account.",
+            "description": "The request came from a page made for somebody else: reload it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1274,7 +1277,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "This is a company account.",
+            "description": "The request came from a page made for somebody else: reload it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1290,7 +1293,7 @@
             "$ref": "#/components/responses/NotJson"
           }
         },
-        "description": "Saved items, bookings, messages and unsent applications go. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn."
+        "description": "Students and company people. Saved items, bookings, messages and unsent applications go, and so does the person's place in each company. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn. The last company admin is not refused. A company's quote requests stay while someone is still in it; after that they are kept only as long as any quote request."
       }
     },
     "/saved-items": {
@@ -4118,7 +4121,7 @@
           "Leads"
         ],
         "summary": "Find, export or delete what we hold for an email address with no account",
-        "description": "For someone who only sent a quote request or signed up. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company will stay with the company once companies exist.",
+        "description": "For someone who only sent a quote request or signed up. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company someone has joined stay with the company.",
         "security": [
           {
             "login": [],
@@ -4339,6 +4342,670 @@
           },
           "400": {
             "description": "q is missing, empty, or longer than 100 characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/company-members/invite-from-quote": {
+      "post": {
+        "operationId": "inviteCompanyFromQuote",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Invite a company from its quote request (Sales, Admin)",
+        "description": "The first time, makes a company with the quote's company name and links the quote to it; later, adds another company admin to that company. A waiting invite to the same address is renewed: a new link, and the old one stops working. The email holds only the link (7 days, works once).",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quote"
+                ],
+                "properties": {
+                  "quote": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The quote request.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "person@example.invalid"
+                    ],
+                    "description": "Who to invite. Leave it out to use the quote's address."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The invite is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "message",
+                    "company",
+                    "member"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "company": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "member": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, `quote` is not an id, or `email` is not an address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not Sales or Admin with 2-step passed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such quote request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This person is in the company already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/company-members/invite": {
+      "post": {
+        "operationId": "inviteCompanyMember",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Invite a person to your company (company admin)",
+        "description": "A waiting invite to the same address is renewed, with the role sent now. At most 20 invites and renewals an hour per company admin.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "company",
+                  "email",
+                  "role"
+                ],
+                "properties": {
+                  "company": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Your company.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "person@example.invalid"
+                    ],
+                    "description": "Who to invite."
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "company_admin",
+                      "member"
+                    ],
+                    "description": "Company admins see the company's quotes and manage its people.",
+                    "examples": [
+                      "member"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The invite is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "message",
+                    "member"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "member": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not a company account, or only a member (not a company admin) of this company, or a page made for somebody else.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "You are not in this company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This person is in the company already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/company-members/resend": {
+      "post": {
+        "operationId": "resendCompanyInvite",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Send a new link for a waiting invite (company admin, Sales, Admin)",
+        "description": "The old link stops working; the new one lasts 7 days. Staff need 2-step. At most 20 an hour per company admin, counted with the invites.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "member"
+                ],
+                "properties": {
+                  "member": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The waiting invite.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A new invite is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `member` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not a company account, staff without the right role or 2-step, or only a member of this company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No waiting invite with this id in your company (also when it was accepted already).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/company-members/remove": {
+      "post": {
+        "operationId": "removeCompanyMember",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Remove a person or a waiting invite from a company (company admin), or withdraw a waiting invite (Sales or Admin)",
+        "description": "Ends the membership only: the person's account stays. The last company admin who has joined cannot be removed. Sales or Admin, after 2-step, may withdraw only an invite nobody has joined with; its link stops working.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "member"
+                ],
+                "properties": {
+                  "member": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The person or invite.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Removed, or the invite withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `member` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not a company account, or only a member of this company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person or invite in your company; for Sales or Admin, no such invite still waiting.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This is the last company admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/company-members/set-role": {
+      "post": {
+        "operationId": "setCompanyRole",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Change a person's role in your company (company admin)",
+        "description": "The last company admin who has joined cannot be made a member.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "member",
+                  "role"
+                ],
+                "properties": {
+                  "member": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The person or invite.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "company_admin",
+                      "member"
+                    ],
+                    "description": "Company admins see the company's quotes and manage its people.",
+                    "examples": [
+                      "member"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The role is changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not a company account, or only a member of this company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person or invite in your company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This is the last company admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/company-members/accept": {
+      "post": {
+        "operationId": "acceptCompanyInvite",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Accept a company invite",
+        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie); without a password they choose one later with 'forgot password'. Someone who has a company account already joins with it, is signed out of this browser and signs in as usual. An unconfirmed student account at the address is deleted first (it cannot sign in and owns nothing). The link works once.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "From the email link.",
+                    "examples": [
+                      "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "Your name. Needed when you have no account yet."
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 200,
+                    "description": "Optional; only when you have no account yet."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Joined.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "message",
+                    "signedIn"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "signedIn": {
+                      "type": "boolean",
+                      "description": "True when a new account was made and signed in."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "The new account's login cookie, or, for an existing company account, a cleared cookie: whoever was signed in here is signed out.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The link is unknown, used, replaced or expired; or a field is wrong (`name` missing for a new account, `password` too short, or sent for an address that has an account).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The address has a confirmed student account, or is in this company already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "500": {
+            "description": "Something failed on our side. Nothing was changed and the link still works: try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4830,7 +5497,8 @@
           "consultations",
           "messages",
           "quoteRequests",
-          "signups"
+          "signups",
+          "companies"
         ],
         "properties": {
           "exportedAt": {
@@ -4870,7 +5538,10 @@
                 "format": "uuid"
               },
               "kind": {
-                "const": "student"
+                "enum": [
+                  "student",
+                  "company"
+                ]
               },
               "name": {
                 "type": "string"
@@ -5335,6 +6006,38 @@
               "$ref": "#/components/schemas/LeadSignup"
             },
             "description": "News sign-ups with the account's email address."
+          },
+          "companies": {
+            "type": "array",
+            "description": "The companies this account is in.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "company",
+                "role",
+                "since"
+              ],
+              "properties": {
+                "company": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "company_admin",
+                    "member"
+                  ]
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
           }
         },
         "additionalProperties": false,

@@ -5,7 +5,7 @@ import { useEffect, type ReactNode } from 'react'
 import { ENGLISH, PAYMENT, type Answers } from '../../../../applications/answers'
 import { call, Field, Form, Trap, type Answer } from './Form'
 import { dayIn, timeIn, useZone, ZoneNote } from './Time'
-import { forget, recall, remember, withNext } from './next'
+import { forget, nextFor, recall, remember, withNext } from './next'
 import { text } from './text'
 
 // The forms of the account pages. Each sends JSON to one endpoint of openapi.json.
@@ -121,7 +121,7 @@ export const SignInForm = ({ next }: { next: string }) => (
     open
     button={text.signIn.button}
     run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
-    go={next}
+    go={(answer) => nextFor((answer.user as { kind?: string } | undefined)?.kind, next)}
     onError={
       <>
         <p>{text.signIn.paused}</p>
@@ -231,10 +231,11 @@ export const DownloadForm = () => (
   </Form>
 )
 
-export const DeleteAccountForm = () => (
+// `ask`: the question before it goes; the company pages have their own.
+export const DeleteAccountForm = ({ ask = text.profile.removeAsk }: { ask?: string }) => (
   <Form
     button={text.profile.removeButton}
-    ask={() => text.profile.removeAsk}
+    ask={() => ask}
     run={(d) => andForget(call('/accounts/delete', { currentPassword: d.get('currentPassword') }))}
     go="/account/sign-in?done=account-deleted"
   >

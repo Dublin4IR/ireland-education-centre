@@ -20,12 +20,12 @@ export class PasswordIsRight extends Error {}
 // One answer for every form that takes an email, whether or not it has an account.
 const SENT = { message: 'If everything is right, an email is on its way. Please check your inbox.' }
 
-const invalid = (errors: Record<string, string | null>) => {
+export const invalid = (errors: Record<string, string | null>) => {
   const found = Object.entries(errors).flatMap(([path, message]) => (message ? [{ path, message }] : []))
   if (found.length) throw new ValidationError({ collection: 'accounts', errors: found })
 }
 
-const emailError = (email: string, req: PayloadRequest): string | null =>
+export const emailError = (email: string, req: PayloadRequest): string | null =>
   email.length > 254 || checkEmail(email, { req, required: true } as Parameters<typeof checkEmail>[1]) !== true ? 'Enter a valid email address.' : null
 
 // JSON only: a page on another site cannot send that with the visitor's cookie unless CORS allows it, and it does not.
@@ -132,7 +132,7 @@ export const refuseOtherPage = (req: PayloadRequest) => {
   if (page != null && id && page !== String(id)) throw new APIError('This page was made for somebody else. Reload it.', 403)
 }
 
-const signedIn = (req: PayloadRequest): Account => {
+export const signedIn = (req: PayloadRequest): Account => {
   if (!accountId(req.user)) throw new UnauthorizedError(req.t)
   refuseOtherPage(req)
   return req.user as unknown as Account
@@ -267,14 +267,16 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   return Response.json({ message: 'Your email address was changed.' })
 })
 
-// Asks for the password, so an open laptop or a stolen session cannot do it. Students only: a company person leaves
-// through Sales, because the company needs an admin (doc 07 7.1).
+// Asks for the password, so an open laptop or a stolen session cannot do it. Students and company people (GDPR erasure):
+// the last company admin is not refused (doc 07 7.1). Sales or Admin can invite a new one from the quote while it is
+// kept: once nobody is in the company, the leads job treats it like any quote. Staff have no account here, so they get 401.
 const deleteAccount = post('/delete', async (req, body) => {
   const { payload } = req
-  const account = signedInStudent(req)
+  const account = signedIn(req)
   const hash = await checkPassword(payload, account, body.currentPassword)
   if (!(await deletePerson(payload, account.id, { hash }))) throw changedMeanwhile()
-  later(payload, () => payload.sendEmail({ to: account.email, ...emails.accountDeleted(account.name) }))
+  const email = account.kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted
+  later(payload, () => payload.sendEmail({ to: account.email, ...email(account.name) }))
   const cookie = generateExpiredPayloadCookie({
     collectionAuthConfig: payload.collections.accounts.config.auth,
     cookiePrefix: payload.config.cookiePrefix,
@@ -282,10 +284,10 @@ const deleteAccount = post('/delete', async (req, body) => {
   return Response.json({ message: 'Your account was deleted.' }, { headers: { 'Set-Cookie': cookie } })
 })
 
-// One file per call, made on the spot and kept nowhere (D-192). Students only, like deleting: a company person asks staff.
+// One file per call, made on the spot and kept nowhere (D-192). Students and company people, like deleting.
 const exportData = post('/export', async (req, body) => {
   const { payload } = req
-  const account = signedInStudent(req)
+  const account = signedIn(req)
   const { format } = body
   if (format !== 'json' && format !== 'pdf') throw new APIError('Send the format: json or pdf.', 400)
   if (await overLimit(req, '/export', { who: account.id })) return tooMany()

@@ -89,6 +89,8 @@ export interface Config {
     messages: Message;
     'quote-requests': QuoteRequest;
     signups: Signup;
+    companies: Company;
+    'company-members': CompanyMember;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -123,6 +125,8 @@ export interface Config {
     messages: MessagesSelect<false> | MessagesSelect<true>;
     'quote-requests': QuoteRequestsSelect<false> | QuoteRequestsSelect<true>;
     signups: SignupsSelect<false> | SignupsSelect<true>;
+    companies: CompaniesSelect<false> | CompaniesSelect<true>;
+    'company-members': CompanyMembersSelect<false> | CompanyMembersSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -669,6 +673,24 @@ export interface QuoteRequest {
   actedOn?: string | null;
   createdAt: string;
   pillar: '1' | '2' | '3' | '4' | '5';
+  company?: (string | null) | Company;
+  /**
+   * The company's own admins read this note, as written, on their company page. Keep anything meant only for IEC out of it.
+   */
+  companyNote?: string | null;
+  updatedAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "companies".
+ */
+export interface Company {
+  id: string;
+  name: string;
+  mainContactAccount?: (string | null) | Account;
+  trusted?: boolean | null;
+  blocked?: boolean | null;
+  createdAt: string;
   updatedAt: string;
 }
 /**
@@ -685,6 +707,21 @@ export interface Signup {
   unsubscribeTokenHash: string;
   updatedAt: string;
   createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "company-members".
+ */
+export interface CompanyMember {
+  id: string;
+  company?: (string | null) | Company;
+  account?: (string | null) | Account;
+  inviteEmail?: string | null;
+  memberRole: 'company_admin' | 'member';
+  inviteTokenHash?: string | null;
+  inviteExpiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -894,6 +931,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'signups';
         value: string | Signup;
+      } | null)
+    | ({
+        relationTo: 'companies';
+        value: string | Company;
+      } | null)
+    | ({
+        relationTo: 'company-members';
+        value: string | CompanyMember;
       } | null);
   globalSlug?: string | null;
   user:
@@ -1326,6 +1371,8 @@ export interface QuoteRequestsSelect<T extends boolean = true> {
   actedOn?: T;
   createdAt?: T;
   pillar?: T;
+  company?: T;
+  companyNote?: T;
   updatedAt?: T;
 }
 /**
@@ -1341,6 +1388,32 @@ export interface SignupsSelect<T extends boolean = true> {
   unsubscribeTokenHash?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "companies_select".
+ */
+export interface CompaniesSelect<T extends boolean = true> {
+  name?: T;
+  mainContactAccount?: T;
+  trusted?: T;
+  blocked?: T;
+  createdAt?: T;
+  updatedAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "company-members_select".
+ */
+export interface CompanyMembersSelect<T extends boolean = true> {
+  company?: T;
+  account?: T;
+  inviteEmail?: T;
+  memberRole?: T;
+  inviteTokenHash?: T;
+  inviteExpiresAt?: T;
+  createdAt?: T;
+  updatedAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

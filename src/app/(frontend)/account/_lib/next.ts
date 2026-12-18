@@ -11,6 +11,13 @@ export const safeNext = (value: unknown): string => {
   return origin === BASE && /^(\/[\w.-]+)*\/?$/.test(pathname) && !NOT_A_PAGE.test(pathname) ? pathname + search : HOME
 }
 
+// Where a person goes after signing in: company people have only their own pages, students have none of those. Without
+// this a student sent to sign in from a company page would be sent back there, and round again.
+export const COMPANY_HOME = '/account/company'
+const isCompanyPage = (path: string) => path === COMPANY_HOME || path.startsWith(`${COMPANY_HOME}/`) || path.startsWith(`${COMPANY_HOME}?`)
+export const nextFor = (kind: unknown, next: string): string =>
+  kind === 'company' ? (isCompanyPage(next) ? next : COMPANY_HOME) : isCompanyPage(next) ? HOME : next
+
 export const signInPath = (next: string): string => `/account/sign-in?next=${encodeURIComponent(next)}`
 // With the way back only when there is one.
 export const withNext = (path: string, next: string): string => (next === HOME ? path : `${path}${path.includes('?') ? '&' : '?'}next=${encodeURIComponent(next)}`)

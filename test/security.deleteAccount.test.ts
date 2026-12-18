@@ -63,13 +63,17 @@ describe('delete my account', () => {
     expect(await row(payload, s.email)).toMatchObject({ _verified: false })
   })
 
-  it('is for the signed-in student only: not visitors, not company people, and never someone else', async () => {
+  // Company people too since M10 (GDPR erasure); before that they got 403.
+  it('is for the signed-in person only: not visitors, never someone else', async () => {
     const [s, victim, company] = [await signedIn(payload), await signedIn(payload), await signedIn(payload, { kind: 'company' })]
     expect((await api('POST', '/accounts/delete', { currentPassword: PASSWORD })).status).toBe(401)
-    expect((await company.post('/accounts/delete', { currentPassword: PASSWORD })).status).toBe(403)
     await s.post('/accounts/delete', { currentPassword: PASSWORD, id: victim.id, account: victim.id, email: victim.email })
     expect((await victim.me()).id).toBe(victim.id)
     expect((await company.me()).id).toBe(company.id)
+    expect((await company.post('/accounts/delete', { currentPassword: 'wrong-password-123' })).status).toBe(400)
+    expect((await company.post('/accounts/delete', { currentPassword: PASSWORD, id: victim.id })).status).toBe(200)
+    expect((await victim.me()).id).toBe(victim.id)
+    expect(await payload.db.pool.query('SELECT 1 FROM accounts WHERE id = $1', [company.id]).then((r) => r.rowCount)).toBe(0)
   })
 
   it('an old password cannot delete the account when a reset lands right after the check', async () => {
@@ -186,6 +190,8 @@ describe('delete my account', () => {
       'accounts_sessions', // cascade
       'application_events',
       'applications',
+      'companies', // main_contact_account_id: blanked by the database (SN); the company stays (doc 07 7.1)
+      'company_members',
       'consultation_slots',
       'messages',
       'payload_locked_documents_rels', // staff edit locks, cascade

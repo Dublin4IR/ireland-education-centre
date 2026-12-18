@@ -93,6 +93,9 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
         sum(octet_length(m.body)) OVER (ORDER BY m.created_at DESC, m.id DESC) AS bytes
       FROM messages m LEFT JOIN users u ON u.id = m.sender_user_id WHERE m.student_id = ${id}
     ) t WHERE bytes <= ${room} ORDER BY created_at DESC, id DESC`)
+  // Doc 07 7.2 step 4: the companies this account is in.
+  const { rows: companies } = await req.payload.db.drizzle.execute<{ name: string; member_role: string; created_at: string }>(sql`
+    SELECT c.name, m.member_role, m.created_at FROM company_members m JOIN companies c ON c.id = m.company_id WHERE m.account_id = ${id} ORDER BY m.created_at`)
   const { rows: [{ total }] } = await req.payload.db.drizzle.execute<{ total: number }>(sql`SELECT count(*)::int AS total FROM messages WHERE student_id = ${id}`)
 
   return {
@@ -151,7 +154,8 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       total,
       newest: messages.map((m) => ({ from: m.own ? 'you' : 'iec', senderName: m.staff, sentAt: iso(m.created_at), readAt: iso(m.read_at), text: m.body })),
     },
-    // Doc 07 7.2 step 7, after the messages: the same address, a confirmed student only.
+    companies: companies.map((c) => ({ company: c.name, role: c.member_role, since: iso(c.created_at) })), // step 4, like the messages
+    // Doc 07 7.2 step 7: the same address, a confirmed student only.
     quoteRequests: { total: quoteTotal, newest: leads.quoteRequests },
     signups: leads.signups,
     sessions: a.sessions.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),
