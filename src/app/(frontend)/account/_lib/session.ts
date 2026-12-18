@@ -29,3 +29,13 @@ export const student = async (path: string): Promise<{ payload: Payload; user: A
   if (!isStudent(user)) redirect(signInPath(path))
   return { payload, user }
 }
+
+export const isCompany = (user: Account | User | null): user is Account => Boolean(accountId(user)) && (user as Account).kind === 'company'
+
+// The same for the company pages (src/app/(frontend)/account/company). Which companies, and as what, each page reads
+// itself from `company_members` (src/companies/data.ts): Payload's rules give company people nothing there.
+export const companyPerson = async (path: string): Promise<{ payload: Payload; user: Account }> => {
+  const { payload, user } = await whoIsHere()
+  if (!isCompany(user)) redirect(signInPath(path))
+  return { payload, user }
+}

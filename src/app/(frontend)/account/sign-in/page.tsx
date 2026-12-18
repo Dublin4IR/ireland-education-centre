@@ -3,7 +3,7 @@ import { accountId } from '../../../../access'
 import { SignInForm, SignOut } from '../_lib/forms'
 import { one, safeNext, withNext, type Query } from '../_lib/next'
 import { Done } from '../_lib/parts'
-import { isStudent, whoIsHere } from '../_lib/session'
+import { isCompany, isStudent, whoIsHere } from '../_lib/session'
 import { text } from '../_lib/text'
 
 export const metadata = { title: text.signIn.title }
@@ -18,6 +18,11 @@ export default async function SignInPage({ searchParams }: { searchParams: Query
       <h1>{text.signIn.title}</h1>
       <Done what={one(query.done)} when={{ confirmed: true, 'signed-out': !user, 'account-deleted': !user }} />
       {user ? <p>{text.signIn.wrongKind}</p> : null}
+      {isCompany(user) ? (
+        <p>
+          <a href="/account/company">{text.signIn.toCompany}</a>
+        </p>
+      ) : null}
       <SignInForm next={next} />
       <p>
         <a href="/account/forgot-password">{text.signIn.forgot}</a>

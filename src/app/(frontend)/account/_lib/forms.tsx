@@ -121,7 +121,8 @@ export const SignInForm = ({ next }: { next: string }) => (
     open
     button={text.signIn.button}
     run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
-    go={next}
+    // A company person has no student pages: their own are under /account/company.
+    go={(answer) => ((answer.user as { kind?: string } | undefined)?.kind === 'company' && !next.startsWith('/account/company') ? '/account/company' : next)}
     onError={
       <>
         <p>{text.signIn.paused}</p>
