@@ -96,6 +96,11 @@ const ADMIN: Row = { default: 'none', admin: 'all' }
 const SALES_AND_ADMIN: Row = { default: 'none', admin: 'all', sales: 'all' }
 EXPECTED['quote-requests'] = { create: NONE, read: SALES_AND_ADMIN, update: SALES_AND_ADMIN, delete: NONE, readVersions: NONE, unlock: NONE }
 EXPECTED.signups = { create: NONE, read: ADMIN, update: NONE, delete: NONE, readVersions: NONE, unlock: NONE }
+// Company accounts (doc 07 4.4, 4.10, M10): made and changed only by the endpoints in src/companies/endpoints.ts, which hold
+// the last-admin rule; never deleted one by one (G12). Sales and Admin read both and change a company's name and switches.
+// Company people get nothing here: their pages and endpoints look up their own membership (security.companies.test.ts).
+EXPECTED.companies = { create: NONE, read: SALES_AND_ADMIN, update: SALES_AND_ADMIN, delete: NONE, readVersions: NONE, unlock: NONE }
+EXPECTED['company-members'] = { create: NONE, read: SALES_AND_ADMIN, update: NONE, delete: NONE, readVersions: NONE, unlock: NONE }
 
 const EXPECTED_GLOBALS: Record<string, Record<string, Row>> = {
   'site-settings': { read: { default: 'all' }, update: ADMIN, readVersions: ADMIN }, // the status list has its own rule, tested below

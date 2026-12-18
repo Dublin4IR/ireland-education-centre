@@ -121,7 +121,7 @@ describe('download my data', () => {
     await newSlot(payload, adviser.id, undefined, s.id)
     await s.post('/messages/send', { body: 'Own words' })
     const { json } = await s.post('/accounts/export', ask)
-    expect(Object.keys(json).slice(2)).toEqual(['account', 'savedItems', 'consultations', 'applications', 'messages', 'quoteRequests', 'signups', 'sessions', 'signIns'])
+    expect(Object.keys(json).slice(2)).toEqual(['account', 'savedItems', 'consultations', 'applications', 'messages', 'quoteRequests', 'signups', 'companies', 'sessions', 'signIns'])
     expect(json).toMatchObject({ applications: [{ id, answers: ANSWERS, history: [{}, {}] }], consultations: [{ adviserName: 'adviser' }], messages: { total: 1, newest: [{ text: 'Own words' }] } })
     expect((await s.post('/accounts/export', { ...ask, format: 'pdf' })).status).toBe(200)
   })
@@ -151,10 +151,12 @@ describe('download my data', () => {
 
     // The lists: a new column here is a new fact about a person, so decide on it in exportPerson.ts and then add it.
     const lists = await q(`SELECT table_name || '.' || column_name AS name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name IN ('accounts_sessions', 'consultation_slots', 'messages', 'saved_items', 'signin_log')`)
+      WHERE table_schema = 'public' AND table_name IN ('accounts_sessions', 'company_members', 'consultation_slots', 'messages', 'saved_items', 'signin_log')`)
     expect(lists.map((c) => c.name).sort()).toEqual([
       ...['_order', '_parent_id', 'created_at', 'expires_at', 'id'].map((c) => `accounts_sessions.${c}`), // id withheld: it is the sign-in itself
       // Withheld: ids, and meet_link, which other students of the same block use too. Exported: the adviser's name, the times, and that staff booked it, not who.
+      // Exported: the company's name, the role and since when. Withheld: ids, the invite columns (empty once joined; the hash is a secret).
+      ...['account_id', 'company_id', 'created_at', 'id', 'invite_email', 'invite_expires_at', 'invite_token_hash', 'member_role', 'updated_at'].map((c) => `company_members.${c}`),
       ...['adviser_id', 'booked_at', 'booked_by_id', 'booked_by_staff_id', 'cancelled_at', 'created_at', 'id', 'length_minutes', 'meet_link', 'starts_at', 'updated_at'].map((c) => `consultation_slots.${c}`),
       ...['body', 'created_at', 'id', 'read_at', 'sender_account_id', 'sender_user_id', 'student_id', 'updated_at'].map((c) => `messages.${c}`), // ids withheld; sender as a name
       ...['account_id', 'course_id', 'created_at', 'id', 'scholarship_id', 'updated_at'].map((c) => `saved_items.${c}`), // updated_at: never changed
@@ -168,6 +170,8 @@ describe('download my data', () => {
       'accounts_sessions',
       'application_events',
       'applications',
+      'companies', // main_contact_account_id: blanked by the database (SN); the company stays (doc 07 7.1)
+      'company_members',
       'consultation_slots',
       'messages',
       'payload_locked_documents_rels', // staff only, never about a student

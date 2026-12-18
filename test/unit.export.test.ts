@@ -19,6 +19,7 @@ const person = (account: object = {}, more: object = {}) =>
     applications: [],
     quoteRequests: { total: 0, newest: [] },
     signups: [],
+    companies: [],
     sessions: [],
     signIns: { total: 0, newest: [] },
     consultations: [],
@@ -111,4 +112,12 @@ it('lists the quote requests and sign-ups after the messages, newest few on pape
   expect(quotes.note).toBe(`The newest ${PDF_QUOTES} of 40. The JSON file lists more.`)
   expect(quotes.rows[0].at(-1)).toBe('Hello') // the message is in the wide, last column
   expect(all.find((s) => s.title === 'News sign-ups')!.rows).toEqual([[expect.any(String), 'List 5', 'Not given', 'Yes']])
+})
+
+it('lists the companies only for a company person, so a student file does not grow', () => {
+  expect(sections(person()).map((s) => s.title)).not.toContain('Companies')
+  const all = sections(person({}, { companies: [{ company: 'Example <b>Ltd</b>', role: 'company_admin', since: AT }] }))
+  const at = all.findIndex((s) => s.title === 'Companies')
+  expect(all[at - 1].title).toBe('News sign-ups')
+  expect(all[at].rows).toEqual([['Example <b>Ltd</b>', expect.stringMatching(/company admin/i), expect.any(String)]])
 })

@@ -407,7 +407,9 @@ describe('what the lead tables hold about a person', () => {
     const columns = async (table: string) =>
       (await q(payload, `SELECT column_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`, [table])).map((c) => c.name).sort()
     expect(await columns('quote_requests')).toEqual(
-      ['acted_on', 'company_name', 'contact_name', 'created_at', 'email', 'id', 'message', 'pillar', 'status', 'team_size', 'topic', 'topic_other', 'updated_at'].sort(), // updated_at: never shown
+      // updated_at: never shown. company_id and company_note (M10): the quote then belongs to the company record, whose
+      // people see the note on their company page; a company person's own export is the staff screen (M11).
+      ['acted_on', 'company_id', 'company_name', 'company_note', 'contact_name', 'created_at', 'email', 'id', 'message', 'pillar', 'status', 'team_size', 'topic', 'topic_other', 'updated_at'].sort(),
     )
     expect(await columns('signups')).toEqual(
       ['confirmed_at', 'created_at', 'email', 'id', 'is_adult', 'marketing_consent', 'pillar', 'unsubscribe_token_hash', 'updated_at'].sort(), // the hash is a secret, updated_at never shown

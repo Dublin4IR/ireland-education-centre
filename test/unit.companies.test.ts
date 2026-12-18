@@ -1,0 +1,25 @@
+import { createHash } from 'node:crypto'
+import { expect, it } from 'vitest'
+import { companyText } from '../src/app/(frontend)/account/company/text'
+import { hashToken } from '../src/companies/data'
+import { INVITE_DAYS, inviteEmail } from '../src/companies/emails'
+import { siteUrl } from '../src/siteUrl'
+
+it('the invite email holds the link to the button page and nothing anyone typed', () => {
+  const { subject, html } = inviteEmail('ab12')
+  expect(subject).toBe('You are invited to a company account')
+  expect(html).toContain(`href="${siteUrl}/account/company/accept?token=ab12"`)
+  expect(html).toContain(`within ${INVITE_DAYS} days`)
+  expect(INVITE_DAYS).toBe(7)
+  expect(inviteEmail('"><script>').html).toContain('token=%22%3E%3Cscript%3E') // a token is ours, but encoded all the same
+})
+
+it('only the SHA-256 of an invite link is stored', () => {
+  expect(hashToken('abc')).toBe(createHash('sha256').update('abc').digest('hex'))
+  expect(hashToken('abc')).not.toBe(hashToken('abd'))
+})
+
+it('every Sales status has words for the company', () => {
+  expect(Object.keys(companyText.statuses).sort()).toEqual(['contacted', 'lost', 'new', 'won'])
+  expect(companyText.accept.intro('<b>X</b>')).toBe('You are invited to the company account of <b>X</b>.') // React escapes it on the page
+})

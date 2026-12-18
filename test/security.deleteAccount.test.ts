@@ -186,6 +186,8 @@ describe('delete my account', () => {
       'accounts_sessions', // cascade
       'application_events',
       'applications',
+      'companies', // main_contact_account_id: blanked by the database (SN); the company stays (doc 07 7.1)
+      'company_members',
       'consultation_slots',
       'messages',
       'payload_locked_documents_rels', // staff edit locks, cascade
