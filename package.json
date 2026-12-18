@@ -18,10 +18,12 @@
     "check": "npm run lint && npm test"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1193.0",
     "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
     "@payloadcms/db-postgres": "3.96.0",
     "@payloadcms/next": "3.96.0",
     "@payloadcms/richtext-lexical": "3.96.0",
+    "@payloadcms/storage-s3": "3.96.0",
     "@payloadcms/ui": "3.96.0",
     "graphql": "16.15.0",
     "next": "16.4.6",

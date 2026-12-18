@@ -382,6 +382,6 @@ describe('download my data', () => {
         'by_user_id', 'id', 'updated_at'].sort(), // withheld: staff, and never changed
     )
     const links = await q(`SELECT DISTINCT conrelid::regclass::text AS t FROM pg_constraint WHERE contype = 'f' AND confrelid IN ('applications'::regclass, 'application_events'::regclass) ORDER BY 1`)
-    expect(links.map((l) => l.t)).toEqual(['application_events', 'payload_locked_documents_rels']) // a new one: add it to deletePerson and exportPerson
+    expect(links.map((l) => l.t)).toEqual(['application_events', 'payload_locked_documents_rels', 'student_documents']) // a new one: add it to deletePerson and exportPerson (documents: both, M8)
   })
 })

@@ -39,7 +39,7 @@ const q = async (text: string, values: unknown[] = []) => (await payload.db.pool
 // messages of the greatest length, and sent 10 applications (3 can be
 // open at once) with the longest answers and 10 steps each with the longest notes. Anyone can send a quote request in
 // this address's name, so 300 of them with the longest message (2,000 letters of 3 bytes) are sent, and 3 sign-ups.
-it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full applications and 300 long quote requests stay under 3 seconds, 300 MB in the server, 300 MB in the PDF process and the 4.5 MB answer limit', async () => {
+it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full applications with 100 files and 300 long quote requests stay under 3 seconds, 300 MB in the server, 300 MB in the PDF process and the 4.5 MB answer limit', async () => {
   const { id } = await newAccount(payload)
   const course = await publish(payload, 'courses')
   const mark = `perf-export-${id}`
@@ -57,6 +57,10 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full appl
     await q(`WITH a AS (INSERT INTO applications (student_id, status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, answers, submitted_at, closed_at, outcome)
         SELECT $1, 'refused', 'Test', $2, 'Partner', 'MSc Data', 'Dublin', 9, 2028, $3, now(), now(), 'refused' FROM generate_series(1, 10) RETURNING id)
       INSERT INTO application_events (application_id, from_status, to_status, note) SELECT a.id, 'offer', 'refused', repeat('A "word" ', 55) FROM a, generate_series(1, 10)`, [id, mark, JSON.stringify(answers)])
+    // Ten files on each application (the most), each with the longest name (200 letters of 3 bytes).
+    await q(`INSERT INTO student_documents (application_id, student_id, doc_type, scan_status, filename, prefix, _objectkey, mime_type, filesize, original_name, uploaded_by_account_id)
+      SELECT a.id, $1, 'transcript_or_certificate', 'clean', gen_random_uuid() || '.pdf', 'docs', gen_random_uuid(), 'application/pdf', 1000, repeat('€', 200), $1
+      FROM applications a, generate_series(1, 10) WHERE a.student_id = $1`, [id])
     const [{ email }] = await q('SELECT email FROM accounts WHERE id = $1', [id])
     await q(`INSERT INTO quote_requests (company_name, contact_name, email, team_size, topic, message, created_at)
       SELECT 'Perf Ltd', 'Perf Person', lower($1), 20, 'Other', repeat('€', 2000), now() - g * interval '1 minute' FROM generate_series(1, 300) g`, [email])
@@ -80,8 +84,9 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full appl
     expect(data.quoteRequests.total).toBe(300)
     expect(data.quoteRequests.newest).toHaveLength(MAX_QUOTES)
     expect(data.signups).toHaveLength(3)
+    expect(data.documents).toHaveLength(100)
     // What the applications take is left out of the messages. The stored rows are written a little shorter than the exported ones.
-    const leads = JSON.stringify({ quoteRequests: data.quoteRequests.newest, signups: data.signups })
+    const leads = JSON.stringify({ quoteRequests: data.quoteRequests.newest, signups: data.signups, documents: data.documents })
     const fit = Math.floor((MAX_MESSAGE_BYTES - Buffer.byteLength(JSON.stringify(data.applications)) - Buffer.byteLength(leads)) / 4500)
     expect(Math.abs(data.messages.newest.length - fit), `${data.messages.newest.length} of ${fit}`).toBeLessThanOrEqual(2)
     expect(data.savedItems[0].title, 'read as the student').toBeTruthy()
@@ -93,6 +98,7 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full appl
     expect(pdfMemory, 'it was measured').toBeGreaterThan(50)
   } finally {
     await q('DELETE FROM signin_log WHERE account_id = $1', [id])
+    await q('DELETE FROM student_documents WHERE student_id = $1', [id])
     await q('DELETE FROM application_events WHERE application_id IN (SELECT id FROM applications WHERE student_id = $1)', [id])
     await q('DELETE FROM applications WHERE student_id = $1', [id])
     await q('DELETE FROM messages WHERE student_id = $1', [id])

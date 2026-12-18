@@ -70,6 +70,9 @@ EXPECTED.applications = {
 EXPECTED['application-events'] = { ...EXPECTED.applications, update: { default: 'none' } }
 // Written only by endpoints (G12, 4.10), and students read through endpoints too: test/security.portal.test.ts.
 const CLOSED = { create: { default: 'none' }, update: { default: 'none' }, delete: { default: 'none' }, readVersions: { default: 'none' }, unlock: { default: 'none' } } as const
+// Students and case staff upload (the rows are checked further in test/security.documents.test.ts); deleting is an
+// endpoint (G12); nobody changes a row. With uploads off, `create` is closed to all (test/security.documentsOff.test.ts).
+EXPECTED['student-documents'] = { ...CLOSED, create: { ...CASE_STAFF, student: 'all' }, read: { ...CASE_STAFF, student: 'own' } }
 EXPECTED['consultation-slots'] = { ...CLOSED, read: { default: 'none', admin: 'all', adviser: 'own' } }
 EXPECTED.messages = { ...CLOSED, read: { default: 'none', admin: 'all', adviser: 'all' } }
 EXPECTED.media = content('all')

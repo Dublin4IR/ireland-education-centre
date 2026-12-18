@@ -5,6 +5,8 @@
     "delete-old-leads": { "schedule": "0 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/delete-old-leads" },
     "unconfirmed-accounts": { "schedule": "30 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/unconfirmed-accounts" },
     "overdue-facts-email": { "schedule": "0 8 * * 1", "timezone": "Europe/Dublin", "path": "/api/jobs/overdue-facts-email" },
+    "scan-check": { "schedule": "*/2 * * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/scan-check" },
+    "orphan-files": { "schedule": "30 4 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/orphan-files" },
     "run-queued-jobs": { "schedule": "*/5 * * * *", "path": "/api/payload-jobs/run", "requestMethod": "GET" }
   }
 }

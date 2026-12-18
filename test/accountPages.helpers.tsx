@@ -12,6 +12,7 @@ import ApplicationsPage from '../src/app/(frontend)/account/(student)/applicatio
 import ApplicationPage from '../src/app/(frontend)/account/(student)/applications/[id]/page'
 import NewApplicationPage from '../src/app/(frontend)/account/(student)/applications/new/page'
 import ConsultationsPage from '../src/app/(frontend)/account/(student)/consultations/page'
+import DocumentsPage from '../src/app/(frontend)/account/(student)/documents/page'
 import MessagesPage from '../src/app/(frontend)/account/(student)/messages/page'
 import ProfilePage from '../src/app/(frontend)/account/(student)/profile/page'
 import SavedPage from '../src/app/(frontend)/account/(student)/saved/page'
@@ -48,6 +49,7 @@ const STUDENT: Record<string, Page> = {
   '/account/applications/new': NewApplicationPage,
   '/account/consultations': ConsultationsPage,
   '/account/messages': MessagesPage,
+  '/account/documents': DocumentsPage,
 }
 // Company pages (M10): outside the student group, so without its layout. The invite page needs no sign-in.
 const COMPANY: Record<string, Page> = {

@@ -50,6 +50,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
           [t.status, label(application.status)],
         ]}
       />
+      <p>
+        <a href="/account/documents">{text.documents.title}</a>
+      </p>
       <h2>{t.steps}</h2>
       <ol>
         {steps.map((s) => (

@@ -39,6 +39,9 @@
       "name": "Public site"
     },
     {
+      "name": "Documents"
+    },
+    {
       "name": "Company accounts"
     }
   ],
@@ -2347,7 +2350,9 @@
                 "clear-old-logs",
                 "delete-old-leads",
                 "unconfirmed-accounts",
-                "overdue-facts-email"
+                "overdue-facts-email",
+                "scan-check",
+                "orphan-files"
               ]
             }
           }
@@ -4353,6 +4358,477 @@
         }
       }
     },
+    "/storage-s3-generate-signed-url": {
+      "post": {
+        "operationId": "documentUploadLink",
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Ask for a link to upload one PDF straight to the storage",
+        "description": "Step 1 of 3 (system design 4.2). Students and Advisers or Admins with 2-step. The answer's `filename` is a new random name: the file is stored under it, and the create (step 3) sends it; the person's own name goes in `originalName`. Then PUT the file to `url` with the `headers` given (the link lasts 10 minutes), then create the row with `POST /student-documents`. The body may also come as `text/plain` (Payload's admin upload sends it so); any other content type is refused.",
+        "security": [
+          {
+            "login": []
+          },
+          {
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "collectionSlug",
+                  "filename",
+                  "mimeType",
+                  "filesize"
+                ],
+                "properties": {
+                  "collectionSlug": {
+                    "const": "student-documents",
+                    "examples": [
+                      "student-documents"
+                    ]
+                  },
+                  "filename": {
+                    "type": "string",
+                    "description": "Any name ending in `.pdf`; it is replaced.",
+                    "examples": [
+                      "upload.pdf"
+                    ]
+                  },
+                  "mimeType": {
+                    "const": "application/pdf",
+                    "examples": [
+                      "application/pdf"
+                    ]
+                  },
+                  "filesize": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760,
+                    "examples": [
+                      1000
+                    ]
+                  }
+                }
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "description": "The same JSON object, as text."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link, and a receipt to send with the create.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "filename",
+                    "clientUploadContext",
+                    "headers"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "filename": {
+                      "type": "string"
+                    },
+                    "docPrefix": {
+                      "type": "string"
+                    },
+                    "clientUploadContext": {
+                      "type": "object"
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a PDF, or not a JSON object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A company person, or staff who are not an Adviser or Admin with 2-step, or a page made for another student.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the documents collection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Uploads are switched off: the storage is not set up yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/student-documents": {
+      "post": {
+        "operationId": "createDocument",
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Record a PDF uploaded with the link",
+        "description": "Step 3 of 3, `multipart/form-data` with two text fields: `file`, JSON `{ filename, mimeType, size, clientUploadContext }` from step 1, and `_payload`, JSON `{ application, docType, originalName }`. Only a file sent through the link is taken. Checked again here: own application (any open one; enrolment proof once it is sent, and on a closed one by staff only), PDF, 10 MB, at most 10 files for each application. The file starts `pending` until the virus scan passes.",
+        "security": [
+          {
+            "login": []
+          },
+          {
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "_payload"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "_payload": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "doc"
+                  ],
+                  "properties": {
+                    "doc": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "scanStatus"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "scanStatus": {
+                          "const": "pending"
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file sent through the link, a receipt that does not match, not a PDF, or a wrong field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a page made for another student.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application of yours.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ten files already, a closed application, a deleted account, or enrolment proof before the application is sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Uploads are switched off: the storage is not set up yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/student-documents/{id}/delete": {
+      "post": {
+        "operationId": "deleteDocument",
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Delete one file",
+        "description": "A student: their own file while its application is not sent, or one that failed the virus check. Advisers and Admins with 2-step: any. The log keeps that it was deleted, without the file name.",
+        "security": [
+          {
+            "login": []
+          },
+          {
+            "twoStep": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DocumentId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "An empty object: `{}`.",
+                "required": [],
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "A company person, staff without the role or 2-step, or a page made for another student.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file of yours.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The application was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "503": {
+            "description": "Uploads are switched off: the storage is not set up yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/student-documents/file/{filename}": {
+      "get": {
+        "operationId": "openDocument",
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Open a file",
+        "description": "The only way to a file (TRD T1-29). Its student, or an Adviser or Admin with 2-step, and only once the virus scan passed. Each link handed out is written to the access log. Forwards to a storage link that lasts 5 minutes.",
+        "security": [
+          {
+            "login": []
+          },
+          {
+            "twoStep": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "To a link that lasts 5 minutes.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not yours, not checked yet, or failed the check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or uploads are off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/company-members/invite-from-quote": {
       "post": {
         "operationId": "inviteCompanyFromQuote",
@@ -5058,6 +5534,16 @@
           "type": "string",
           "format": "uuid"
         }
+      },
+      "DocumentId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Document id.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       }
     },
     "responses": {
@@ -5498,6 +5984,7 @@
           "messages",
           "quoteRequests",
           "signups",
+          "documents",
           "companies"
         ],
         "properties": {
@@ -6006,6 +6493,58 @@
               "$ref": "#/components/schemas/LeadSignup"
             },
             "description": "News sign-ups with the account's email address."
+          },
+          "documents": {
+            "type": "array",
+            "description": "The names of your files, never the files. Newest first.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "kind",
+                "check",
+                "applicationId",
+                "uploadedBy",
+                "uploadedAt"
+              ],
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "check": {
+                  "enum": [
+                    "pending",
+                    "clean",
+                    "infected",
+                    "rejected"
+                  ]
+                },
+                "applicationId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "uploadedBy": {
+                  "enum": [
+                    "you",
+                    "IEC"
+                  ]
+                },
+                "uploadedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            }
           },
           "companies": {
             "type": "array",

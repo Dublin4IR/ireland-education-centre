@@ -91,6 +91,7 @@ export interface Config {
     signups: Signup;
     companies: Company;
     'company-members': CompanyMember;
+    'student-documents': StudentDocument;
     'totp-attempts': TotpAttempt;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -127,6 +128,7 @@ export interface Config {
     signups: SignupsSelect<false> | SignupsSelect<true>;
     companies: CompaniesSelect<false> | CompaniesSelect<true>;
     'company-members': CompanyMembersSelect<false> | CompanyMembersSelect<true>;
+    'student-documents': StudentDocumentsSelect<false> | StudentDocumentsSelect<true>;
     'totp-attempts': TotpAttemptsSelect<false> | TotpAttemptsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -157,6 +159,8 @@ export interface Config {
       'unconfirmed-accounts': TaskUnconfirmedAccounts;
       'overdue-facts-email': TaskOverdueFactsEmail;
       'delete-old-leads': TaskDeleteOldLeads;
+      'scan-check': TaskScanCheck;
+      'orphan-files': TaskOrphanFiles;
       inline: {
         input: unknown;
         output: unknown;
@@ -724,6 +728,44 @@ export interface CompanyMember {
   updatedAt: string;
 }
 /**
+ * PDF only, 10 MB at most, 10 per application. A file opens only once the virus scan has passed, and every opening is logged.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "student-documents".
+ */
+export interface StudentDocument {
+  id: string;
+  application?: (string | null) | Application;
+  docType:
+    | 'passport_photo_page'
+    | 'transcript_or_certificate'
+    | 'english_test'
+    | 'cv'
+    | 'personal_statement'
+    | 'reference'
+    | 'enrolment_proof';
+  /**
+   * The name shown to the student, such as "Offer letter". The stored file gets a random name.
+   */
+  originalName?: string | null;
+  student?: (string | null) | Account;
+  scanStatus: 'pending' | 'clean' | 'infected' | 'rejected';
+  scannedAt?: string | null;
+  uploadedByUser?: (string | null) | User;
+  uploadedByAccount?: (string | null) | Account;
+  prefix?: string | null;
+  _objectKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  url?: string | null;
+  thumbnailURL?: string | null;
+  filename?: string | null;
+  mimeType?: string | null;
+  filesize?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts".
  */
@@ -801,7 +843,14 @@ export interface PayloadJob {
     | {
         executedAt: string;
         completedAt: string;
-        taskSlug: 'inline' | 'clear-old-logs' | 'unconfirmed-accounts' | 'overdue-facts-email' | 'delete-old-leads';
+        taskSlug:
+          | 'inline'
+          | 'clear-old-logs'
+          | 'unconfirmed-accounts'
+          | 'overdue-facts-email'
+          | 'delete-old-leads'
+          | 'scan-check'
+          | 'orphan-files';
         taskID: string;
         input?:
           | {
@@ -834,7 +883,17 @@ export interface PayloadJob {
         id?: string | null;
       }[]
     | null;
-  taskSlug?: ('inline' | 'clear-old-logs' | 'unconfirmed-accounts' | 'overdue-facts-email' | 'delete-old-leads') | null;
+  taskSlug?:
+    | (
+        | 'inline'
+        | 'clear-old-logs'
+        | 'unconfirmed-accounts'
+        | 'overdue-facts-email'
+        | 'delete-old-leads'
+        | 'scan-check'
+        | 'orphan-files'
+      )
+    | null;
   queue?: string | null;
   waitUntil?: string | null;
   processing?: boolean | null;
@@ -939,6 +998,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'company-members';
         value: string | CompanyMember;
+      } | null)
+    | ({
+        relationTo: 'student-documents';
+        value: string | StudentDocument;
       } | null);
   globalSlug?: string | null;
   user:
@@ -1417,6 +1480,31 @@ export interface CompanyMembersSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "student-documents_select".
+ */
+export interface StudentDocumentsSelect<T extends boolean = true> {
+  application?: T;
+  docType?: T;
+  originalName?: T;
+  student?: T;
+  scanStatus?: T;
+  scannedAt?: T;
+  uploadedByUser?: T;
+  uploadedByAccount?: T;
+  prefix?: T;
+  _objectKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  url?: T;
+  thumbnailURL?: T;
+  filename?: T;
+  mimeType?: T;
+  filesize?: T;
+  width?: T;
+  height?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "totp-attempts_select".
  */
 export interface TotpAttemptsSelect<T extends boolean = true> {
@@ -1666,6 +1754,22 @@ export interface TaskOverdueFactsEmail {
  * via the `definition` "TaskDelete-old-leads".
  */
 export interface TaskDeleteOldLeads {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskScan-check".
+ */
+export interface TaskScanCheck {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskOrphan-files".
+ */
+export interface TaskOrphanFiles {
   input?: unknown;
   output?: unknown;
 }

@@ -1,14 +1,16 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 import { freeBookings, tellFreed } from '../consultations/slots'
+import { dropDocuments } from '../documents/files'
+import { removeFiles, type FileKey } from '../documents/storage'
 import { notKeptByCompany } from '../leads/data'
 
-// The one way to delete a person (doc 07 7.2). Papers join it with their table, in the order given there;
-// test/security.deleteAccount.test.ts fails until they do.
+// The one way to delete a person (doc 07 7.2). A new table joins it in the order given there;
+// test/security.deleteAccount.test.ts fails until it does.
 // The row is locked first, so nothing new can be attached to it meanwhile. `hash`: only while this is still the stored
 // password. Returns false when nothing was deleted.
 export const deletePerson = async (payload: Payload, id: string, { hash = null }: { hash?: string | null } = {}): Promise<boolean> => {
-  const freed = await payload.db.drizzle.transaction(async (tx) => {
+  const done = await payload.db.drizzle.transaction(async (tx) => {
     const { rowCount } = await tx.execute(sql`SELECT id FROM accounts WHERE id = ${id} AND (${hash}::varchar IS NULL OR hash = ${hash}) FOR UPDATE`)
     if (!rowCount) return null
     const bookings = await freeBookings(tx, id)
@@ -32,15 +34,25 @@ export const deletePerson = async (payload: Payload, id: string, { hash = null }
     await tx.execute(sql`DELETE FROM signin_log WHERE account_id = ${id}`)
     // Not refused for the last company admin (doc 07 7.1): Sales or Admin then invites a new one from the quote.
     await tx.execute(sql`DELETE FROM company_members WHERE account_id = ${id}`)
+    // Step 6: papers go, with their log (one `delete` row each stays). Enrolment proof that IEC staff added to an
+    // application stays to the tier-2 date (D-142). Proof the student uploaded is their paper and goes, as does proof with
+    // no application left (its draft was just deleted), which nothing would ever reach.
+    const files = await dropDocuments(tx, sql`student_id = ${id} AND (doc_type <> 'enrolment_proof' OR application_id IS NULL OR uploaded_by_user_id IS NULL)`)
     // Step 7: quotes and sign-ups with this address, only for a student who confirmed it, so that opening an account
     // with someone else's address cannot delete their sign-ups. Company accounts leave their quotes (D-153), and
     // so does a student for a quote that became a company someone joined.
     const address = sql`(SELECT lower(email) FROM accounts WHERE id = ${id} AND kind = 'student' AND _verified = true)`
     await tx.execute(sql`DELETE FROM quote_requests WHERE email = ${address} AND ${notKeptByCompany}`)
     await tx.execute(sql`DELETE FROM signups WHERE email = ${address}`)
+    // Step 8: the log keeps no trace of who the student was. `student_id` alone (indexed) finds every line: a student
+    // can act only on their own files, so each line they wrote as actor has them as its student too.
+    await tx.execute(sql`UPDATE document_access_log SET actor_account_id = NULL, student_id = NULL WHERE student_id = ${id}`)
     await tx.execute(sql`DELETE FROM accounts WHERE id = ${id}`) // its sessions go with it
-    return bookings
+    return { bookings, files }
   })
-  if (freed) await tellFreed(payload, freed) // the Advisers, once it is certain
-  return freed !== null
+  if (!done) return false
+  // Step 9, once it is certain: the Advisers, then the files.
+  await tellFreed(payload, done.bookings)
+  await removeFiles(payload, done.files as FileKey[])
+  return true
 }
