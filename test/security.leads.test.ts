@@ -394,9 +394,13 @@ describe('deleting or exporting a student account (doc 07 7.2 step 7)', () => {
     expect([pdf.status, pdf.bytes.subarray(0, 4).toString()]).toEqual([200, '%PDF'])
   })
 
-  it('a company account gets no leads in a download either (it has none to download: company people ask staff)', async () => {
+  // Company people download their own data since M10 (before, 403); the quotes with their address stay with the company.
+  it('a company account gets no leads in a download either, even with its own address on some', async () => {
     const company = await signedIn(payload, { kind: 'company' })
-    expect((await company.post('/accounts/export', { format: 'json', currentPassword: PASSWORD })).status).toBe(403)
+    await leadsFor(company.email)
+    const { status, json } = await company.post('/accounts/export', { format: 'json', currentPassword: PASSWORD })
+    expect(status).toBe(200)
+    expect([json.quoteRequests, json.signups]).toEqual([{ total: 0, newest: [] }, []])
   })
 })
 
