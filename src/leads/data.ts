@@ -1,6 +1,9 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 import { cleanEmail } from '../accounts/rules'
+import { found, holdToCap, notKeptByCompany, RULES, type Counts, type Periods } from '../jobs/due'
+
+export { notKeptByCompany }
 
 type Db = Pick<PostgresAdapter['drizzle'], 'execute'>
 
@@ -64,11 +67,6 @@ export const leadsOf = async (db: Db, address: string, newestQuotes?: number): P
   }
 }
 
-// A quote that became a company stays with it once someone has joined that company (doc 07 7.1, D-162). Before that
-// it is an ordinary lead: an invite nobody accepted keeps nothing. Used as is in every delete of quote requests.
-export const notKeptByCompany = sql`(company_id IS NULL OR NOT EXISTS (
-  SELECT 1 FROM company_members m WHERE m.company_id = quote_requests.company_id AND m.account_id IS NOT NULL))`
-
 // Inside the caller's transaction.
 export const deleteLeadsOf = async (db: Db, address: string): Promise<{ quoteRequests: number; signups: number }> => {
   const email = cleanEmail(address)
@@ -107,46 +105,26 @@ export const leadCounts = async (payload: Payload) => {
   return { quotesByStatus, signupsByPillar, clicksByKind }
 }
 
-type Table = 'quote_requests' | 'signups'
-type Found = { found: number; limit: number; rows: number }
-
-// Doc 07 4.6 guard 3. Carries numbers only: the message ends up in the job table and in an email. The limit is a tenth of
-// the table, so it can be 101.2; words show it rounded down (a run of 101 passes, 102 stops), the comparison uses the exact one.
-export class TooManyToDelete extends Error {
-  override name = 'TooManyToDelete'
-  constructor(public counts: Record<'quoteRequests' | 'signups', Found>) {
-    super(
-      `Nothing was deleted: the run would remove ${counts.quoteRequests.found} of ${counts.quoteRequests.rows} quote requests (limit ${Math.floor(counts.quoteRequests.limit)}) and ${counts.signups.found} of ${counts.signups.rows} sign-ups (limit ${Math.floor(counts.signups.limit)}).`,
-    )
-  }
-}
-
-const MOST_AT_ONCE = 50 // or this share of the table, whichever is larger (doc 07 4.6 guard 3)
-
-// The leads job (doc 07 4.3, D-146, D-162). Older than the limit, not "at" it: a row exactly `leadsMonths` old stays
-// until the next day's run. Un-actioned quotes count from `created_at`, answered ones from `acted_on`. A sign-up
-// counts from its confirmation, or from `created_at` if never confirmed (what "not acted on" means for a confirmed
-// one is still open, Q-023). A quote that became a company someone joined stays with it (D-162), answered or not: Sales
-// may invite from a quote whose status is still `new`. Expired invites are not part of this run or its cap: see
-// deleteExpiredInvites.
+// The leads job (doc 07 4.3, D-146, D-162); which rows are due is in src/jobs/due.ts. Expired invites are not part of this run
+// or its cap: see deleteExpiredInvites.
 // The cap: more than 50 rows or a tenth of the table, whichever is larger, in either table, and the whole run is rolled
 // back. Each table is counted in the very statement that deletes from it, so the number checked is the number removed
-// even when rows arrive meanwhile. Confirming a paused run is a screen for M11; until then Admin is emailed.
-export const deleteOldLeads = async (payload: Payload, now = new Date()) => {
-  const { leadsMonths } = await payload.findGlobal({ slug: 'retention-settings' })
-  const limit = sql`${now.toISOString()}::timestamptz - make_interval(months => ${leadsMonths}::int)`
+// even when rows arrive meanwhile. `allowed`: the counts of a stopped run an Admin confirmed (src/jobs/stopped.ts).
+export const deleteOldLeads = async (payload: Payload, now = new Date(), allowed?: Counts) => {
+  const periods = (await payload.findGlobal({ slug: 'retention-settings' })) as Periods
   return payload.db.drizzle.transaction(async (tx) => {
-    const run = async (table: Table, where: ReturnType<typeof sql>): Promise<Found> => {
+    const run = async (kind: 'quoteRequests' | 'signups') => {
+      const { table, where } = RULES[kind]
       const name = sql.identifier(table)
       const { rows } = await tx.execute<{ found: number; rows: number }>(sql`
         WITH total AS (SELECT count(*)::int AS n FROM ${name}),
-             gone AS (DELETE FROM ${name} WHERE ${where} RETURNING 1)
+             gone AS (DELETE FROM ${name} WHERE ${where(now, periods)} RETURNING 1)
         SELECT (SELECT count(*) FROM gone)::int AS found, (SELECT n FROM total) AS rows`)
-      return { found: rows[0].found, rows: rows[0].rows, limit: Math.max(MOST_AT_ONCE, rows[0].rows / 10) }
+      return found(kind, rows[0].found, rows[0].rows, allowed)
     }
-    const quoteRequests = await run('quote_requests', sql`${notKeptByCompany} AND ((acted_on IS NULL AND created_at < ${limit}) OR acted_on < ${limit})`)
-    const signups = await run('signups', sql`coalesce(confirmed_at, created_at) < ${limit}`)
-    if (quoteRequests.found > quoteRequests.limit || signups.found > signups.limit) throw new TooManyToDelete({ quoteRequests, signups }) // rolls both back
+    const quoteRequests = await run('quoteRequests')
+    const signups = await run('signups')
+    holdToCap({ quoteRequests, signups }) // throws, which rolls both back
     return { quoteRequests: quoteRequests.found, signups: signups.found }
   })
 }

@@ -17,6 +17,8 @@ const staffLink = (collection: string): string => {
 const page = (greeting: string, ...paragraphs: string[]): string =>
   [greeting, ...paragraphs, 'Ireland Education Centre'].map((p) => `<p>${p}</p>`).join('\n')
 
+const longDay = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeZone: 'Europe/Dublin' })
+
 // The name is whatever the person typed, so it goes only to addresses they have proved are theirs.
 // Otherwise sign-up would send a stranger's text to anyone.
 const hello = (name: string): string => `Hello ${escapeHtml(name)},`
@@ -79,6 +81,16 @@ export const emails = {
       'Your account, your saved courses, your bookings and messages, any applications you had not sent, and any quote requests and sign-ups for news made with this email address were deleted, as asked.',
       'Applications that were still open are withdrawn. Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
       'If it was not you, contact us.',
+    ),
+  }),
+  // The unused-accounts job (doc 07 7.1), to students and company people. The account goes on the first night after `until`.
+  unusedAccount: (name: string, until: Date) => ({
+    subject: 'Your account will be deleted if you do not use it',
+    html: page(
+      hello(name),
+      `You have not signed in to your account for a long time. We do not keep accounts that nobody uses, so we delete it, with everything in it, unless you sign in before ${longDay.format(until)}.`,
+      `To keep it, sign in: ${link('sign-in')}. If you forgot your password, choose a new one: ${link('forgot-password')}`,
+      'If you do not need it any more, you do not have to do anything. Of applications you sent, we keep a short record until the legal period ends.',
     ),
   }),
   companyAccountDeleted: (name: string) => ({

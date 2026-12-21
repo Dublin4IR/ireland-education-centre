@@ -143,7 +143,8 @@ describe('download my data', () => {
   // The same list as in security.deleteAccount.test.ts, and one level deeper: M8 adds to both.
   it('every column about a person is exported, or withheld on purpose', async () => {
     const columns = (await q(`SELECT column_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'accounts'`)).map((c) => c.name)
-    const WITHHELD = ['_verificationtoken', 'hash', 'lock_until', 'login_attempts', 'pending_email_token_hash', 'reset_password_expiration', 'reset_password_token', 'salt']
+    // dormant_delete_after: follows from dormant_warned_at, which is read, and is in the email the person got.
+    const WITHHELD = ['_verificationtoken', 'dormant_delete_after', 'hash', 'lock_until', 'login_attempts', 'pending_email_token_hash', 'reset_password_expiration', 'reset_password_token', 'salt']
     const s = await signedIn(payload)
     const spy = vi.spyOn(payload.db.drizzle, 'execute')
     const { json } = await s.post('/accounts/export', ask)

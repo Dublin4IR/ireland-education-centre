@@ -1,3 +1,4 @@
+import { inWords, type Counts } from '../jobs/due'
 import { siteUrl } from '../siteUrl'
 
 // No name, company or message from the form goes into any of these (D-097): the alert for Sales says only that a
@@ -23,14 +24,13 @@ export const leadEmails = {
       'If you never confirm, we delete the address automatically after a while.',
     ),
   }),
-  // Counts only, to Admin (doc 07 4.6 guard 3).
-  cleanUpPaused: (c: Record<'quoteRequests' | 'signups', { found: number; limit: number; rows: number }>) => ({
-    subject: 'Old leads clean-up paused: nothing was deleted',
+  // Counts only, to Admin (doc 07 4.6 guard 3). For every clean-up with a cap (src/jobs/stopped.ts).
+  cleanUpPaused: (title: string, counts: Counts) => ({
+    subject: `${title} paused: nothing was deleted`,
     html: page(
-      'The daily clean-up of old quote requests and sign-ups found far more than usual to delete, so it stopped before deleting anything. Nothing was deleted.',
-      `Quote requests: ${c.quoteRequests.found} would go, out of ${c.quoteRequests.rows} (the limit is ${Math.floor(c.quoteRequests.limit)}).`,
-      `Sign-ups: ${c.signups.found} would go, out of ${c.signups.rows} (the limit is ${Math.floor(c.signups.limit)}).`,
-      'Check that the retention period in the settings is what you meant. The run is tried again tomorrow night. A screen to confirm a run that is right is still to be built; until then ask the engineer.',
+      'This daily clean-up found far more than usual to delete, so it stopped before deleting anything. Nothing was deleted.',
+      ...inWords(counts).map((line) => `${line[0].toUpperCase()}${line.slice(1)}.`),
+      `Check that the period in the retention settings is what you meant. If the run is right, allow it here: ${link('/admin/stopped-runs')}. Until then it is tried again every night.`,
     ),
   }),
   quoteAlert: () => ({

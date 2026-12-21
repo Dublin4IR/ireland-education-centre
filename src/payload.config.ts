@@ -27,8 +27,8 @@ import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
 import { clearOldLogs, unconfirmedAccounts } from './jobs/cleanUp'
 import { isCron, startJob } from './jobs/cron'
-import { deleteOldLeadsTask } from './jobs/leads'
 import { overdueFactsEmail } from './jobs/overdueFacts'
+import { cappedCleanUps, confirmStoppedRun, stoppedRunsTable } from './jobs/stopped'
 import { countsEndpoint, privacyEndpoint } from './leads/endpoints'
 import { logger } from './logger'
 import { siteUrl } from './siteUrl'
@@ -55,15 +55,16 @@ const config = buildConfig({
         counts: { Component: '/components/CountsView#CountsView', path: '/counts' },
         leadsPrivacy: { Component: '/components/LeadsPrivacyView#LeadsPrivacyView', path: '/leads-privacy' },
         documentLog: { Component: '/components/DocumentLogView#DocumentLogView', path: '/document-log' },
+        stoppedRuns: { Component: '/components/StoppedRunsView#StoppedRunsView', path: '/stopped-runs' },
       },
-      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink', '/components/DocumentLogView#DocumentLogLink'],
+      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink', '/components/DocumentLogView#DocumentLogLink', '/components/StoppedRunsView#StoppedRunsLink'],
     },
   },
   collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers, StudentDocuments],
   globals: [SiteSettings, RetentionSettings],
-  endpoints: [startJob, countsEndpoint, privacyEndpoint, goEndpoint, searchEndpoint],
+  endpoints: [startJob, countsEndpoint, privacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],
   jobs: {
-    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, deleteOldLeadsTask, scanCheck, orphanFiles],
+    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
   },
   upload: { limits: { fileSize: MAX_BYTES } }, // also makes S3 check the size of a browser upload (doc 07 4.5)
@@ -77,7 +78,7 @@ const config = buildConfig({
       idType: 'uuid', // D-143
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
-      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables, companyIndexes, documentChecks],
+      afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables, companyIndexes, documentChecks, stoppedRunsTable],
       pool: { connectionString: env('DATABASE_URL') },
     }),
   ),

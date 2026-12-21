@@ -314,7 +314,7 @@ describe('every endpoint that needs a login refuses a visitor', () => {
   })
 
   it('a student is refused the staff endpoints, with 403', async () => {
-    const staffOnly = protectedOps.filter(([, p]) => /^\/(leads|users|consultation-slots\/(open|withdraw|book-for|cancel-for|reassign)|messages\/reply)/.test(p))
+    const staffOnly = protectedOps.filter(([, p]) => /^\/(leads|users|stopped-runs|consultation-slots\/(open|withdraw|book-for|cancel-for|reassign)|messages\/reply)/.test(p))
     expect(staffOnly.length, 'the filter must find the staff endpoints').toBeGreaterThan(5)
     for (const [method, path] of staffOnly) {
       const res = await caller.student.send(method, path.replace(/\{\w+\}/g, crypto.randomUUID()), method === 'GET' ? undefined : {})
@@ -352,6 +352,13 @@ describe('the staff screens that read leads, by role', () => {
     } finally {
       vi.unstubAllEnvs()
       vi.stubEnv('VERCEL', '1')
+    }
+  })
+
+  it('allowing a stopped clean-up: Admin with 2-step only, and a run that is not waiting is a 409', async () => {
+    for (const who of WHO) {
+      const res = await caller[who].send('POST', '/stopped-runs/confirm', { run: 999999999, number: 1 })
+      expect([who, res.status]).toEqual([who, who === 'admin' ? 409 : who === 'anonymous' ? 401 : 403])
     }
   })
 

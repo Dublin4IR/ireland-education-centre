@@ -159,6 +159,10 @@ export interface Config {
       'unconfirmed-accounts': TaskUnconfirmedAccounts;
       'overdue-facts-email': TaskOverdueFactsEmail;
       'delete-old-leads': TaskDeleteOldLeads;
+      'delete-old-papers': TaskDeleteOldPapers;
+      'delete-old-cases': TaskDeleteOldCases;
+      'unused-accounts': TaskUnusedAccounts;
+      'empty-companies': TaskEmptyCompanies;
       'scan-check': TaskScanCheck;
       'orphan-files': TaskOrphanFiles;
       inline: {
@@ -256,6 +260,7 @@ export interface Account {
   marketingConsentAt?: string | null;
   lastSigninAt?: string | null;
   dormantWarnedAt?: string | null;
+  dormantDeleteAfter?: string | null;
   pendingEmail?: string | null;
   pendingEmailTokenHash?: string | null;
   pendingEmailExpiresAt?: string | null;
@@ -694,6 +699,10 @@ export interface Company {
   mainContactAccount?: (string | null) | Account;
   trusted?: boolean | null;
   blocked?: boolean | null;
+  /**
+   * Nobody has been in this company and no invite has been open since then. Set by the nightly clean-up, which deletes the company after the period in the retention settings.
+   */
+  emptySince?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -849,6 +858,10 @@ export interface PayloadJob {
           | 'unconfirmed-accounts'
           | 'overdue-facts-email'
           | 'delete-old-leads'
+          | 'delete-old-papers'
+          | 'delete-old-cases'
+          | 'unused-accounts'
+          | 'empty-companies'
           | 'scan-check'
           | 'orphan-files';
         taskID: string;
@@ -890,6 +903,10 @@ export interface PayloadJob {
         | 'unconfirmed-accounts'
         | 'overdue-facts-email'
         | 'delete-old-leads'
+        | 'delete-old-papers'
+        | 'delete-old-cases'
+        | 'unused-accounts'
+        | 'empty-companies'
         | 'scan-check'
         | 'orphan-files'
       )
@@ -1099,6 +1116,7 @@ export interface AccountsSelect<T extends boolean = true> {
   marketingConsentAt?: T;
   lastSigninAt?: T;
   dormantWarnedAt?: T;
+  dormantDeleteAfter?: T;
   pendingEmail?: T;
   pendingEmailTokenHash?: T;
   pendingEmailExpiresAt?: T;
@@ -1461,6 +1479,7 @@ export interface CompaniesSelect<T extends boolean = true> {
   mainContactAccount?: T;
   trusted?: T;
   blocked?: T;
+  emptySince?: T;
   createdAt?: T;
   updatedAt?: T;
 }
@@ -1658,9 +1677,17 @@ export interface RetentionSetting {
    */
   dormantAccountMonths: number;
   /**
-   * Days between the warning email and that deletion.
+   * Days between the warning email and that deletion. People already warned keep the date in their email.
    */
   dormantWarningDays: number;
+  /**
+   * Months a company account stays after the last person has left it and no invite is open. Its quote requests follow the leads period.
+   */
+  emptyCompanyMonths: number;
+  /**
+   * Only when you make a period shorter: save once to see how many rows the next run would delete, then type that number here and save again.
+   */
+  confirmRows?: number | null;
   updatedAt?: string | null;
   createdAt?: string | null;
 }
@@ -1711,6 +1738,8 @@ export interface RetentionSettingsSelect<T extends boolean = true> {
   signinLogMonths?: T;
   dormantAccountMonths?: T;
   dormantWarningDays?: T;
+  emptyCompanyMonths?: T;
+  confirmRows?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;
@@ -1754,6 +1783,38 @@ export interface TaskOverdueFactsEmail {
  * via the `definition` "TaskDelete-old-leads".
  */
 export interface TaskDeleteOldLeads {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskDelete-old-papers".
+ */
+export interface TaskDeleteOldPapers {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskDelete-old-cases".
+ */
+export interface TaskDeleteOldCases {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskUnused-accounts".
+ */
+export interface TaskUnusedAccounts {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskEmpty-companies".
+ */
+export interface TaskEmptyCompanies {
   input?: unknown;
   output?: unknown;
 }

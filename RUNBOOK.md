@@ -109,10 +109,26 @@ deployment. On preview branches schedules are off until someone turns them on.
 - `delete-old-leads`, daily 03:00: quote requests and notify-me sign-ups older than the leads retention setting (12
   months, at least 3). **Cap (doc 07 4.6 guard 3):** a run that would delete more than 50 rows or 10% of a table,
   whichever is larger, in either table, deletes nothing, fails (so Vercel shows it), and emails every active Admin the
-  counts only (no names or addresses). It is not retried by the queue, so there is one email a night. Tomorrow's run looks
-  again. Until M11 builds the screen to confirm a paused run, the way through is: check the retention setting, and if the
-  run is right, have the engineer delete in batches. M11 also owns guard 2 (typing the number of rows when a period is
-  lowered). Neither screen exists yet.
+  counts only (no names or addresses). It is not retried by the queue, so there is one email a night.
+- `delete-old-papers`, daily 03:11 (tier 1): papers, answers and notes of applications closed longer ago than the tier 1
+  setting. Enrolment proof and the short record stay. An application that is open, or opened again, is not touched.
+- `delete-old-cases`, daily 03:17 (tier 2): the short record, its history and enrolment proof, after the tier 2 setting, and
+  only once tier 1 has done that application.
+- `unused-accounts`, daily 03:23: students and company people who have not signed in for the unused-accounts setting get a
+  warning email, and are deleted after the date in it. A sent application that is still open, or a consultation to come,
+  keeps the account. **Without an email adapter it warns nobody and deletes nobody** (a line in the log says so).
+- `empty-companies`, daily 03:27: a company with nobody in it and no open invite, for longer than the empty-companies
+  setting. Its quote requests stay and follow the leads setting. The clock starts the first night the job sees it empty.
+- **A stopped run.** The same cap holds for all five jobs above (warnings count too). Admin (with 2-step) opens "Stopped
+  clean-ups" in `/admin`, checks the period, and types the number to allow the run once. It starts at once and never deletes
+  more than that number: if more is due by then, it stops again. Who allowed it and when stays on that screen.
+- One row that cannot be deleted is left whole, the others go on, and the run shows as failed. It is tried again the next night.
+- **A run that Vercel cuts off** (after 300 seconds, its default; nothing in the code changes it) has done some rows and left
+  the others whole; the old leads job, one transaction, has done none. Wait for the next night: it goes on with what is left.
+  After a cut-off confirmed run the number is used up, so if more than the cap is still due, the next night stops again and
+  shows the new number.
+- **Making a period shorter** in the retention settings: the first save is refused and says how many rows the next run would
+  delete; type that number under "Rows to delete" and save again. An older version with a shorter period cannot be restored.
 - `scan-check`, every 2 minutes: reads GuardDuty's tag on each new student document. Clean (and really a PDF of the size
   sent): it can be opened. Infected, not readable or not a PDF: the file is deleted and the student sees "please upload
   again". The run fails (so Vercel shows it) while any file has waited more than 30 minutes for its scan.

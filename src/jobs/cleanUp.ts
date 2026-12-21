@@ -1,16 +1,16 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { TaskConfig } from 'payload'
+import { RULES, type Periods } from './due'
 
 // Doc 07 4.7: form counters are kept for a day, the sign-in log and the rows of deleted student files for `signinLogMonths`.
 export const clearOldLogs: TaskConfig<'clear-old-logs'> = {
   slug: 'clear-old-logs',
   retries: 2,
   handler: async ({ req: { payload } }) => {
-    const { signinLogMonths } = await payload.findGlobal({ slug: 'retention-settings' })
+    const [now, periods] = [new Date(), (await payload.findGlobal({ slug: 'retention-settings' })) as Periods]
     await payload.db.drizzle.execute(sql`DELETE FROM form_rate WHERE hour < now() - interval '1 day'`)
-    await payload.db.drizzle.execute(sql`DELETE FROM signin_log WHERE at < now() - make_interval(months => ${signinLogMonths}::int)`)
-    // The one row kept for each deleted student file (doc 07 4.7), for as long as sign-ins.
-    await payload.db.drizzle.execute(sql`DELETE FROM document_access_log WHERE action = 'delete' AND at < now() - make_interval(months => ${signinLogMonths}::int)`)
+    await payload.db.drizzle.execute(sql`DELETE FROM signin_log WHERE ${RULES.signinLog.where(now, periods)}`)
+    await payload.db.drizzle.execute(sql`DELETE FROM document_access_log WHERE ${RULES.fileLog.where(now, periods)}`)
     return { output: {} }
   },
 }
@@ -23,11 +23,11 @@ export const unconfirmedAccounts: TaskConfig<'unconfirmed-accounts'> = {
   slug: 'unconfirmed-accounts',
   retries: 2,
   handler: async ({ req: { payload } }) => {
-    const { unconfirmedAccountDays } = await payload.findGlobal({ slug: 'retention-settings' })
+    const periods = (await payload.findGlobal({ slug: 'retention-settings' })) as Periods
     await payload.db.drizzle.execute(sql`
       WITH gone AS (
         DELETE FROM accounts
-        WHERE kind = 'student' AND _verified = false AND created_at < now() - make_interval(days => ${unconfirmedAccountDays}::int)
+        WHERE ${RULES.unconfirmed.where(new Date(), periods)}
         RETURNING id
       )
       DELETE FROM signin_log WHERE account_id IN (SELECT id FROM gone)`)

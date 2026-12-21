@@ -56,8 +56,8 @@ export const roleIn = async (db: Db, company: string, account: string): Promise<
 // `has_account`: one that signs in with its own password. An unconfirmed student account at the address does not count:
 // accepting deletes it (src/companies/endpoints.ts).
 export const inviteFor = async (db: Db, hash: string) =>
-  (await db.execute<{ company: string; email: string; has_account: boolean }>(sql`
-    SELECT c.name AS company, m.invite_email AS email, EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email AND (a.kind = 'company' OR a._verified)) AS has_account
+  (await db.execute<{ company_id: string; company: string; email: string; has_account: boolean }>(sql`
+    SELECT c.id AS company_id, c.name AS company, m.invite_email AS email, EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email AND (a.kind = 'company' OR a._verified)) AS has_account
     FROM company_members m JOIN companies c ON c.id = m.company_id
     WHERE m.invite_token_hash = ${hash} AND m.invite_expires_at > now() AND m.account_id IS NULL`)).rows[0] ?? null
 
