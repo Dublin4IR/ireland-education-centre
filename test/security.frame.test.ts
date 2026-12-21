@@ -26,7 +26,7 @@ const q = async (text: string) => (await payload.db.pool.query(text)).rows as { 
 // ---- Endpoints ----
 // Each operation of openapi.json (which test/security.openapi.test.ts ties to the code both ways) says who may call it and which
 // test file tries every other role. 'here' = this file does it. A new endpoint fails until it has a row.
-type Who = 'public' | 'accounts' | 'students' | 'case staff' | 'admin' | 'staff' | 'company admin' | 'sales and admin'
+type Who = 'public' | 'cron' | 'accounts' | 'students' | 'students and case staff' | 'case staff' | 'admin' | 'staff' | 'company admin' | 'sales and admin'
 const row = (who: Who, tried: string) => ({ who, tried })
 const ACCOUNT_ONLY = (tried = 'here') => row('accounts', tried)
 const OPS: Record<string, { who: Who; tried: string }> = {
@@ -35,21 +35,21 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   signOut: ACCOUNT_ONLY(), whoAmI: row('public', 'security.accounts.test.ts'), refreshLogin: ACCOUNT_ONLY(), updateAccount: ACCOUNT_ONLY(), changePassword: ACCOUNT_ONLY(),
   changeEmail: ACCOUNT_ONLY(), confirmEmailChange: row('public', 'security.sweep.test.tsx'), exportMyData: ACCOUNT_ONLY(), deleteAccount: ACCOUNT_ONLY(),
   listSaved: ACCOUNT_ONLY(), saveItem: row('students', 'here'), unsaveItem: row('students', 'here'),
-  listApplications: row('students', 'security.applications.test.ts'), listStatuses: row('students', 'security.applications.test.ts'),
-  startApplication: row('students', 'security.applications.test.ts'), readApplication: row('students', 'security.applications.test.ts'),
+  listApplications: row('students and case staff', 'security.applications.test.ts'), listStatuses: row('students', 'security.applications.test.ts'),
+  startApplication: row('students', 'security.applications.test.ts'), readApplication: row('students and case staff', 'security.applications.test.ts'),
   saveAnswers: row('students', 'security.applications.test.ts'), sendApplication: row('students', 'security.applications.test.ts'), deleteApplication: row('students', 'security.applications.test.ts'),
-  resetStaffTwoStep: row('admin', 'security.sweep.test.tsx'), startJob: row('public', 'security.sweep.test.tsx'), // cron only: refused to every person
+  resetStaffTwoStep: row('admin', 'security.sweep.test.tsx'), startJob: row('cron', 'security.sweep.test.tsx'), // refused to every person
   confirmStoppedRun: row('admin', 'security.stoppedRuns.test.ts'),
   listFreeSlots: row('students', 'security.portal.test.ts'), listMyBookings: row('students', 'security.portal.test.ts'), bookSlot: row('students', 'security.portal.test.ts'),
   cancelBooking: row('students', 'security.portal.test.ts'), openSlots: row('case staff', 'security.portal.test.ts'), withdrawSlot: row('case staff', 'security.portal.test.ts'),
   bookForStudent: row('case staff', 'security.portal.test.ts'), cancelForStudent: row('case staff', 'security.portal.test.ts'), reassignSlot: row('admin', 'security.portal.test.ts'),
-  listMyMessages: row('students', 'security.portal.test.ts'), sendMessage: row('students', 'security.portal.test.ts'), markRead: row('students', 'security.portal.test.ts'),
+  listMyMessages: row('students', 'security.portal.test.ts'), sendMessage: row('students', 'security.portal.test.ts'), markRead: row('students and case staff', 'security.portal.test.ts'),
   replyToStudent: row('case staff', 'security.portal.test.ts'),
   requestQuote: row('public', 'security.leads.test.ts'), subscribeNotify: row('public', 'security.leads.test.ts'), confirmSignup: row('public', 'security.sweep.test.tsx'),
   unsubscribeSignup: row('public', 'security.sweep.test.tsx'), leadCounts: row('staff', 'security.leads.test.ts'), leadsPrivacy: row('admin', 'security.leads.test.ts'),
   goToPartner: row('public', 'security.public.test.tsx'), searchSite: row('public', 'security.public.test.tsx'),
-  documentUploadLink: row('students', 'security.documents.test.ts'), createDocument: row('students', 'security.documents.test.ts'),
-  deleteDocument: row('students', 'security.documents.test.ts'), openDocument: row('students', 'security.documents.test.ts'),
+  documentUploadLink: row('students and case staff', 'security.documents.test.ts'), createDocument: row('students and case staff', 'security.documents.test.ts'),
+  deleteDocument: row('students and case staff', 'security.documents.test.ts'), openDocument: row('students and case staff', 'security.documents.test.ts'),
   inviteCompanyFromQuote: row('sales and admin', 'security.companies.test.ts'), inviteCompanyMember: row('company admin', 'security.companies.test.ts'),
   resendCompanyInvite: row('company admin', 'security.companies.test.ts'), removeCompanyMember: row('company admin', 'security.companies.test.ts'),
   setCompanyRole: row('company admin', 'security.companies.test.ts'), acceptCompanyInvite: row('public', 'security.companies.test.ts'),
@@ -68,10 +68,12 @@ describe('every endpoint has a row', () => {
     expect(wrong.map((o) => `${o.method} ${o.path}`)).toEqual([])
   })
 
-  it('only the rows that are public are open to a visitor (as the openapi test also says)', () => {
-    const open = operations.filter(({ operation }) => !(operation as unknown as { security: unknown[] }).security.length).map((o) => o.operation.operationId)
-    expect(OPS.startJob.who).toBe('public') // listed public only so it is not swept: it needs the cron secret, see below
-    expect(open.filter((id) => OPS[id].who !== 'public')).toEqual([])
+  it('a row says public exactly when openapi.json lets a visitor in', () => {
+    const open = operations.filter(({ operation }) => {
+      const { security } = operation as unknown as { security: object[] }
+      return !security.length || security.some((s) => !Object.keys(s).length)
+    })
+    expect(open.map((o) => o.operation.operationId).sort()).toEqual(Object.entries(OPS).filter(([, r]) => r.who === 'public').map(([id]) => id).sort())
   })
 })
 
@@ -89,6 +91,12 @@ describe('the endpoints no other file tries as every role', () => {
     for (const role of ['admin', 'adviser', 'editor', 'sales', 'builder', 'teacher', 'fineanswer'] as const) callers[role] = await staffBrowser(payload, role)
     callers['admin without 2-step'] = new Browser()
     await callers['admin without 2-step'].login((await newStaff(payload, 'admin')).email)
+    // `me` answers 200 with no user to anyone: each caller must be who the name says, or a failed login would pass as a visitor.
+    const me = async (name: string, path: string) => ((await callers[name].send('GET', path)).body?.user as { id: string } | null)?.id
+    for (const name of ['student', 'company']) expect(await me(name, '/accounts/me'), name).toBeTruthy()
+    for (const name of ['admin', 'adviser', 'editor', 'sales', 'builder', 'teacher', 'fineanswer']) expect(await me(name, '/users/me'), name).toBe((callers[name] as Browser & { id: string }).id)
+    expect(await callers['admin without 2-step'].strategy()).toBe('local-jwt')
+    expect(await callers.admin.strategy()).toBe('totp')
   }, 60_000)
   afterAll(() => vi.unstubAllEnvs())
 
@@ -118,7 +126,6 @@ describe('the endpoints no other file tries as every role', () => {
 // ---- Tables ----
 // Every table in `public` is one Payload built for a collection or global (its own, its versions, its lists), or is named here
 // with what writes it. Nothing else may exist: such a table has no access rule from Payload, only the lock-down of its migration.
-// ponytail: a table named like a collection's prefix (messages_x) would count as that collection's; the migration review catches it.
 const CUSTOM: Record<string, string> = {
   click_daily: 'src/site/go.ts (partner link counts)',
   document_access_log: 'src/documents/log.ts',
@@ -129,13 +136,14 @@ const CUSTOM: Record<string, string> = {
   totp_reset_log: 'src/staff/resetTotp.ts',
 }
 describe('every table', () => {
-  const built = (t: string) => {
-    const names = [...Object.keys(payload.collections), ...payload.config.globals.map((g) => g.slug)].map((s) => s.replaceAll('-', '_'))
-    return t.startsWith('payload_') || names.some((n) => t === n || t.startsWith(`${n}_`) || t.startsWith(`_${n}_v`))
-  }
+  // A table named like a collection's prefix counts as that collection's only if it hangs off it (`_parent_id` or `parent_id`).
+  const names = () => [...Object.keys(payload.collections), ...payload.config.globals.map((g) => g.slug)].map((s) => s.replaceAll('-', '_'))
+  const built = (t: string, children: Set<string>) =>
+    t.startsWith('payload_') || names().some((n) => t === n || t === `_${n}_v` || ((t.startsWith(`${n}_`) || t.startsWith(`_${n}_v_`)) && children.has(t)))
 
   it('is a Payload collection or global, or is named in CUSTOM', async () => {
-    const found = (await q(`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`)).map((t) => t.name).filter((t) => !built(t))
+    const children = new Set((await q(`SELECT DISTINCT table_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('_parent_id', 'parent_id')`)).map((t) => t.name))
+    const found = (await q(`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`)).map((t) => t.name).filter((t) => !built(t, children))
     expect(found.sort(), 'a new table outside Payload: add it to CUSTOM with what writes it, and to deletePerson and exportPerson if it holds a person').toEqual(Object.keys(CUSTOM).sort())
   })
 

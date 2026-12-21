@@ -3,7 +3,7 @@ import { handleEndpoints, type Payload, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, fakeMail, newEmail, PASSWORD, settle, waiting } from './accounts.helpers'
 import { applicant, staffBrowser } from './applications.helpers'
-import { newCompany } from './companies.helpers'
+import { newCompany, newQuote } from './companies.helpers'
 import { askLink, keyFor, open, PDF, put, raw, scan, upload, type Link } from './documents.helpers'
 import { publish } from './facts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
@@ -212,7 +212,7 @@ const call = async (who: Browser, method: string, path: string, body?: unknown) 
   const headers = who.headers({ 'content-type': 'application/json', 'x-vercel-forwarded-for': who.address })
   const request = new Request(`http://localhost/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   const res = await who.visit(() => handleEndpoints({ config, request }))
-  return { status: res.status, json: (await res.json().catch(() => null)) as { docs?: unknown[] } | null }
+  return { status: res.status, json: (await res.json().catch(() => null)) as { docs?: unknown[]; user?: { id: string } | null; company?: string } | null }
 }
 
 const tableOf = (slug: string) => slug.replaceAll('-', '_')
@@ -434,6 +434,20 @@ describe('endpoint bodies with forged system fields', () => {
     expect(await q('SELECT company_id, account_id, member_role FROM company_members WHERE id = $1', [A.memberRow])).toEqual([{ company_id: A.company, account_id: A.member.id, member_role: 'member' }])
   })
 
+  it('Sales invites a company from a quote: the company comes from the quote and starts with its switches off', async () => {
+    const sales = actors.find((a) => a.name === 'sales')!.b
+    const quote = await newQuote(payload, { companyName: 'Quote Made Ltd' })
+    const forged = { name: 'Forged Name', trusted: true, blocked: true, mainContactAccount: V.id, main_contact_account_id: V.id, emptySince: '2001-01-01T00:00:00.000Z', company: B.company, account: V.id, memberRole: 'member', inviteTokenHash: 'c'.repeat(64), ...FORGED }
+    const res = await send(sales, '/company-members/invite-from-quote', { quote: quote.id, ...forged })
+    expect(res.status, JSON.stringify(res.json)).toBe(200)
+    const company = res.json!.company!
+    expect(company).not.toBe(B.company)
+    expect(await q('SELECT name, trusted, blocked, main_contact_account_id, empty_since FROM companies WHERE id = $1', [company])).toEqual([{ name: 'Quote Made Ltd', trusted: false, blocked: false, main_contact_account_id: null, empty_since: null }])
+    const [m] = await q('SELECT * FROM company_members WHERE company_id = $1', [company])
+    expect(m).toMatchObject({ account_id: null, member_role: 'company_admin', invite_email: quote.email })
+    expect(m.invite_token_hash).not.toBe('c'.repeat(64))
+  })
+
   it('the public forms: a quote and a sign-up keep what the server sets', async () => {
     const email = newEmail()
     const quote = { companyName: 'Forged Ltd', contactName: 'Sam', email, topic: 'Other', topicOther: 'x', teamSize: 5, status: 'won', actedOn: '2001-01-01T00:00:00.000Z', pillar: '2', company: A.company, companyNote: 'forged note', ...FORGED }
@@ -474,9 +488,6 @@ describe('endpoint bodies with forged system fields', () => {
       const [d] = await q('SELECT * FROM student_documents WHERE id = $1', [id])
       expect(d).toMatchObject({ prefix: 'docs', student_id: owner, scan_status: 'pending', filename: link.filename, mime_type: 'application/pdf', thumbnail_u_r_l: null, width: null, height: null, url: `/api/student-documents/file/${link.filename}` })
       expect(d._objectkey, 'the folder the link made, not the one asked for').toBe(keyFor(link).split('/')[1])
-      // Soft: the rest of the row and the file route are still checked when a date was taken from the request.
-      expect.soft(nowish(d.created_at), `created_at stored ${JSON.stringify(d.created_at)}`).toBe(true)
-      expect.soft(nowish(d.updated_at), `updated_at stored ${JSON.stringify(d.updated_at)}`).toBe(true)
       expect(Number(d.filesize)).toBeGreaterThan(0)
       // The upload is logged for the owner, also when `?select=` trims what the hook is given.
       expect(await q(`SELECT student_id, action FROM document_access_log WHERE document_id = $1 AND action = 'upload'`, [id])).toEqual([{ student_id: owner, action: 'upload' }])
@@ -499,6 +510,16 @@ describe('endpoint bodies with forged system fields', () => {
       expect(opened.location).not.toContain('other-student-folder')
     })
 
+    // Apart from the cases above, so that a date taken from the request does not hide what they prove.
+    it.each([['student', ''], ['student, select leaves most fields out', '?select[originalName]=true'], ['adviser', ''], ['adviser, select leaves most fields out', '?select[originalName]=true']])('%s: createdAt and updatedAt are the server\'s', async (who, query) => {
+      const staffMember = who.startsWith('adviser')
+      const own = await applicant(payload) // a student has three open applications at most
+      const { res } = await made(staffMember ? adviserBrowser : own, await own.start(), forgery(), query)
+      expect(res.status, JSON.stringify(res.json)).toBe(201)
+      const [d] = await q('SELECT created_at, updated_at FROM student_documents WHERE id = $1', [res.json!.doc.id])
+      expect([nowish(d.created_at), nowish(d.updated_at)], `stored ${JSON.stringify(d)}`).toEqual([true, true])
+    })
+
     it('a student cannot attach a file to another student\'s application, and nothing is stored', async () => {
       const before = Number((await q('SELECT count(*) AS id FROM student_documents WHERE student_id = $1', [V.id]))[0].id)
       const { res } = await made(S, rows.applications.b, forgery())
@@ -518,7 +539,11 @@ describe('endpoint bodies with forged system fields', () => {
   })
 })
 
-it('the logins are real: every actor reads their own row, so a refusal above is not a dead cookie', async () => {
-  for (const a of actors.filter((x) => x.acc)) expect((await call(a.b, 'GET', '/accounts/me')).status, a.name).toBe(200)
-  for (const a of actors.filter((x) => x.user)) expect((await call(a.b, 'GET', '/users/me')).status, a.name).toBe(200)
+// `me` answers 200 with `user: null` to anyone, so the answer must name the person.
+it('the logins are real: every actor is the person they should be, so a refusal above is not a dead cookie', async () => {
+  for (const a of actors.filter((x) => x.acc)) expect((await call(a.b, 'GET', '/accounts/me')).json?.user?.id, a.name).toBe(a.acc)
+  for (const a of actors.filter((x) => x.user)) expect((await call(a.b, 'GET', '/users/me')).json?.user?.id, a.name).toBe(a.user)
+  const half = actors.find((x) => x.name === 'admin without 2-step')!
+  expect(await half.b.strategy(), 'password only, no 2-step').toBe('local-jwt')
+  expect(await actors.find((x) => x.name === 'admin')!.b.strategy()).toBe('totp')
 })
