@@ -57,7 +57,8 @@ const askForNumber: GlobalAfterChangeHook = async ({ data, doc, overrideAccess, 
   const total = lines.reduce((sum, l) => sum + l.n, 0)
   if (data.confirmRows === total) return doc
   const warned = shorter.some((p) => p.name === 'dormantAccountMonths') ? ` It would also send the warning email to ${await countDue(tx, 'warnings', now, periods)} unused account(s), which are deleted later.` : ''
-  const message = `This makes a period shorter. The next run would delete ${total} row(s) for ever (${lines.map((l) => `${l.words}: ${l.n}`).join('; ')}).${warned} If that is right, type ${total} here and save again.`
+  // The number first: the panel cuts a long message short.
+  const message = `If this is right, type ${total} here and save again. With the shorter period the next run would delete ${total} row(s) for ever (${lines.map((l) => `${l.words}: ${l.n}`).join('; ')}).${warned}`
   throw new ValidationError({ global: 'retention-settings', errors: [{ path: 'confirmRows', message }] })
 }
 

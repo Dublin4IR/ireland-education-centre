@@ -137,6 +137,15 @@ describe('tier 2: the short record, its history and enrolment proof', () => {
     expect(await stateOf(payload, c)).toEqual(AFTER_TIER_2)
   })
 
+  it('both tiers lock the account before the application, as reopening and deleting a person do', async () => {
+    for (const [run, closed, papers] of [[deleteOldPapers, '13 months', null], [deleteOldCases, '73 months', papersDeleted]] as const) {
+      const c = await newCase(payload, { closed: await ago(payload, closed), papersDeleted: papers })
+      // The job waits for the account; meanwhile its holder can still take the application, so the two cannot lock each other up.
+      await whileHeld<unknown>(payload, ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', c.student!], () => run(payload, NOW), [['SELECT 1 FROM applications WHERE id = $1 FOR UPDATE NOWAIT', c.id]])
+      expect((await stateOf(payload, c)).answers).toBe(false)
+    }
+  })
+
   it('one that is opened again at that moment stays', async () => {
     const c = await newCase(payload, { closed: await ago(payload, '73 months'), papersDeleted })
     const done = await whileHeld(payload, [`UPDATE applications SET status = 'offer', closed_at = NULL, outcome = NULL WHERE id = $1`, c.id], () => deleteOldCases(payload, NOW))
