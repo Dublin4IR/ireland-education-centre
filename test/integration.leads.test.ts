@@ -105,10 +105,10 @@ describe('corporate quote form', () => {
   it('answers a form post with a redirect, and keeps what went wrong in the address, never what was typed', async () => {
     const body = quoteBody()
     const done = await form('/quote-requests/submit', { ...body, teamSize: '20' })
-    expect([done.status, done.location]).toEqual([303, 'http://localhost:3000/corporate/quote?done=1'])
+    expect([done.status, done.location]).toEqual([303, '/corporate/quote?done=1'])
     expect(await quotesOf(payload, body.email)).toHaveLength(1)
     const wrong = await form('/quote-requests/submit', { ...body, email: 'secret-typed@', teamSize: 'x' })
-    expect([wrong.status, wrong.location]).toEqual([303, 'http://localhost:3000/corporate/quote?error=email&error=teamSize'])
+    expect([wrong.status, wrong.location]).toEqual([303, '/corporate/quote?error=email&error=teamSize'])
     expect(wrong.location).not.toContain('secret-typed')
   })
 
@@ -117,7 +117,7 @@ describe('corporate quote form', () => {
     const res = await submit({ ...body, website: 'http://spam.invalid' })
     expect([res.status, res.json]).toEqual([200, { message: 'We got your request.' }])
     const viaForm = await form('/quote-requests/submit', { ...quoteBody({ email: body.email }), teamSize: '5', website: 'x' })
-    expect([viaForm.status, viaForm.location]).toEqual([303, 'http://localhost:3000/corporate/quote?done=1'])
+    expect([viaForm.status, viaForm.location]).toEqual([303, '/corporate/quote?done=1'])
     await settle()
     expect([await quotesOf(payload, body.email), mail]).toEqual([[], []])
   })
@@ -128,7 +128,7 @@ describe('corporate quote form', () => {
     const sixth = await submit(quoteBody(), address)
     expect([sixth.status, sixth.headers.get('retry-after')]).toEqual([429, '3600'])
     const viaForm = await form('/quote-requests/submit', { ...quoteBody(), teamSize: '2' }, address)
-    expect([viaForm.status, viaForm.location]).toEqual([303, 'http://localhost:3000/corporate/quote?error=limit'])
+    expect([viaForm.status, viaForm.location]).toEqual([303, '/corporate/quote?error=limit'])
     expect((await submit(quoteBody(), ip())).status).toBe(200)
     // Each form has its own count: a visitor who asked for a quote can still sign up.
     expect((await subscribe(signupBody(), address)).status).toBe(200)
@@ -168,7 +168,7 @@ describe('corporate quote form', () => {
     for (const email of ['a@test.invalid\r\nBcc: evil@test.invalid', 'a@test.invalid\nSubject: x', 'a@test.invalid,evil@test.invalid', '<a@test.invalid>']) {
       expect((await submit(quoteBody({ email }))).status, JSON.stringify(email)).toBe(400)
       expect((await subscribe(signupBody({ email }))).status, JSON.stringify(email)).toBe(400)
-      expect((await form('/signups/subscribe', { email, pillar: '5', isAdult: 'on' })).location).toBe('http://localhost:3000/notify/5?error=email')
+      expect((await form('/signups/subscribe', { email, pillar: '5', isAdult: 'on' })).location).toBe('/notify/5?error=email')
     }
     await settle()
     expect(mail).toEqual([])
@@ -296,11 +296,11 @@ describe('notify-me', () => {
   it('answers a form post with a redirect to its own list', async () => {
     const email = newEmail()
     const done = await form('/signups/subscribe', { email, pillar: '3', isAdult: 'on', marketingConsent: 'on' })
-    expect([done.status, done.location]).toEqual([303, 'http://localhost:3000/notify/3?done=1'])
+    expect([done.status, done.location]).toEqual([303, '/notify/3?done=1'])
     await settle()
     expect((await signupsOf(payload, email))[0]).toMatchObject({ pillar: '3', marketing_consent: true })
     const bad = await form('/signups/subscribe', { email, pillar: '3' })
-    expect([bad.status, bad.location]).toEqual([303, 'http://localhost:3000/notify/3?error=isAdult'])
+    expect([bad.status, bad.location]).toEqual([303, '/notify/3?error=isAdult'])
   })
 
   it('confirming sets the date once, and the same link works again', async () => {
@@ -347,12 +347,12 @@ describe('notify-me', () => {
     await settle()
     const { confirm } = tokens(body.email)
     const ok = await form('/signups/confirm', { token: confirm })
-    expect([ok.status, ok.location]).toEqual([303, 'http://localhost:3000/notify/confirm?done=1'])
+    expect([ok.status, ok.location]).toEqual([303, '/notify/confirm?done=1'])
     const bad = await form('/signups/unsubscribe', { token: 'a'.repeat(64) })
-    expect([bad.status, bad.location]).toEqual([303, 'http://localhost:3000/notify/unsubscribe?error=1'])
+    expect([bad.status, bad.location]).toEqual([303, '/notify/unsubscribe?error=1'])
     expect(bad.location).not.toContain('aaaa')
     const left = await form('/signups/unsubscribe', { token: confirm })
-    expect(left.location).toBe('http://localhost:3000/notify/unsubscribe?done=1')
+    expect(left.location).toBe('/notify/unsubscribe?done=1')
     expect(await signupsOf(payload, body.email)).toEqual([])
   })
 
@@ -382,7 +382,7 @@ describe('notify-me', () => {
     for (let i = 0; i < 10; i++) expect((await subscribe(signupBody(), address)).status).toBe(200)
     expect((await subscribe(signupBody(), address)).status).toBe(429)
     const viaForm = await form('/signups/subscribe', { email: newEmail(), pillar: '2', isAdult: 'on' }, address)
-    expect(viaForm.location).toBe('http://localhost:3000/notify/2?error=limit')
+    expect(viaForm.location).toBe('/notify/2?error=limit')
   })
 
   it('sends one address at most 3 emails an hour, from whatever visitors, and the answer never says so', async () => {

@@ -6,7 +6,6 @@ import { hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
-import { siteUrl } from '../siteUrl'
 import { deleteLeadsOf, leadCounts, leadsOf } from './data'
 import { leadEmails } from './emails'
 import { checkQuote, checkSignup, COUNT_ROLES, emailError, PILLARS, TOKEN } from './rules'
@@ -36,7 +35,9 @@ const readBody = async (req: PayloadRequest): Promise<{ body: Body; form: boolea
   return { body: body as Body, form }
 }
 
-const back = (path: string, query = '') => new Response(null, { status: 303, headers: { Location: `${siteUrl}${path}${query}` } })
+// A path, not a full address: the policy in src/proxy.ts (form-action 'self') stops a form whose answer leads to another
+// address, and the site also runs at addresses other than SITE_URL (Vercel previews).
+const back = (path: string, query = '') => new Response(null, { status: 303, headers: { Location: `${path}${query}` } })
 const wrong = (fields: string[]) => `?${fields.map((f) => `error=${f}`).join('&')}`
 
 const invalid = (collection: string, errors: Record<string, string>): never => {

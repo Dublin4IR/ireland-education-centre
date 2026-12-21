@@ -48,6 +48,7 @@ const env = (name: string): string => {
 const config = buildConfig({
   admin: {
     user: 'users',
+    avatar: 'default', // the other choice sends a hash of each staff email to gravatar.com
     importMap: { baseDir: dirname },
     components: {
       views: {

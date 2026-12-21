@@ -9,9 +9,23 @@ export default withPayload({
   serverExternalPackages: ['payload'],
   // The counted links are /go/<slug> for visitors; the work is done by the endpoint of the same name (src/site/go.ts).
   rewrites: async () => [{ source: '/go/:slug', destination: '/api/go/:slug' }],
-  // The account pages hold personal data, and some have a one-time token in their address: no shared copy, no search
-  // engine, and nothing of the address to any other page.
   headers: async () => [
+    // Every answer. First, because a later rule wins. The Content-Security-Policy is made per request in src/proxy.ts.
+    {
+      source: '/:path*',
+      headers: [
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+      ],
+    },
+    // The counted links name no page of ours to the other site. Here and not only in src/site/go.ts: a rule above beats
+    // what an endpoint sets itself.
+    { source: '/go/:slug', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
+    { source: '/api/go/:slug', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
+    // The account pages hold personal data, and some have a one-time token in their address: no shared copy, no search
+    // engine, and nothing of the address to any other page.
     {
       source: '/account/:path*',
       headers: [
