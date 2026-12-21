@@ -164,12 +164,27 @@ export const countsEndpoint: Endpoint = {
   },
 }
 
+// For the endpoints that show or delete a person's data: no answer is kept by a browser or a server on the way, errors too.
+export const noStore = (endpoint: Endpoint): Endpoint => ({
+  ...endpoint,
+  handler: async (req) => {
+    try {
+      const res = await endpoint.handler(req)
+      res.headers.set('Cache-Control', 'no-store')
+      return res
+    } catch (error) {
+      ;(req.responseHeaders ??= new Headers()).set('Cache-Control', 'no-store') // Payload puts these on its error answer
+      throw error
+    }
+  },
+})
+
 const ACTIONS = ['find', 'delete'] as const
 
 // A person with no account who only sent a quote or signed up (T1-22, doc 07 7.1). The Admin ticks that the request
 // came from that very address; without the tick nothing is shown or deleted. Body is read first so a bad body is
 // always 400 or 415, whoever sends it. The export, accounts and what stays of them: src/leads/person.ts.
-export const privacyEndpoint: Endpoint = {
+export const privacyEndpoint = noStore({
   path: '/leads/privacy',
   method: 'post',
   handler: async (req) => {
@@ -201,4 +216,4 @@ export const privacyEndpoint: Endpoint = {
       signups: found.signups.map(({ id, pillar, createdAt, confirmedAt }) => ({ id, pillar, createdAt, confirmed: confirmedAt !== null })),
     })
   },
-}
+})

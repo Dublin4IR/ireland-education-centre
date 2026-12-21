@@ -1,6 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
-import { APIError, createLocalReq, Forbidden, type Endpoint, type Payload } from 'payload'
+import { APIError, createLocalReq, Forbidden, type Payload } from 'payload'
 import { deletePerson } from '../accounts/deletePerson'
 import { emails } from '../accounts/emails'
 import { invalid, post } from '../accounts/endpoints'
@@ -11,7 +11,7 @@ import { UUID } from '../collections/SavedItems'
 import type { Db } from '../consultations/slots'
 import { later } from '../later'
 import { leadsOf, logPrivacy, notKeptByCompany } from './data'
-import { adminOnlyTotp, allowed } from './endpoints'
+import { adminOnlyTotp, allowed, noStore } from './endpoints'
 import { cleanReference, emailError, referenceError } from './rules'
 
 // Privacy requests of a person with an account, or whose account is gone (T1-22, doc 07 7.1 and 7.2). Everything is found
@@ -144,7 +144,6 @@ export const exportForStaff = async (payload: Payload, email: string) => {
 export type StaffExport = Awaited<ReturnType<typeof exportForStaff>>
 
 const ACTIONS = ['find', 'export', 'delete'] as const
-const answer = (data: object) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
 
 // The account exactly as `find` showed it, asked by deletePerson under its lock. The id and the address are not enough: a new sign-up at an address nobody
 // confirmed reuses the row (accounts/endpoints.ts), so the same id can be the real owner by now. That resets `created_at`.
@@ -155,7 +154,7 @@ const asFound = (email: string, { emailConfirmed, createdAt }: Record<string, un
 
 // JSON only. Admin with 2-step passed, and the tick, for every action. The body is read first, so a bad one is 400 or 415
 // whoever sends it.
-export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', async (req, body) => {
+export const personPrivacyEndpoint = noStore(post('/leads/privacy/person', async (req, body) => {
   if (!(await allowed(adminOnlyTotp, req))) throw new Forbidden(req.t)
   const { payload } = req
   const db = payload.db.drizzle
@@ -180,7 +179,7 @@ export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', asy
   if (action === 'find') {
     const found = await findPerson(db, email)
     record(found.account?.id ?? null)
-    return answer(found)
+    return Response.json(found)
   }
   if (action === 'export') {
     const data = await exportForStaff(payload, email)
@@ -204,5 +203,5 @@ export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', asy
     const { name, kind } = account
     later(payload, () => payload.sendEmail({ to: email, ...(kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted)(name) }))
   }
-  return answer({ message: 'The account was deleted.' })
-})
+  return Response.json({ message: 'The account was deleted.' })
+}))

@@ -1,6 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import { randomBytes } from 'node:crypto'
-import { APIError, createLocalReq, Forbidden, generateExpiredPayloadCookie, generatePayloadCookie, loginOperation, UnauthorizedError, type PayloadRequest } from 'payload'
+import { APIError, createLocalReq, Forbidden, generateExpiredPayloadCookie, generatePayloadCookie, loginOperation, UnauthorizedError, ValidationError, type PayloadRequest } from 'payload'
 import { totpAccess } from 'payload-totp'
 import { accountId, hasRole } from '../access'
 import { emailError, invalid, post, refuseOtherPage, tooMany } from '../accounts/endpoints'
@@ -251,6 +251,10 @@ const accept = post('/accept', async (req, body) => {
     // Whatever went wrong, such as the address taken by the same link a moment ago: a link that is over says so.
     if (!(await inviteFor(payload.db.drizzle, hash))) throw badLink()
     const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code
+    // Another invite to this new address was accepted a moment ago. This one still waits; the page would say the same.
+    if (err instanceof ValidationError && err.data.errors.some((e) => e.path === 'email')) {
+      throw new APIError('This address has an account already. Open the link again to join, then sign in with your own password.', 409)
+    }
     if (code === '23505') throw new APIError('You are in this company already.', 409)
     throw err
   }

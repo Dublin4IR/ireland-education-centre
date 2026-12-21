@@ -211,6 +211,34 @@ describe('never one without the other', () => {
   })
 })
 
+it('no answer of either endpoint may be kept by a browser or a server on the way, errors too', async () => {
+  const s = await signedIn(payload)
+  await leadsFor(s.email)
+  const good = { email: s.email, requestCameFromThisAddress: true, reference: 'REQ-014' }
+  const gone = { account: crypto.randomUUID(), emailConfirmed: true, createdAt: '2026-01-01T00:00:00.000Z', typedAgain: s.email }
+  const type = { 'content-type': 'text/plain' }
+  const visitor = new Browser()
+  const calls: [number, Browser, string, object | string, Record<string, string>?][] = [
+    ...['/leads/privacy', PERSON].flatMap((path): typeof calls => [
+      [200, admin, path, { ...good, action: 'find' }],
+      [400, admin, path, { ...good, action: 'wipe' }],
+      [400, admin, path, '{'],
+      [403, visitor, path, { ...good, action: 'find' }],
+      [415, admin, path, { ...good, action: 'find' }, type],
+    ]),
+    [409, admin, PERSON, { ...good, ...gone, action: 'delete' }],
+    [200, admin, '/leads/privacy', { ...good, action: 'delete' }],
+  ]
+  const check = async (list: typeof calls) => {
+    for (const [status, who, path, body, headers] of list) {
+      const res = await who.fetch('POST', path, typeof body === 'string' ? body : JSON.stringify(body), headers)
+      expect([path, res.status, res.headers.get('cache-control')], JSON.stringify(body)).toEqual([path, status, 'no-store'])
+    }
+  }
+  await check(calls)
+  await withNoLog(() => check([[500, admin, '/leads/privacy', { ...good, action: 'delete' }], [500, admin, PERSON, { ...good, action: 'export', format: 'json' }]]))
+})
+
 describe('who may read and write it', () => {
   it('nobody but an Admin with 2-step can cause a row', async () => {
     const s = await signedIn(payload)
