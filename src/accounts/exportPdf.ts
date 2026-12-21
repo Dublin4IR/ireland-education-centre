@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { APIError } from 'payload'
 import { QUESTIONS, type Answers } from '../applications/answers'
+import type { StaffExport } from '../leads/person'
 import type { PersonExport } from './exportPerson'
 
 // The readable copy of the export (D-192). Typst, because PDFKit prints the words of an Arabic name in the wrong order.
@@ -10,6 +11,7 @@ export const PDF_SIGN_INS = 50 // was 100; 50 rows of sign-in tries made room fo
 export const PDF_MESSAGES = 200
 export const PDF_QUOTES = 5
 export const PDF_FILES = 10
+export const PDF_CASES = 3 // beside an account, whose worst file leaves this much room; with no account, all that the JSON has
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 const words = (key: string) => {
@@ -35,8 +37,25 @@ const forPaper = (newest: PersonExport['messages']['newest'], applications: stri
 
 type Section = { title: string; head: string[]; rows: string[][]; note?: string }
 
+// Only in the staff file, and only when there is something: the person's own file has no room for them and cannot hold any.
+const staffSections = ({ account, caseRecords, companyInvites }: StaffExport): Section[] => {
+  const cases = account ? caseRecords.newest.slice(0, PDF_CASES) : caseRecords.newest
+  return [
+    {
+      title: 'Short records of applications from a deleted account',
+      head: ['Sent', 'Closed', 'Outcome', 'Record'],
+      rows: cases.map((c) => [time(c.sentAt), time(c.closedAt), choice(c.outcome ?? 'none'), `${c.studentName}, ${c.studentEmail}\n${c.university}: ${c.course}, ${c.campus}, ${c.intakeMonth}/${c.intakeYear}`]),
+      ...(caseRecords.total > cases.length ? { note: `The newest ${cases.length} of ${caseRecords.total}. The JSON file lists more.` } : {}),
+    },
+    { title: 'Invitations to a company, not used', head: ['Company', 'Role', 'Since'], rows: companyInvites.map((i) => [i.company, choice(i.role), time(i.since)]) },
+  ].filter((s) => s.rows.length)
+}
+
 // Built from the same object as the JSON. A new account field shows up by itself; a new list needs a section here.
-export const sections = ({ account, savedItems, consultations, applications, documents, messages, quoteRequests, signups, companies, sessions, signIns }: PersonExport): Section[] => {
+// The staff file (src/leads/person.ts) is the same object with more in it, and may have no account.
+export const sections = (data: PersonExport | StaffExport): Section[] => {
+  const { account, savedItems, consultations, applications, documents, messages, quoteRequests, signups, companies, sessions, signIns } = data
+  const staffOnly = 'caseRecords' in data ? staffSections(data) : []
   const aboutApplications = applications.flatMap(({ answers, history, ...facts }, i): Section[] => [
     {
       title: `Application ${i + 1}: ${facts.course}`,
@@ -63,9 +82,9 @@ export const sections = ({ account, savedItems, consultations, applications, doc
     rows: documents.slice(0, PDF_FILES).map((f) => [time(f.uploadedAt), choice(f.kind), f.uploadedBy === 'IEC' ? 'IEC' : 'You', choice(f.check), show(f.name)]),
     ...(documents.length > PDF_FILES ? { note: `The newest ${PDF_FILES} of ${documents.length}. The JSON file lists all.` } : {}),
   }
-  const shown = forPaper(messages.newest, [...files.rows.flat(), ...aboutApplications.flatMap((s) => s.rows.flat()), ...quoteRequests.newest.slice(0, PDF_QUOTES).flatMap((q) => [q.companyName, q.contactName, q.topicOther ?? q.topic, q.status, q.message ?? ''])])
-  return [
-    { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
+  const shown = forPaper(messages.newest, [...files.rows.flat(), ...staffOnly.flatMap((s) => s.rows.flat()), ...aboutApplications.flatMap((s) => s.rows.flat()), ...quoteRequests.newest.slice(0, PDF_QUOTES).flatMap((q) => [q.companyName, q.contactName, q.topicOther ?? q.topic, q.status, q.message ?? ''])])
+  const all: Section[] = [
+    { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account ?? {}).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
     {
       title: 'Saved courses and scholarships',
       head: ['Kind', 'Title', 'Saved'],
@@ -105,7 +124,9 @@ export const sections = ({ account, savedItems, consultations, applications, doc
       rows: signIns.newest.slice(0, PDF_SIGN_INS).map((s) => [time(s.at), show(s.success)]),
       ...(signIns.total > PDF_SIGN_INS ? { note: `The newest ${PDF_SIGN_INS} of ${signIns.total}. The JSON file lists more.` } : {}),
     },
+    ...staffOnly,
   ]
+  return account ? all : all.filter((s) => s.rows.length) // with no account most lists can only be empty
 }
 
 // The person's data arrives as JSON input and is only ever printed, never read as Typst code.
@@ -128,7 +149,7 @@ This is the readable copy. The JSON file holds the same data exactly as stored: 
   = #s.title
   #if s.rows.len() == 0 [None.] else {
     table(
-      columns: if s.head.last() in ("Value", "Text", "Note", "Name") { s.head.slice(0, -1).map(_ => 1fr) + (3fr,) } else { s.head.map(_ => 1fr) },
+      columns: if s.head.last() in ("Value", "Text", "Note", "Name", "Record") { s.head.slice(0, -1).map(_ => 1fr) + (3fr,) } else { s.head.map(_ => 1fr) },
       stroke: 0.5pt + luma(180),
       fill: (_, y) => if y == 0 { luma(235) },
       table.header(..s.head.map(h => [#h])),
@@ -140,7 +161,7 @@ This is the readable copy. The JSON file holds the same data exactly as stored: 
 `
 
 // A new process for each PDF (see makePdf.mjs). It gets none of our settings or keys, and it ends with the personal data in it.
-export const exportPdf = (data: PersonExport): Promise<Buffer<ArrayBuffer>> =>
+export const exportPdf = (data: PersonExport | StaffExport): Promise<Buffer<ArrayBuffer>> =>
   new Promise((resolve, reject) => {
     const child = execFile(
       process.execPath,
@@ -156,4 +177,15 @@ export const exportPdf = (data: PersonExport): Promise<Buffer<ArrayBuffer>> =>
     )
     child.stdin!.on('error', () => {}) // it died before reading: the callback above answers
     child.stdin!.end(JSON.stringify({ template: TEMPLATE, data: { made: time(data.exportedAt), privacy: data.privacyInformation, sections: sections(data) } }))
+  })
+
+// The answer with the file: made on the spot, kept nowhere.
+export const fileAnswer = async (data: PersonExport | StaffExport, format: 'json' | 'pdf', name: string) =>
+  new Response(format === 'json' ? JSON.stringify(data, null, 2) : await exportPdf(data), {
+    headers: {
+      'Content-Type': `application/${format}`,
+      'Content-Disposition': `attachment; filename="${name}-${data.exportedAt.slice(0, 10)}.${format}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
   })

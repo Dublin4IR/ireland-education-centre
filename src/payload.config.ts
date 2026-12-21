@@ -30,6 +30,7 @@ import { isCron, startJob } from './jobs/cron'
 import { overdueFactsEmail } from './jobs/overdueFacts'
 import { cappedCleanUps, confirmStoppedRun, stoppedRunsTable } from './jobs/stopped'
 import { countsEndpoint, privacyEndpoint } from './leads/endpoints'
+import { personPrivacyEndpoint } from './leads/person'
 import { logger } from './logger'
 import { siteUrl } from './siteUrl'
 import { goEndpoint } from './site/go'
@@ -62,7 +63,7 @@ const config = buildConfig({
   },
   collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers, StudentDocuments],
   globals: [SiteSettings, RetentionSettings],
-  endpoints: [startJob, countsEndpoint, privacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],
+  endpoints: [startJob, countsEndpoint, privacyEndpoint, personPrivacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],
   jobs: {
     tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member

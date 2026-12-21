@@ -1,7 +1,9 @@
 import { sql } from '@payloadcms/db-postgres'
+import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import type { PayloadRequest } from 'payload'
 import type { Answers } from '../applications/answers'
 import type { Account, SavedItem } from '../payload-types'
+import type { Db } from '../consultations/slots'
 import { leadsOf } from '../leads/data'
 import { siteUrl } from '../siteUrl'
 
@@ -23,7 +25,7 @@ type Row = Record<string, string | boolean | null> & {
   sign_ins: { at: string; success: boolean }[]
   sign_ins_total: number
 }
-type ApplicationRow = Record<'id' | 'partner_name' | 'course_title' | 'campus_name' | 'status' | 'created_at' | 'updated_at', string> &
+type ApplicationRow = Record<'id' | 'student_name' | 'student_email' | 'partner_name' | 'course_title' | 'campus_name' | 'status' | 'created_at' | 'updated_at', string> &
   Record<'submitted_at' | 'closed_at' | 'outcome' | 'papers_deleted_at', string | null> & {
     intake_month: string
     intake_year: string
@@ -34,8 +36,56 @@ type ApplicationRow = Record<'id' | 'partner_name' | 'course_title' | 'campus_na
 const label = (column: string) => sql`coalesce((SELECT label FROM site_settings_application_statuses WHERE key = ${sql.raw(column)} LIMIT 1), ${sql.raw(column)})`
 const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null)
 
-// `hash`: only while this is still the stored password. Null when it is not, or the account is gone.
-export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: string) => {
+// Applications and papers are read here for the person's own file and, by another condition, for the short case records
+// that stay after an account is deleted (src/leads/person.ts).
+export const applicationRows = async (db: Db, where: SQL, newest?: number) =>
+  (await db.execute<ApplicationRow>(sql`
+    SELECT id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, ${label('status')} AS status, answers,
+      submitted_at, closed_at, outcome, papers_deleted_at, created_at, updated_at,
+      (SELECT coalesce(json_agg(json_build_object('at', e.created_at, 'from', ${label('e.from_status')}, 'to', ${label('e.to_status')},
+        'by_student', e.by_account_id IS NOT NULL, 'note', e.note) ORDER BY e.created_at), '[]')
+        FROM application_events e WHERE e.application_id = applications.id) AS history
+    FROM applications WHERE ${where} ORDER BY created_at DESC ${newest === undefined ? sql`` : sql`LIMIT ${newest}`}`)).rows
+export const applicationFacts = (p: ApplicationRow) => ({
+  id: p.id,
+  university: p.partner_name,
+  course: p.course_title,
+  campus: p.campus_name,
+  intakeMonth: Number(p.intake_month),
+  intakeYear: Number(p.intake_year),
+  status: p.status,
+  outcome: p.outcome,
+  startedAt: iso(p.created_at),
+  sentAt: iso(p.submitted_at),
+  closedAt: iso(p.closed_at),
+  papersDeletedAt: iso(p.papers_deleted_at),
+  updatedAt: iso(p.updated_at),
+  answers: p.answers ?? {},
+  // Who at IEC made a change is not the student's data; the note is.
+  history: p.history.map((e) => ({ at: iso(e.at), from: e.from, to: e.to, by: e.by_student ? 'you' : 'IEC', note: e.note })),
+})
+// The list of files, never the files (owner, 18 Dec 2026): at most 10 for each application.
+export const documentsOf = async (db: Db, where: SQL) =>
+  (await db.execute<{ original_name: string | null; doc_type: string; scan_status: string; application_id: string | null; by_staff: boolean; created_at: string }>(sql`
+    SELECT original_name, doc_type, scan_status, application_id, uploaded_by_user_id IS NOT NULL AS by_staff, created_at
+    FROM student_documents WHERE ${where} ORDER BY created_at DESC`)).rows.map((f) => ({
+    name: f.original_name,
+    kind: f.doc_type,
+    check: f.scan_status,
+    applicationId: f.application_id,
+    uploadedBy: f.by_staff ? 'IEC' : 'you',
+    uploadedAt: iso(f.created_at),
+  }))
+
+export const PRIVACY_INFORMATION = `Why IEC holds this data, who receives it, how long it is kept and your rights are in the privacy notice on ${siteUrl}`
+
+// In place of the password check, for the staff privacy screen alone (src/leads/person.ts). A symbol, because no request
+// body can hold one: a missing or wrong hash can never turn into this.
+export const BY_STAFF = Symbol('by staff')
+
+// `proof`: the hash the password was checked against, and only while this is still the stored one. Null when it is not,
+// or the account is gone. `req` is the person's own: saved items are read with their rights.
+export const exportPerson = async (req: PayloadRequest, { id }: Pick<Account, 'id'>, proof: string | typeof BY_STAFF) => {
   const { rows } = await req.payload.db.drizzle.execute<Row>(sql`
     SELECT id, kind, name, email, _verified, phone, country, level_wanted, intake_wanted, marketing_consent, marketing_consent_at,
       to_char(date_of_birth AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date_of_birth, last_signin_at, dormant_warned_at,
@@ -45,7 +95,7 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       (SELECT coalesce(json_agg(l ORDER BY l.at DESC), '[]') FROM
         (SELECT at, success FROM signin_log WHERE account_id = accounts.id ORDER BY at DESC LIMIT ${MAX_SIGN_INS}) l) AS sign_ins,
       (SELECT count(*)::int FROM signin_log WHERE account_id = accounts.id) AS sign_ins_total
-    FROM accounts WHERE id = ${id} AND hash = ${hash}`)
+    FROM accounts WHERE id = ${id} AND ${proof === BY_STAFF ? sql`true` : sql`hash = ${proof}`}`)
   const [a] = rows
   if (!a) return null
 
@@ -74,30 +124,13 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
   const { rows: bookings } = await req.payload.db.drizzle.execute<{ starts_at: string; length: number; booked_at: string | null; by_staff: boolean; cancelled_at: string | null; adviser: string | null }>(sql`
     SELECT s.starts_at, s.length_minutes::int AS length, s.booked_at, s.booked_by_staff_id IS NOT NULL AS by_staff, s.cancelled_at, u.name AS adviser
     FROM consultation_slots s LEFT JOIN users u ON u.id = s.adviser_id WHERE s.booked_by_id = ${id} ORDER BY s.starts_at DESC`)
-  const { rows: applications } = await req.payload.db.drizzle.execute<ApplicationRow>(sql`
-    SELECT id, partner_name, course_title, campus_name, intake_month, intake_year, ${label('status')} AS status, answers,
-      submitted_at, closed_at, outcome, papers_deleted_at, created_at, updated_at,
-      (SELECT coalesce(json_agg(json_build_object('at', e.created_at, 'from', ${label('e.from_status')}, 'to', ${label('e.to_status')},
-        'by_student', e.by_account_id IS NOT NULL, 'note', e.note) ORDER BY e.created_at), '[]')
-        FROM application_events e WHERE e.application_id = applications.id) AS history
-    FROM applications WHERE student_id = ${id} ORDER BY created_at DESC`)
+  const applications = await applicationRows(req.payload.db.drizzle, sql`student_id = ${id}`)
   // Quotes and sign-ups with this address (doc 07 7.2 step 7): the same rule as the delete, a confirmed student only.
   const ours = a.kind === 'student' && a._verified === true
   const address = String(a.email).toLowerCase()
   const leads = ours ? await leadsOf(req.payload.db.drizzle, address, MAX_QUOTES) : { quoteRequests: [], signups: [] }
   const quoteTotal = ours ? (await req.payload.db.drizzle.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM quote_requests WHERE email = ${address}`)).rows[0].n : 0
-  // The list of files, never the files (owner, 18 Dec 2026): at most 10 for each application.
-  const { rows: files } = await req.payload.db.drizzle.execute<{ original_name: string | null; doc_type: string; scan_status: string; application_id: string | null; by_staff: boolean; created_at: string }>(sql`
-    SELECT original_name, doc_type, scan_status, application_id, uploaded_by_user_id IS NOT NULL AS by_staff, created_at
-    FROM student_documents WHERE student_id = ${id} ORDER BY created_at DESC`)
-  const documents = files.map((f) => ({
-    name: f.original_name,
-    kind: f.doc_type,
-    check: f.scan_status,
-    applicationId: f.application_id,
-    uploadedBy: f.by_staff ? 'IEC' : 'you',
-    uploadedAt: iso(f.created_at),
-  }))
+  const documents = await documentsOf(req.payload.db.drizzle, sql`student_id = ${id}`)
   const taken = [applications, leads, documents].reduce((n, part) => n + Buffer.byteLength(JSON.stringify(part)), 0)
   const room = Math.max(ONE_MESSAGE, MAX_MESSAGE_BYTES - taken)
   const { rows: messages } = await req.payload.db.drizzle.execute<{ created_at: string; own: boolean; staff: string | null; body: string; read_at: string | null }>(sql`
@@ -113,7 +146,7 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
 
   return {
     exportedAt: new Date().toISOString(),
-    privacyInformation: `Why IEC holds this data, who receives it, how long it is kept and your rights are in the privacy notice on ${siteUrl}`,
+    privacyInformation: PRIVACY_INFORMATION,
     account: {
       id: a.id,
       kind: a.kind,
@@ -145,24 +178,7 @@ export const exportPerson = async (req: PayloadRequest, { id }: Account, hash: s
       withdrawnAt: iso(b.cancelled_at), // by IEC; one you cancelled yourself is not kept
     })),
     // Not listed: the copies of the name and email, which are always those of the account.
-    applications: applications.map((p) => ({
-      id: p.id,
-      university: p.partner_name,
-      course: p.course_title,
-      campus: p.campus_name,
-      intakeMonth: Number(p.intake_month),
-      intakeYear: Number(p.intake_year),
-      status: p.status,
-      outcome: p.outcome,
-      startedAt: iso(p.created_at),
-      sentAt: iso(p.submitted_at),
-      closedAt: iso(p.closed_at),
-      papersDeletedAt: iso(p.papers_deleted_at),
-      updatedAt: iso(p.updated_at),
-      answers: p.answers ?? {},
-      // Who at IEC made a change is not the student's data; the note is.
-      history: p.history.map((e) => ({ at: iso(e.at), from: e.from, to: e.to, by: e.by_student ? 'you' : 'IEC', note: e.note })),
-    })),
+    applications: applications.map(applicationFacts),
     messages: {
       total,
       newest: messages.map((m) => ({ from: m.own ? 'you' : 'iec', senderName: m.staff, sentAt: iso(m.created_at), readAt: iso(m.read_at), text: m.body })),

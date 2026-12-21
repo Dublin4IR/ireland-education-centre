@@ -109,8 +109,8 @@ describe('security', () => {
   })
 
   it('no secret has a place in an answer', () => {
-    const { Account, Application, ApplicationAnswers, Error, Message, PersonExport } = spec.components.schemas
-    for (const schema of [Account, Application, ApplicationAnswers, Error, Message, PersonExport, PersonExport.properties.account, PersonExport.properties.applications.items, PersonExport.properties.consultations.items, PersonExport.properties.messages, PersonExport.properties.messages.properties.newest.items]) expect(schema.additionalProperties).toBe(false)
+    const { Account, Application, ApplicationAnswers, Error, Message, PersonExport, PersonFound, StaffPersonExport } = spec.components.schemas
+    for (const schema of [PersonFound, StaffPersonExport, StaffPersonExport.properties.account.anyOf[0], StaffPersonExport.properties.caseRecords, StaffPersonExport.properties.companyInvites.items, Account, Application, ApplicationAnswers, Error, Message, PersonExport, PersonExport.properties.account, PersonExport.properties.applications.items, PersonExport.properties.consultations.items, PersonExport.properties.messages, PersonExport.properties.messages.properties.newest.items]) expect(schema.additionalProperties).toBe(false)
     expect(Object.keys({ ...Account.properties, ...PersonExport.properties.account.properties }).filter((k) => /password|token|hash|salt|secret|attempts|lock/i.test(k))).toEqual([
       'passwordResetRequestedAt', // a date
     ])

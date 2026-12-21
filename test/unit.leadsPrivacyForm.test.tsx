@@ -3,12 +3,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeadsPrivacyForm } from '../src/components/LeadsPrivacyForm'
+import { run } from './a11y.wcag22.helpers'
 
 // The real component in a fake browser (happy-dom) with a fake fetch that answers when the test says so.
 // React's own `act` needs this flag (React docs, "act").
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-type Call = { body: { email: string; action: string; requestCameFromThisAddress: boolean }; answer: (status: number, body: unknown) => void; fail: () => void }
+type Call = { url: string; body: { email: string; action: string; requestCameFromThisAddress: boolean }; answer: (status: number, body: unknown) => void; fail: () => void }
 let calls: Call[]
 let box: HTMLElement
 let root: Root
@@ -17,8 +18,9 @@ beforeEach(async () => {
   calls = []
   vi.stubGlobal(
     'fetch',
-    vi.fn((_url: string, init: { body: string }) => new Promise<Response>((resolve, reject) => {
+    vi.fn((url: string, init: { body: string }) => new Promise<Response>((resolve, reject) => {
       calls.push({
+        url,
         body: JSON.parse(init.body),
         answer: (status, body) => resolve(new Response(JSON.stringify(body), { status })),
         fail: () => reject(new TypeError('Failed to fetch')),
@@ -49,7 +51,8 @@ const type = async (value: string) =>
 const click = async (el: HTMLElement | undefined) => act(async () => void el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
 const settled = async (run: () => void) => act(async () => void run())
 
-const FOUND = { quoteRequests: [{ id: 'q1', createdAt: '2026-12-01T10:00:00.000Z', status: 'new' }], signups: [{ id: 's1', pillar: '5', createdAt: '2026-12-02T10:00:00.000Z', confirmed: false }] }
+const NONE = { account: null, papers: [], caseRecords: [], companyInvites: 0, quoteRequests: [], signups: [] }
+const FOUND = { ...NONE, quoteRequests: [{ id: 'q1', createdAt: '2026-12-01T10:00:00.000Z', status: 'new', stays: false }], signups: [{ id: 's1', pillar: '5', createdAt: '2026-12-02T10:00:00.000Z', confirmed: false }] }
 const start = async (email: string) => {
   await type(email)
   await click(tick())
@@ -176,7 +179,136 @@ describe('the privacy screen', () => {
     await settled(() => calls[0].answer(403, { errors: [{ message: 'You are not allowed to perform this action.' }] }))
     expect(box.querySelector('[role=alert]')!.textContent).toBe('You are not allowed to perform this action.')
     await click(button(/^Find$/))
-    await settled(() => calls[1].answer(200, { quoteRequests: [], signups: [] }))
+    await settled(() => calls[1].answer(200, NONE))
     expect(box.querySelector('[role=status]')!.textContent).toBe('Nothing is held for that address.')
+  })
+})
+
+const COUNTS = { savedItems: 2, messages: 3, signIns: 4, consultations: 1, futureBookings: 1, draftApplications: 1, openApplications: 1, closedApplications: 2 }
+const STUDENT = { id: 'a1', kind: 'student', emailConfirmed: true, createdAt: '2026-10-01T10:00:00.000Z', lastSigninAt: null, counts: COUNTS, companies: [] }
+const paper = (more: object) => ({ file: 'f 1.pdf', name: '<b>Pass</b>port.pdf', kind: 'passport_photo_page', check: 'clean', stays: false, addedBy: 'the student', addedAt: '2026-11-01T10:00:00.000Z', ...more })
+const EVERYTHING = {
+  ...FOUND,
+  account: STUDENT,
+  papers: [paper({}), paper({ file: null, name: 'CV.pdf', kind: 'cv', check: 'pending' }), paper({ file: 'p.pdf', name: 'Offer.pdf', kind: 'enrolment_proof', stays: true, addedBy: 'IEC' })],
+  caseRecords: [{ id: 'c1', sentAt: '2025-01-01T10:00:00.000Z', closedAt: null, outcome: null }],
+  companyInvites: 1,
+}
+const show = async (found: object) => {
+  await start('a@test.invalid')
+  await settled(() => calls[0].answer(200, found))
+}
+const again = () => box.querySelector('#privacy-again') as HTMLInputElement
+const put = async (el: HTMLInputElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+const problems = async () => (await run(`<!DOCTYPE html><html lang="en"><body><main><h1>Privacy requests</h1>${box.innerHTML}</main></body></html>`)).violations
+
+describe('a person with an account', () => {
+  it('says what goes and what stays before the delete, and lists each paper with its own link', async () => {
+    await show(EVERYTHING)
+    for (const words of [
+      'Student account', '2 saved item(s), 3 message(s) and 1 application(s) not sent', '2 paper(s), with their files', 'the Adviser is told', '1 quote request(s) and 1 sign-up(s) with this address',
+      'A short record of 3 sent application(s): name, email, course, dates and outcome, until the legal period', '1 still open will be closed as withdrawn', '1 proof(s) of enrolment that IEC staff added, until the legal period',
+      'They cannot be deleted here', '1 invitation(s) to a company', 'cannot be opened (virus check: pending)',
+    ]) expect(text(), words).toContain(words)
+    const links = [...box.querySelectorAll('a')]
+    expect(links.map((a) => [a.getAttribute('href'), a.target, a.rel])).toEqual([['/api/student-documents/file/f%201.pdf', '_blank', 'noreferrer'], ['/api/student-documents/file/p.pdf', '_blank', 'noreferrer']])
+    expect(links[0].getAttribute('aria-label')).toContain('passport photo page')
+    expect(box.querySelector('b'), 'a file name is text').toBeNull()
+    expect(calls.map((c) => c.url), 'nothing is opened or asked by itself').toEqual(['/api/leads/privacy/person'])
+  })
+
+  it('an account nobody confirmed: the quotes are not part of its delete, and the screen says why', async () => {
+    await show({ ...FOUND, account: { ...STUDENT, emailConfirmed: false } })
+    expect(text()).toContain('Nobody confirmed this address')
+    expect(text()).toContain('because nobody confirmed that the account belongs to it')
+    expect(text()).not.toContain('sign-up(s) with this address.')
+  })
+
+  it.each([
+    [{ lastPerson: true, lastAdmin: false }, 'the last person in the company Co Ltd'],
+    [{ lastPerson: false, lastAdmin: true }, 'Sales or an Admin must then invite a new company admin'],
+    [{ lastPerson: false, lastAdmin: false }, 'The company Co Ltd and the other people in it stay'],
+  ])('a company person: %o', async (company, words) => {
+    await show({ ...FOUND, account: { ...STUDENT, kind: 'company', companies: [{ name: 'Co Ltd', ...company }] } })
+    expect(text()).toContain('Company person')
+    expect(text()).toContain(words)
+    expect(text()).toContain('The place in each company.')
+    expect(text()).not.toMatch(/paper\(s\), with|saved item/)
+  })
+
+  it('deletes only after the address is typed again, for the account that was found, once', async () => {
+    await show(EVERYTHING)
+    await click(button(/^Delete the account$/))
+    expect(calls).toHaveLength(1)
+    const yes = () => button(/^Yes, delete the account$/)!
+    expect(yes().disabled).toBe(true)
+    await put(again(), 'a@test.invalid')
+    await click(yes())
+    await click(yes())
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toMatchObject({ url: '/api/leads/privacy/person', body: { email: 'a@test.invalid', action: 'delete', account: 'a1', emailConfirmed: true, createdAt: STUDENT.createdAt, typedAgain: 'a@test.invalid', requestCameFromThisAddress: true } })
+    expect(everythingDisabled()).toBe(true)
+    await settled(() => calls[1].answer(409, { errors: [{ message: 'Nothing was deleted now.' }] }))
+    expect(box.querySelector('[role=alert]')!.textContent).toBe('Nothing was deleted now.')
+    await click(yes())
+    await settled(() => calls[2].answer(200, { message: 'ok' }))
+    expect(box.querySelector('[role=status]')!.textContent).toContain('The account was deleted.')
+    expect(text()).not.toContain('What is held')
+  })
+
+  it('what was typed again is forgotten when the question is closed', async () => {
+    await show(EVERYTHING)
+    await click(button(/^Delete the account$/))
+    await put(again(), 'a@test.invalid')
+    await click(button(/No, keep it/))
+    await click(button(/^Delete the account$/))
+    expect(again().value).toBe('')
+  })
+
+  it('the quotes alone go through the other endpoint, and the button does not promise everything', async () => {
+    await show(EVERYTHING)
+    expect(button(/Delete everything held/)).toBeUndefined()
+    await click(button(/Delete only the quote requests/))
+    await click(button(/Yes, delete them/))
+    expect(calls[1]).toMatchObject({ url: '/api/leads/privacy', body: { action: 'delete', email: 'a@test.invalid' } })
+  })
+
+  it('a short record alone is not "nothing held", and has no delete button', async () => {
+    await show({ ...NONE, caseRecords: EVERYTHING.caseRecords })
+    expect(text()).toContain('What is held for')
+    expect([...box.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Find', 'Export as JSON', 'Export as PDF'])
+  })
+
+  it('hands the file over as a download, and shows none of it on the page', async () => {
+    const [make, drop] = [vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x'), vi.spyOn(URL, 'revokeObjectURL').mockReturnValue()]
+    const clicked: string[] = []
+    const real = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(`${this.href} ${this.download}`)
+    })
+    await show(EVERYTHING)
+    for (const [i, format] of ['json', 'pdf'].entries()) {
+      await click(button(new RegExp(format, 'i')))
+      expect(calls[i + 1].body).toMatchObject({ action: 'export', format, email: 'a@test.invalid' })
+      await settled(() => calls[i + 1].answer(200, { secret: 'words of the person' }))
+      expect(clicked[i]).toMatch(new RegExp(`^blob:x iec-privacy-request-\\d{4}-\\d\\d-\\d\\d\\.${format}$`)) // no address in the name
+    }
+    expect(text()).not.toContain('words of the person')
+    for (const spy of [make, drop, real]) spy.mockRestore()
+  })
+
+  it('passes the WCAG 2.2 rules empty, with everything on it, and with each question open', async () => {
+    expect(await problems()).toEqual([])
+    await show(EVERYTHING)
+    expect(await problems()).toEqual([])
+    await click(button(/^Delete the account$/))
+    expect(again()).not.toBeNull()
+    expect(await problems()).toEqual([])
+    await click(button(/Delete only the quote requests/))
+    expect(box.querySelector('[role=alertdialog]')).not.toBeNull()
+    expect(await problems()).toEqual([])
   })
 })
