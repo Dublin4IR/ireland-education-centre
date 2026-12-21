@@ -146,12 +146,12 @@ export type StaffExport = Awaited<ReturnType<typeof exportForStaff>>
 const ACTIONS = ['find', 'export', 'delete'] as const
 const answer = (data: object) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
 
-// The account exactly as `find` showed it. The id and the address are not enough: a new sign-up at an address nobody
+// The account exactly as `find` showed it, asked by deletePerson under its lock. The id and the address are not enough: a new sign-up at an address nobody
 // confirmed reuses the row (accounts/endpoints.ts), so the same id can be the real owner by now. That resets `created_at`.
 // Compared as text, to the millisecond the column keeps, so no odd date from a body reaches the database as a date.
 const CREATED_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
-const asFound = (email: string, { account, emailConfirmed, createdAt }: Record<string, unknown>) =>
-  sql`id = ${account} AND email = ${email} AND (_verified IS TRUE) = ${emailConfirmed} AND to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') = ${createdAt}`
+const asFound = (email: string, { emailConfirmed, createdAt }: Record<string, unknown>) =>
+  sql`email = ${email} AND (_verified IS TRUE) = ${emailConfirmed} AND to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') = ${createdAt}`
 
 // JSON only. Admin with 2-step passed, and the tick, for every action. The body is read first, so a bad one is 400 or 415
 // whoever sends it.
@@ -183,19 +183,19 @@ export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', asy
     record((data.account?.id as string | undefined) ?? null)
     return fileAnswer(data, format as 'json' | 'pdf', 'iec-privacy-request')
   }
-  // ponytail: asked before deletePerson takes its lock, not under it. Give it `asFound` as a condition when it takes one.
-  const account = await accountOf(db, asFound(email, body))
+  const id = body.account as string
+  const account = await accountOf(db, sql`id = ${id}`) // only for the email afterwards: what may be deleted is asked under the lock
   let outcome: 'done' | 'refused' | 'failed' = 'failed' // when deletePerson throws
   try {
-    outcome = account && (await deletePerson(payload, account.id)) ? 'done' : 'refused'
+    outcome = (await deletePerson(payload, id, { onlyIf: asFound(email, body) })) ? 'done' : 'refused'
   } finally {
-    record(body.account as string, outcome)
+    record(id, outcome)
   }
   if (outcome !== 'done') throw new APIError('This account is gone or has changed since you searched. Nothing was deleted now. Search again.', 409)
   // The same email as after deleting it oneself. Not to an address nobody confirmed: the name in it may be a stranger's.
-  if (account!.confirmed) {
-    const { email: to, name, kind } = account!
-    later(payload, () => payload.sendEmail({ to, ...(kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted)(name) }))
+  if (account && body.emailConfirmed) {
+    const { name, kind } = account
+    later(payload, () => payload.sendEmail({ to: email, ...(kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted)(name) }))
   }
   return answer({ message: 'The account was deleted.' })
 })

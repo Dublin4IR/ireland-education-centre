@@ -88,7 +88,7 @@ export const BY_STAFF = Symbol('by staff')
 export const exportPerson = async (req: PayloadRequest, { id }: Pick<Account, 'id'>, proof: string | typeof BY_STAFF) => {
   const { rows } = await req.payload.db.drizzle.execute<Row>(sql`
     SELECT id, kind, name, email, _verified, phone, country, level_wanted, intake_wanted, marketing_consent, marketing_consent_at,
-      to_char(date_of_birth AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date_of_birth, last_signin_at, dormant_warned_at,
+      to_char(date_of_birth AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date_of_birth, last_signin_at, dormant_warned_at, dormant_delete_after,
       pending_email, pending_email_expires_at, reset_password_requested_at, created_at, updated_at,
       (SELECT coalesce(json_agg(s ORDER BY s.created_at DESC), '[]') FROM
         (SELECT created_at, expires_at FROM accounts_sessions WHERE _parent_id = accounts.id) s) AS sessions,
@@ -164,6 +164,7 @@ export const exportPerson = async (req: PayloadRequest, { id }: Pick<Account, 'i
       updatedAt: iso(a.updated_at),
       lastSigninAt: iso(a.last_signin_at),
       dormantWarnedAt: iso(a.dormant_warned_at),
+      dormantDeleteAfter: iso(a.dormant_delete_after),
       pendingEmail: a.pending_email,
       pendingEmailExpiresAt: iso(a.pending_email_expires_at),
       passwordResetRequestedAt: iso(a.reset_password_requested_at),

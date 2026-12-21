@@ -2,7 +2,7 @@ import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { signedIn } from './accountItems.helpers'
 import { PASSWORD, api, confirm, fakeMail, newEmail, settle, signUpBody, tokenIn, waiting } from './accounts.helpers'
-import { applicant, staffBrowser } from './applications.helpers'
+import { applicant, staffBrowser, whileHeld } from './applications.helpers'
 import { newCompany } from './companies.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
@@ -169,6 +169,26 @@ describe('a delete takes the one account that was found, and nothing else', () =
     await settle()
     expect(mail).toEqual([])
     expect(await erased(third), 'as found now').toBe(200)
+  })
+
+  // The Admin's delete has already begun, and waits for a change on another connection that is about to be committed.
+  it.each([
+    ['confirms', 'UPDATE accounts SET _verified = true, _verificationtoken = NULL WHERE id = $1'],
+    ['signs up again', `UPDATE accounts SET name = 'Real Owner', created_at = now() + interval '1 second' WHERE id = $1`],
+    ['moves to another address', `UPDATE accounts SET email = 'moved-' || id || '@test.invalid' WHERE id = $1`],
+  ])('the person %s while the delete waits for the lock: 409, nothing deleted, no email', async (_, change) => {
+    const s = await signedIn(payload)
+    await q('UPDATE accounts SET _verified = false WHERE id = $1', [s.id])
+    await leadsFor(s.email)
+    await q('INSERT INTO saved_items (account_id) VALUES ($1)', [s.id])
+    const { account } = await find(admin, s.email)
+    mail.length = 0
+    const res = await whileHeld(payload, [change, s.id], () => ask(admin, 'delete', s.email, { ...shown(account), typedAgain: s.email }))
+    expect(res.status).toBe(409)
+    await settle()
+    expect(mail).toEqual([])
+    expect([await exists(s.id), (await q('SELECT 1 FROM saved_items WHERE account_id = $1', [s.id])).length]).toEqual([true, 1])
+    expect([(await quotesOf(payload, s.email)).length, (await signupsOf(payload, s.email)).length]).toEqual([1, 1])
   })
 
   it('an account that moved to another address since find is not deleted', async () => {

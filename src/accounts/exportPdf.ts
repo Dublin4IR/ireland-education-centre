@@ -84,7 +84,7 @@ export const sections = (data: PersonExport | StaffExport): Section[] => {
   }
   const shown = forPaper(messages.newest, [...files.rows.flat(), ...staffOnly.flatMap((s) => s.rows.flat()), ...aboutApplications.flatMap((s) => s.rows.flat()), ...quoteRequests.newest.slice(0, PDF_QUOTES).flatMap((q) => [q.companyName, q.contactName, q.topicOther ?? q.topic, q.status, q.message ?? ''])])
   const all: Section[] = [
-    { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account ?? {}).map(([key, value]) => [words(key), key.endsWith('At') ? time(value as string | null) : show(value)]) },
+    { title: 'Your account', head: ['What', 'Value'], rows: Object.entries(account ?? {}).map(([key, value]) => [words(key), /(At|After)$/.test(key) ? time(value as string | null) : show(value)]) },
     {
       title: 'Saved courses and scholarships',
       head: ['Kind', 'Title', 'Saved'],

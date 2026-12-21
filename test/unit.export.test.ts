@@ -35,6 +35,11 @@ it('writes values for people: Irish time, yes or no, and "Not given"', () => {
   expect(rows[4][1]).toMatch(/1 July 2026.*12:30/) // summer time
 })
 
+it('writes the day an unused account goes as a time too', () => {
+  const [{ rows }] = sections(person({ dormantDeleteAfter: AT }))
+  expect(rows[5]).toEqual(['Dormant delete after', expect.stringMatching(/1 July 2026.*12:30/)])
+})
+
 it('leaves what the student typed as it is, even when it looks like a time', () => {
   const [{ rows }] = sections(person({ name: AT, country: '2026-99-99T99Z' }))
   expect([rows[0][1], rows[5][1]]).toEqual([AT, '2026-99-99T99Z'])

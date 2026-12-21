@@ -6292,6 +6292,7 @@
               "updatedAt",
               "lastSigninAt",
               "dormantWarnedAt",
+              "dormantDeleteAfter",
               "pendingEmail",
               "pendingEmailExpiresAt",
               "passwordResetRequestedAt"
@@ -6377,6 +6378,13 @@
                 "format": "date-time"
               },
               "dormantWarnedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "dormantDeleteAfter": {
                 "type": [
                   "string",
                   "null"
@@ -7758,6 +7766,7 @@
                   "updatedAt",
                   "lastSigninAt",
                   "dormantWarnedAt",
+                  "dormantDeleteAfter",
                   "pendingEmail",
                   "pendingEmailExpiresAt",
                   "passwordResetRequestedAt"
@@ -7847,6 +7856,13 @@
                     "format": "date-time"
                   },
                   "dormantWarnedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "dormantDeleteAfter": {
                     "type": [
                       "string",
                       "null"

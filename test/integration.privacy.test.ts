@@ -130,6 +130,13 @@ it('saved items are read as the person: something that left the site has no titl
   expect((await exported(admin, s.email)).savedItems).toMatchObject([{ id: course.id, title: null }])
 })
 
+it('an account that was warned as unused: both dates are in the file, and the PDF can be made', async () => {
+  const s = await signedIn(payload)
+  await q(`UPDATE accounts SET dormant_warned_at = '2026-12-01T10:00:00Z', dormant_delete_after = '2026-12-31T10:00:00Z' WHERE id = $1`, [s.id])
+  expect((await exported(admin, s.email)).account).toMatchObject({ dormantWarnedAt: '2026-12-01T10:00:00.000Z', dormantDeleteAfter: '2026-12-31T10:00:00.000Z' })
+  expect(await isPdf(s.email)).toEqual([200, '%PDF-'])
+})
+
 describe('company people', () => {
   it('the last admin, then the last person: said before the delete, and the company and its quotes stay', async () => {
     const co = await newCompany(payload, mail, await staffBrowser(payload, 'sales'), { companyName: 'Stays Ltd' })
