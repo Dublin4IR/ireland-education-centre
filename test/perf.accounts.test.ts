@@ -62,6 +62,7 @@ afterAll(() => payload.destroy())
 it.each(CASES)('$what stays within $budget pages', async ({ budget, seed, table, query }) => {
   const c = await payload.db.pool.connect()
   try {
+    await c.query(`VACUUM ${table}`) // dead rows that another file left would be counted as pages read
     await c.query('BEGIN')
     await c.query(seed)
     await c.query(`ANALYZE ${table}`)
