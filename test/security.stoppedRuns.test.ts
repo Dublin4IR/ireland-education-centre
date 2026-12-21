@@ -180,7 +180,7 @@ describe('allowing a stopped run', () => {
 
   it('a wrong number or hostile input is refused without using it up; the right one still works after', async () => {
     const { n, left, id } = await stop()
-    for (const number of [n - 1, n + 1, 0, -n, `${n}.0`, `${n}; DROP TABLE accounts`, '', ' ', null, true, [n], { n }, 1e21, '9'.repeat(400), undefined]) expect([number, (await confirm(admin, id, number)).status]).toEqual([number, 400])
+    for (const number of [n - 1, n + 1, 0, -n, `${n}.0`, `${n}; DROP TABLE accounts`, '', ' ', null, true, [n], { n }, 1e21, 99999999999, '9'.repeat(400), undefined]) expect([number, (await confirm(admin, id, number)).status]).toEqual([number, 400])
     for (const run of [`${id} OR 1=1`, null, [id], {}, 1.5]) expect([run, (await confirm(admin, run, n)).status]).toEqual([run, 400])
     expect((await confirm(admin, 999999999999999, n)).status).toBe(409)
     expect(await left()).toBe(n)
@@ -278,6 +278,26 @@ describe('making a period shorter (guard 2)', () => {
     expect((await save({ tier1Months: 6 })).status).toBe(400) // and asks again
     // It is stored nowhere.
     expect((await q(payload, `SELECT column_name FROM information_schema.columns WHERE column_name LIKE '%confirm_rows%'`)).length).toBe(0)
+  })
+
+  it('every one of the periods asks', async () => {
+    const periods = Object.keys(DEFAULTS)
+    expect(Object.keys(await now()).filter((k) => /Months|Days/.test(k)).sort()).toEqual([...periods].sort())
+    await newPerson(payload, { verified: false, created: await ago(payload, '20 days') })
+    const p = await newPerson(payload, { lastSignin: await ago(payload, '30 months'), warned: await ago(payload, '20 days') })
+    await q(payload, `INSERT INTO signin_log (account_id, at, success) VALUES ($1, now() - interval '8 months', true)`, [p.id])
+    for (const [name, value] of Object.entries(DEFAULTS)) {
+      const res = await save({ [name]: value - 1 })
+      expect([name, res.status]).toEqual([name, 400])
+      expect(asked(res).path).toBe('confirmRows')
+    }
+    // Exact numbers of the three that the test below leaves out.
+    const n = async (data: object) => Number(asked(await save(data)).message.match(/type (\d+) here/)![1])
+    expect(await n({ unconfirmedAccountDays: 19 })).toBe(await count('accounts', `kind = 'student' AND NOT _verified AND created_at < now() - interval '19 days'`))
+    expect(await n({ unconfirmedAccountDays: 19 })).toBeGreaterThan(0)
+    expect(await n({ signinLogMonths: 7 })).toBeGreaterThan(0)
+    expect(await n({ dormantWarningDays: 19 })).toBe(1)
+    await q(payload, 'DELETE FROM signin_log WHERE account_id = $1', [p.id])
   })
 
   it('asks for 0 too when nothing would go, and asks nothing when a period stays or gets longer', async () => {

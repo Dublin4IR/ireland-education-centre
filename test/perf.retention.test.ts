@@ -3,7 +3,7 @@ import { PgDialect } from '@payloadcms/db-postgres/drizzle/pg-core'
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { RULES, type Kind, type Periods } from '../src/jobs/due'
+import { companyInUse, RULES, unused, type Kind, type Periods } from '../src/jobs/due'
 import { stoppedRunsOf } from '../src/jobs/stopped'
 import { deleteOldPapers, deleteUnusedAccounts } from '../src/jobs/retention'
 import { sql } from '@payloadcms/db-postgres'
@@ -65,6 +65,16 @@ it('finding what is due stays within 500 ms and its page budget for every job', 
       expect(m.rows, `${kind}: rows`).toBeGreaterThanOrEqual(atLeast) // so the numbers are about real work
       expect(m.pages, `${kind}: pages`).toBeLessThanOrEqual(atMost)
       expect(m.ms, `${kind}: ms`).toBeLessThan(500)
+    }
+    // The two notes the jobs keep on the rows, as the same conditions read (measured: 1,303 and 14,548 pages, 18 and 6 ms).
+    const now = new Date()
+    for (const [name, query, atMost] of [
+      ['old warnings to take back', sql`SELECT id FROM accounts WHERE dormant_warned_at IS NOT NULL AND (${unused(now, P)}) IS NOT TRUE`, 2000],
+      ['companies whose note changes', sql`SELECT id FROM companies WHERE ${companyInUse(now)} = (empty_since IS NOT NULL)`, 25_000],
+    ] as const) {
+      const m = await pages(query)
+      expect(m.pages, `${name}: pages`).toBeLessThanOrEqual(atMost)
+      expect(m.ms, `${name}: ms`).toBeLessThan(500)
     }
     const started = performance.now()
     expect(await stoppedRunsOf(drizzle({ client: c }) as never)).toHaveLength(50)

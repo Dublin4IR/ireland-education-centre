@@ -95,7 +95,7 @@ export const stoppedRunsOf = async (db: Db) =>
 // Admin with 2-step only.
 export const canConfirmRuns = canUsePrivacyTool
 
-const whole = (value: unknown) => (/^\d{1,15}$/.test(typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '') ? Number(value) : null)
+const whole = (value: unknown, digits: number) => (new RegExp(`^\\d{1,${digits}}$`).test(typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '') ? Number(value) : null)
 
 // Allows one stopped run, once, and does it at once: the confirmation is used up before anything is deleted, so it can never
 // lie around for another night. What may go is what was counted then, taken from our own row and never from the request; if more
@@ -104,7 +104,7 @@ export const confirmStoppedRun = post('/stopped-runs/confirm', async (req, body)
   if (!req.user) throw new UnauthorizedError(req.t)
   if (!canConfirmRuns(req.user)) throw new Forbidden(req.t)
   const { payload } = req
-  const [id, number] = [whole(body.run), whole(body.number)]
+  const [id, number] = [whole(body.run, 15), whole(body.number, 9)] // what each column can hold
   if (id === null || number === null) throw new APIError('Type the number shown, in digits.', 400)
   // One statement, so of two clicks at once one gets it.
   const { rows } = await payload.db.drizzle.execute<{ job: CleanUp; counts: Counts }>(sql`

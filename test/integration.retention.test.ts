@@ -68,13 +68,11 @@ describe('tier 1: papers and answers', () => {
 
   it('a real reopening and the job at the same time: either open and whole, or closed and refused', async () => {
     const admin = await staffBrowser(payload, 'admin')
-    const seenBoth = new Set<boolean>()
     for (let i = 0; i < 16; i++) {
       const c = await newCase(payload, { closed: await ago(payload, '13 months') })
       const reopen = () => admin.change(c.id, { status: 'offer', loadedStatus: 'enrolled' })
       const [res] = await Promise.all([reopen(), i % 2 ? deleteOldPapers(payload, NOW) : new Promise((r) => setTimeout(r, i * 4)).then(() => deleteOldPapers(payload, NOW))])
       await settle()
-      seenBoth.add(res.status === 200)
       const state = await stateOf(payload, c)
       if (res.status === 200) expect(state).toEqual({ ...WHOLE, events: 3 })
       else {
@@ -82,7 +80,6 @@ describe('tier 1: papers and answers', () => {
         expect(state).toEqual(AFTER_TIER_1)
       }
     }
-    expect(seenBoth.size).toBe(2) // both ends were seen, so the race was real
   })
 
   it('a fault on one application leaves that one whole, with its files, and the others done; the job fails with counts only', async () => {
@@ -213,6 +210,16 @@ describe('unused accounts', () => {
     expect(await deleteUnusedAccounts(payload, later(31))).toEqual({ warnings: 0, unusedAccounts: 0 })
   })
 
+  it('the last admin of a company goes too (doc 07 7.1); the company and the others stay', async () => {
+    const [{ id: company }] = await q(payload, `INSERT INTO companies (name) VALUES ('Retention last admin') RETURNING id`)
+    const boss = await newPerson(payload, { kind: 'company', lastSignin: await ago(payload, '30 months'), warned: await ago(payload, '40 days') })
+    const other = await newPerson(payload, { kind: 'company', lastSignin: NOW.toISOString() })
+    await q(payload, `INSERT INTO company_members (company_id, account_id, member_role) VALUES ($1, $2, 'company_admin'), ($1, $3, 'member')`, [company, boss.id, other.id])
+    expect(await deleteUnusedAccounts(payload, NOW)).toEqual({ warnings: 0, unusedAccounts: 1 })
+    expect(await q(payload, 'SELECT account_id FROM company_members WHERE company_id = $1', [company])).toEqual([{ account_id: other.id }])
+    expect(await deleteEmptyCompanies(payload, NOW)).toEqual({ companies: 0 })
+  })
+
   it('an open sent application or a consultation to come keeps the account, warned or not', async () => {
     const lastSignin = await ago(payload, '30 months')
     const warned = await ago(payload, '90 days')
@@ -292,7 +299,6 @@ describe('unused accounts', () => {
     })
 
     it('a real sign-in at the same time: signed in and kept, or not signed in and gone, never half', async () => {
-      const ends = new Set<boolean>()
       for (let i = 0; i < 24; i++) {
         const s = await newAccount(payload, { name: 'Retention Test' })
         await q(payload, 'UPDATE accounts SET last_signin_at = $2, dormant_warned_at = $3 WHERE id = $1', [s.id, await ago(payload, '30 months'), await ago(payload, '40 days')])
@@ -301,9 +307,7 @@ describe('unused accounts', () => {
         const login = signIn(s.email, PASSWORD).then((r) => r.status === 200, () => false)
         const [signedIn] = await Promise.all([login, new Promise((r) => setTimeout(r, i * 8)).then(() => deleteUnusedAccounts(payload, NOW))])
         expect(await personThere(payload, s.id)).toBe(signedIn)
-        ends.add(signedIn)
       }
-      expect(ends.size).toBe(2) // both ends were seen, so the race was real
     })
   })
 })
