@@ -1,27 +1,10 @@
-import { DeleteObjectCommand, S3Client, type S3ClientConfig } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { s3Storage } from '@payloadcms/storage-s3'
 import type { Payload } from 'payload'
+import { readSettings } from './settings'
 
-// Student documents live in a private AWS S3 bucket in Ireland, scanned by GuardDuty (doc 06 C11). Until the owner sets
-// one up (D-136), these settings are missing and uploads are off: no upload link, no create, no file served, and nothing
-// is ever written to local disk or to the database's storage. All four must be set; a partial set counts as off.
-// DOCS_S3_ENDPOINT is for tests and local trials against a fake (test/fakeS3.ts) and is refused unless it is loopback.
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
-export const readSettings = (env: Record<string, string | undefined> = process.env) => {
-  const { DOCS_S3_BUCKET: bucket, DOCS_S3_REGION: region, DOCS_S3_ACCESS_KEY_ID: accessKeyId, DOCS_S3_SECRET_ACCESS_KEY: secretAccessKey, DOCS_S3_ENDPOINT: endpoint } = env
-  if (!bucket || !region || !accessKeyId || !secretAccessKey) return null
-  if (endpoint && (!URL.canParse(endpoint) || !LOOPBACK.has(new URL(endpoint).hostname))) return null
-  const config: S3ClientConfig = {
-    region,
-    credentials: { accessKeyId, secretAccessKey }, // never the machine's own AWS login (D-136: IEC has its own role)
-    // Otherwise the SDK signs a checksum of an empty body into the browser's upload link, and S3 refuses the file.
-    requestChecksumCalculation: 'WHEN_REQUIRED',
-    responseChecksumValidation: 'WHEN_REQUIRED',
-    ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
-  }
-  return { bucket, config }
-}
-export const settings = readSettings()
+export { readSettings }
+export const settings = readSettings() // what each setting means: settings.ts
 export const documentsOn = settings !== null
 
 export const PREFIX = 'docs'
