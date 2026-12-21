@@ -3,6 +3,7 @@ import { sql } from '@payloadcms/db-postgres'
 import { adminOnly, adminOnlyField, verifiedStaffField } from '../access'
 import { FIXED_STATUSES } from '../db/applications'
 import { requireTx } from '../db/tables'
+import { wholeDoc } from './wholeDoc'
 
 type Status = { key?: string | null; isClosing?: boolean | null }
 const repeated = (values: unknown[]) => new Set(values).size !== values.length
@@ -41,7 +42,7 @@ export const SiteSettings: GlobalConfig = {
     update: adminOnly,
     readVersions: adminOnly,
   },
-  hooks: { afterChange: [keepStatusKeys] },
+  hooks: { beforeOperation: [wholeDoc], afterChange: [keepStatusKeys] },
   fields: [
     { name: 'companyName', type: 'text' },
     { name: 'legalForm', type: 'text' },

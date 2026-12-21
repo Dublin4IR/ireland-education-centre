@@ -74,6 +74,20 @@ describe('a student uploads a paper, the scan passes, and it opens through one r
     for (const bad of [{ student: "x' OR 1=1 --" }, { staff: 'nope' }, { from: 'yesterday' }, { to: '2026-12-18; DROP TABLE x' }]) expect(await readLog(payload, bad), JSON.stringify(bad)).toEqual([])
   })
 
+  it('the log names the student also when the upload asks for only some fields back', async () => {
+    const s = await applicant(payload)
+    const application = await s.start()
+    for (const query of ['?select[docType]=true', '?select[student]=false', '?select[id]=false', '?depth=1']) {
+      const link = (await askLink(s)).json
+      await put(link)
+      // openapi.json describes the whole answer, so a trimmed one is not checked against it.
+      const made = await record(s, link, { application, docType: 'cv', originalName: 'cv.pdf' }, {}, query).catch(() => null)
+      if (made) expect([query, made.status]).toEqual([query, 201])
+      const [doc] = await q('SELECT id FROM student_documents WHERE filename = $1', [link.filename])
+      expect(await q('SELECT action, actor_account_id, student_id FROM document_access_log WHERE document_id = $1', [doc.id]), query).toEqual([{ action: 'upload', actor_account_id: s.id, student_id: s.id }])
+    }
+  })
+
   it('a link stops working after five minutes', async () => {
     const s = await applicant(payload)
     const { filename, key } = await upload(s, await s.start())

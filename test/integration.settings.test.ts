@@ -1,6 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { payloadInstance, withEmptySettings } from './helpers'
+import { wholeDoc } from '../src/globals/wholeDoc'
 
 let payload: Payload
 beforeAll(async () => {
@@ -82,6 +83,33 @@ it('a status key cannot be changed or removed, even by sending the row back with
     const renamed = applicationStatuses!.map((s) => ({ ...s, key: s.key === 'in_review' ? 'reviewing' : s.key }))
     await expect(payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: renamed }, req })).rejects.toThrow(/in_review/)
   })
+})
+
+it('asking for only some fields back changes nothing about the rules of the status list, nor the version stored', async () => {
+  for (const select of [{ applicationStatuses: { key: true, label: true } }, { companyName: true }, { applicationStatuses: false }, {}] as never[]) {
+    const name = JSON.stringify(select)
+    // "started" is one the code knows, so it may never turn round.
+    await rolledBack(async (req) => {
+      await save(req, [status('received'), status('started')])
+      const turned = [status('received'), { ...status('started'), isClosing: true }]
+      await expect(payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: turned }, select, req }), name).rejects.toThrow(/started/)
+    })
+    await rolledBack(async (req) => {
+      await makeTwo(req)
+      await expect(payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: [status('received')] }, select, req }), name).rejects.toThrow(/in_review/)
+    })
+    // A save that breaks no rule passes, and its version is whole.
+    await rolledBack(async (req) => {
+      await makeTwo(req)
+      await payload.updateGlobal({ slug: 'site-settings', data: { companyName: 'Example Ltd' }, select, req })
+      const { docs } = await payload.findGlobalVersions({ slug: 'site-settings', req, sort: '-createdAt', limit: 1 })
+      expect(docs[0].version, name).toMatchObject({ companyName: 'Example Ltd', applicationStatuses: [{ key: 'received' }, { key: 'in_review' }] })
+    })
+  }
+})
+
+it('every global ignores `select` on a save', () => {
+  for (const { slug, hooks } of payload.config.globals) expect(hooks?.beforeOperation?.[0], slug).toBe(wholeDoc)
 })
 
 it('restoring an old version cannot drop a key either', () =>

@@ -32,11 +32,11 @@ export type Link = { url: string; filename: string; clientUploadContext: unknown
 export const put = (link: Link, bytes: Buffer = PDF, type = 'application/pdf') =>
   fetch(link.url, { method: 'PUT', headers: { 'content-type': type, 'if-none-match': '*' }, body: new Uint8Array(bytes) })
 
-export const record = (who: Who, link: Link, fields: Record<string, unknown>, file: Record<string, unknown> = {}) => {
+export const record = (who: Who, link: Link, fields: Record<string, unknown>, file: Record<string, unknown> = {}, query = '') => {
   const form = new FormData()
   form.append('file', JSON.stringify({ filename: link.filename, mimeType: 'application/pdf', size: PDF.length, clientUploadContext: link.clientUploadContext, ...file }))
   form.append('_payload', JSON.stringify(fields))
-  return raw(who, 'POST', '/student-documents', form)
+  return raw(who, 'POST', `/student-documents${query}`, form)
 }
 
 // All three. Throws unless each step worked; returns the new row's id and its storage key.

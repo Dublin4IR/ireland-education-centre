@@ -134,6 +134,18 @@ describe('tier 2: the short record, its history and enrolment proof', () => {
     expect(await stateOf(payload, c)).toEqual(AFTER_TIER_2)
   })
 
+  it('in both tiers no file is touched when the commit itself fails', async () => {
+    for (const [run, closed, papers] of [[deleteOldPapers, '13 months', null], [deleteOldCases, '73 months', papersDeleted]] as const) {
+      const c = await newCase(payload, { closed: await ago(payload, closed), papersDeleted: papers })
+      seen.length = 0
+      await refuseWrites(payload, 'applications', c.id, () => expect(run(payload, NOW)).rejects.toThrow('1 row(s)'), 'commit')
+      expect(seen.filter((s) => s.startsWith('DELETE'))).toEqual([])
+      expect(await stateOf(payload, c)).toEqual({ ...WHOLE, papersDeleted: papers !== null })
+      await run(payload, NOW)
+      expect((await stateOf(payload, c)).paper.file).toBe(false) // the next night does it
+    }
+  })
+
   it('both tiers lock the account before the application, as reopening and deleting a person do', async () => {
     for (const [run, closed, papers] of [[deleteOldPapers, '13 months', null], [deleteOldCases, '73 months', papersDeleted]] as const) {
       const c = await newCase(payload, { closed: await ago(payload, closed), papersDeleted: papers })
@@ -278,6 +290,44 @@ describe('unused accounts', () => {
     expect((await warnedAt(good.id)).dormant_warned_at).not.toBeNull()
   })
 
+  // Runs `during` in the middle of the first email.
+  const duringFirstEmail = (during: () => Promise<unknown>) => {
+    const send = payload.sendEmail
+    let first = true
+    payload.sendEmail = (async (m: never) => {
+      const now = first
+      first = false
+      if (now) await during()
+      return send(m)
+    }) as typeof send
+  }
+
+  it('someone who signs in after the list was made, before their turn, gets no email', async () => {
+    const lastSignin = await ago(payload, '25 months')
+    const [a, b] = [await newPerson(payload, { lastSignin }), await newPerson(payload, { lastSignin })].sort((x, y) => (x.id < y.id ? -1 : 1))
+    duringFirstEmail(() => q(payload, 'UPDATE accounts SET last_signin_at = now() WHERE id = $1', [b.id]))
+    expect(await deleteUnusedAccounts(payload, NOW)).toEqual({ warnings: 1, unusedAccounts: 0 })
+    expect(mail.map((m) => m.to)).toEqual([a.email])
+  })
+
+  it('someone who signs in while their email is being sent does not wait for it and is not marked as warned', async () => {
+    const p = await newPerson(payload, { lastSignin: await ago(payload, '25 months') })
+    duringFirstEmail(() => q(payload, 'UPDATE accounts SET last_signin_at = now() WHERE id = $1', [p.id]))
+    expect(await deleteUnusedAccounts(payload, NOW)).toEqual({ warnings: 0, unusedAccounts: 0 })
+    expect(await warnedAt(p.id)).toEqual({ dormant_warned_at: null, dormant_delete_after: null })
+  })
+
+  it('two runs at once send each person one warning', async () => {
+    const lastSignin = await ago(payload, '25 months')
+    const people = await Promise.all(Array.from({ length: 12 }, () => newPerson(payload, { lastSignin })))
+    // The second run goes through while the first is in the middle of an email.
+    let second: Awaited<ReturnType<typeof deleteUnusedAccounts>> | undefined
+    duringFirstEmail(async () => void (second = await deleteUnusedAccounts(payload, NOW)))
+    expect(await deleteUnusedAccounts(payload, NOW)).toEqual({ warnings: 1, unusedAccounts: 0 })
+    expect(second).toEqual({ warnings: 11, unusedAccounts: 0 })
+    expect(mail.map((m) => m.to).sort()).toEqual(people.map((p) => p.email).sort())
+  })
+
   describe('at the very moment of the delete', () => {
     const doomed = async () => newPerson(payload, { lastSignin: await ago(payload, '30 months'), warned: await ago(payload, '40 days') })
 
@@ -365,6 +415,56 @@ describe('empty companies (D-234)', () => {
       expect(company_id).toBe(res.body.company) // the old company, or a new one, but always one that exists
       expect(await since(company_id)).not.toBeUndefined()
     }
+  })
+
+  it('an ended invite that is just being sent again keeps the company; after the delete the invite is gone and nobody gets a dead link', async () => {
+    const sales = await staffBrowser(payload, 'sales')
+    const ended = async () => {
+      const c = await company(await ago(payload, '13 months'), 'ended')
+      const [{ id: member }] = await q(payload, 'SELECT id FROM company_members WHERE company_id = $1', [c.id])
+      return { ...c, member: member as string, resend: () => sales.send('POST', '/company-members/resend', { member }) }
+    }
+    const blocked = (text: string) => vi.waitFor(async () => expect((await q(payload, `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1`, [text])).length).toBeGreaterThan(0), 10_000)
+    const c = await ended()
+    // The resend is held at the invite. It must have the company by then, so the job waits behind it.
+    let sending: ReturnType<typeof c.resend> | undefined
+    const job = await whileHeld(payload, ['SELECT 1 FROM company_members WHERE id = $1 FOR UPDATE', c.member], async () => {
+      sending = c.resend()
+      await blocked('%FROM company_members WHERE id%')
+      return deleteEmptyCompanies(payload, NOW)
+    })
+    expect((await sending!).status).toBe(200)
+    expect(job).toEqual({ companies: 0 })
+    expect(await q(payload, 'SELECT company_id, invite_expires_at > now() AS open FROM company_members WHERE id = $1', [c.member])).toEqual([{ company_id: c.id, open: true }])
+
+    const late = await ended()
+    await deleteEmptyCompanies(payload, NOW)
+    expect((await late.resend()).status).toBe(404)
+    await settle()
+    expect(mail).toHaveLength(1)
+  })
+
+  it('a resend and the job at the same time: sent and kept, or refused and gone', async () => {
+    const sales = await staffBrowser(payload, 'sales')
+    for (let i = 0; i < 24; i++) {
+      const c = await company(await ago(payload, '13 months'), 'ended')
+      const [{ id: member }] = await q(payload, 'SELECT id FROM company_members WHERE company_id = $1', [c.id])
+      const [res] = await Promise.all([sales.send('POST', '/company-members/resend', { member }), new Promise((r) => setTimeout(r, i)).then(() => deleteEmptyCompanies(payload, NOW))])
+      await settle()
+      expect([200, 404]).toContain(res.status)
+      expect((await since(c.id)) !== undefined).toBe(res.status === 200)
+    }
+  })
+
+  it('someone who is just joining by an invite that ends at that moment keeps the company', async () => {
+    const c = await company(await ago(payload, '13 months'), 'ended')
+    const person = await newPerson(payload, { kind: 'company' })
+    const [{ id: member }] = await q(payload, 'SELECT id FROM company_members WHERE company_id = $1', [c.id])
+    const done = await whileHeld(payload, ['SELECT 1 FROM company_members WHERE id = $1 FOR UPDATE', member], () => deleteEmptyCompanies(payload, NOW), [
+      [`UPDATE company_members SET account_id = $1, invite_email = NULL, invite_token_hash = NULL, invite_expires_at = NULL WHERE id = '${member}'`, person.id],
+    ])
+    expect(done).toEqual({ companies: 0 })
+    expect(await q(payload, 'SELECT company_id FROM company_members WHERE id = $1', [member])).toEqual([{ company_id: c.id }])
   })
 
   it('locks the quotes before the company, as an invite from a quote does', async () => {

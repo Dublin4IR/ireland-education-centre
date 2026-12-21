@@ -88,11 +88,13 @@ export const clean = async (payload: Payload) => {
     DELETE FROM stopped_runs`)
 }
 
-// A temporary trigger that makes the database refuse any write to one row, as a real fault would.
-export const refuseWrites = async <T>(payload: Payload, table: string, id: string, run: () => Promise<T>): Promise<T> => {
+// A temporary trigger that makes the database refuse any write to one row, as a real fault would. `commit`: the writes go
+// through and the commit is refused.
+export const refuseWrites = async <T>(payload: Payload, table: string, id: string, run: () => Promise<T>, at: 'write' | 'commit' = 'write'): Promise<T> => {
   const name = `test_refuse_${id.replaceAll('-', '')}`
+  const [kind, when, late] = at === 'write' ? ['', 'BEFORE', ''] : ['CONSTRAINT', 'AFTER', 'DEFERRABLE INITIALLY DEFERRED']
   await q(payload, `CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
-    CREATE TRIGGER ${name} BEFORE UPDATE OR DELETE ON ${table} FOR EACH ROW WHEN (OLD.id = '${id}') EXECUTE FUNCTION ${name}()`)
+    CREATE ${kind} TRIGGER ${name} ${when} UPDATE OR DELETE ON ${table} ${late} FOR EACH ROW WHEN (OLD.id = '${id}') EXECUTE FUNCTION ${name}()`)
   try {
     return await run()
   } finally {

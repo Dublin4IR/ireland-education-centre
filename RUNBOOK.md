@@ -123,6 +123,10 @@ deployment. On preview branches schedules are off until someone turns them on.
   clean-ups" in `/admin`, checks the period, and types the number to allow the run once. It starts at once and never deletes
   more than that number: if more is due by then, it stops again. Who allowed it and when stays on that screen.
 - One row that cannot be deleted is left whole, the others go on, and the run shows as failed. It is tried again the next night.
+- **A run that Vercel cuts off** (after 300 seconds, its default; nothing in the code changes it) has done some rows and left
+  the others whole; the old leads job, one transaction, has done none. Wait for the next night: it goes on with what is left.
+  After a cut-off confirmed run the number is used up, so if more than the cap is still due, the next night stops again and
+  shows the new number.
 - **Making a period shorter** in the retention settings: the first save is refused and says how many rows the next run would
   delete; type that number under "Rows to delete" and save again. An older version with a shorter period cannot be restored.
 - `scan-check`, every 2 minutes: reads GuardDuty's tag on each new student document. Clean (and really a PDF of the size

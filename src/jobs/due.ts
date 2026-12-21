@@ -11,7 +11,9 @@ export type Periods = Record<
   'tier1Months' | 'tier2Months' | 'leadsMonths' | 'unconfirmedAccountDays' | 'signinLogMonths' | 'dormantAccountMonths' | 'dormantWarningDays' | 'emptyCompanyMonths',
   number
 >
-type Rule = { table: string; words: string; where: (now: Date, p: Periods) => SQL }
+type Where = (now: Date, p: Periods) => SQL
+// `tonight`: when an earlier job of the same night makes more rows due. For the number an Admin types, not for the job.
+type Rule = { table: string; words: string; where: Where; tonight?: Where }
 
 const at = (now: Date) => sql`${now.toISOString()}::timestamptz`
 const months = (now: Date, n: number) => sql`${at(now)} - make_interval(months => ${n}::int)`
@@ -37,7 +39,7 @@ export const companyInUse = (now: Date) => sql`EXISTS (
 export const RULES = {
   papers: { table: 'applications', words: 'closed applications whose papers and answers are due', where: (now, p) => sql`closed_at < ${months(now, p.tier1Months)} AND papers_deleted_at IS NULL` },
   // Only after tier 1, which is always due earlier: tier 1 then stays the one job that deletes papers, behind its own cap.
-  cases: { table: 'applications', words: 'closed applications whose short record is due', where: (now, p) => sql`closed_at < ${months(now, p.tier2Months)} AND papers_deleted_at IS NOT NULL` },
+  cases: { table: 'applications', words: 'closed applications whose short record is due', where: (now, p) => sql`closed_at < ${months(now, p.tier2Months)} AND papers_deleted_at IS NOT NULL`, tonight: (now, p) => sql`closed_at < ${months(now, p.tier2Months)}` },
   // Un-actioned quotes count from the day they came in, answered ones from the answer (doc 07 4.3, D-146).
   quoteRequests: { table: 'quote_requests', words: 'quote requests', where: (now, p) => sql`${notKeptByCompany} AND ((acted_on IS NULL AND created_at < ${months(now, p.leadsMonths)}) OR acted_on < ${months(now, p.leadsMonths)})` },
   signups: { table: 'signups', words: 'sign-ups', where: (now, p) => sql`coalesce(confirmed_at, created_at) < ${months(now, p.leadsMonths)}` },
@@ -56,9 +58,10 @@ export const RULES = {
 } satisfies Record<string, Rule>
 export type Kind = keyof typeof RULES
 
+// How many rows the next night deletes.
 export const countDue = async (db: Db, kind: Kind, now: Date, p: Periods): Promise<number> => {
-  const { table, where } = RULES[kind]
-  return (await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM ${sql.identifier(table)} WHERE ${where(now, p)}`)).rows[0].n
+  const { table, where, tonight = where }: Rule = RULES[kind]
+  return (await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM ${sql.identifier(table)} WHERE ${tonight(now, p)}`)).rows[0].n
 }
 
 // ---- The cap (doc 07 4.6 guard 3) ----

@@ -107,14 +107,20 @@ export const deleteUnusedAccounts = async (payload: Payload, now = new Date(), a
   const unusedAccounts = await each(payload, remove.ids, (id) => deletePerson(payload, id, { onlyIf: RULES.unusedAccounts.where(now, p) }))
   const until = new Date(now.getTime() + p.dormantWarningDays * 86_400_000)
   const due = RULES.warnings.where(now, p)
-  const warnings = await each(payload, warn.ids, async (id) => {
-    const { rows } = await db.execute<{ name: string; email: string }>(sql`SELECT name, email FROM accounts WHERE id = ${id} AND ${due}`)
-    if (!rows[0]) return false // signed in meanwhile
-    await payload.sendEmail({ to: rows[0].email, ...emails.unusedAccount(rows[0].name, until) })
-    // Only now that it was sent, and not if they signed in while it was.
-    const { rowCount } = await db.execute(sql`UPDATE accounts SET dormant_warned_at = ${now.toISOString()}, dormant_delete_after = ${until.toISOString()} WHERE id = ${id} AND ${due}`)
-    return Boolean(rowCount)
-  })
+  // Of two runs at once, one warns this person: the lock lasts until the commit, so the other either skips them or reads that
+  // they were warned. Not a lock on the account itself, which would make their sign-in wait for the email.
+  const warnings = await each(payload, warn.ids, (id) =>
+    db.transaction(async (tx) => {
+      const { rows: lock } = await tx.execute<{ mine: boolean }>(sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${`unused-account-warning ${id}`}, 0)) AS mine`)
+      if (!lock[0].mine) return false
+      const { rows } = await tx.execute<{ name: string; email: string }>(sql`SELECT name, email FROM accounts WHERE id = ${id} AND ${due}`)
+      if (!rows[0]) return false // signed in meanwhile
+      await payload.sendEmail({ to: rows[0].email, ...emails.unusedAccount(rows[0].name, until) })
+      // Only now that it was sent, and not if they signed in while it was.
+      const { rowCount } = await tx.execute(sql`UPDATE accounts SET dormant_warned_at = ${now.toISOString()}, dormant_delete_after = ${until.toISOString()} WHERE id = ${id} AND ${due}`)
+      return Boolean(rowCount)
+    }),
+  )
   report(unusedAccounts, warnings)
   return { warnings: warnings.done, unusedAccounts: unusedAccounts.done }
 }
@@ -137,8 +143,8 @@ export const deleteEmptyCompanies = async (payload: Payload, now = new Date(), a
       if (!(await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${id} AND ${RULES.companies.where(now, p)}`)).rowCount) return false
       await tx.execute(sql`DELETE FROM company_members WHERE company_id = ${id} AND account_id IS NULL`) // ended invites
       // The database blanks `quote_requests.company_id`: a quote stays and follows the leads rule like any other.
-      await tx.execute(sql`DELETE FROM companies WHERE id = ${id}`)
-      return true
+      // Asked once more: deleting the ended invites waits for anyone who was joining by one just before it ended.
+      return Boolean((await tx.execute(sql`DELETE FROM companies WHERE id = ${id} AND NOT ${companyInUse(now)}`)).rowCount)
     }),
   )
   report(companies)

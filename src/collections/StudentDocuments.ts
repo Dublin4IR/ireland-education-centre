@@ -232,10 +232,10 @@ export const StudentDocuments: CollectionConfig = {
     beforeOperation: [beforeOperation],
     beforeChange: [onCreate],
     afterChange: [
-      async ({ doc, operation, req }) => {
+      // The student from what `onCreate` set: `doc` is trimmed to the caller's `?select=`.
+      async ({ data, doc, operation, req }) => {
         if (operation !== 'create') return
-        const owner = typeof doc.student === 'object' ? doc.student?.id : doc.student
-        await logAccess(await requireTx(req), { document: doc.id, student: owner ?? null, action: 'upload', actor: actorOf(req) })
+        await logAccess(await requireTx(req), { document: doc.id, student: data.student as string, action: 'upload', actor: actorOf(req) })
       },
     ],
   },

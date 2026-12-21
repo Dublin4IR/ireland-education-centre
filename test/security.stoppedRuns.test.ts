@@ -237,6 +237,8 @@ describe('allowing a stopped run', () => {
     expect(res.status).toBe(500)
     expect(res.body.errors[0].message).toBe('The run did not finish. What was not deleted is tried again tonight.')
     expect(await left()).toBe(1)
+    expect((await start('empty-companies')).status).toBe(200) // the next night does the rest, also after a run that was cut off
+    expect(await left()).toBe(0)
   }, 120_000)
 })
 
@@ -333,6 +335,58 @@ describe('making a period shorter (guard 2)', () => {
     expect(await runCleanUp(payload, 'delete-old-papers')).toEqual({ papers: 2 })
   })
 
+  const row = async () => {
+    const [r] = await q(payload, 'SELECT tier1_months, leads_months FROM retention_settings')
+    return { tier1: Number(r.tier1_months), leads: Number(r.leads_months) }
+  }
+  const versions = async (n: number) =>
+    ((await admin.send('GET', `${PATH}/versions?limit=${n}&sort=-createdAt`)).body as { docs: { id: string; version: Record<string, number> }[] }).docs
+
+  it('asking for only some fields back does not get around it (REST)', async () => {
+    await newCase(payload, { closed: await ago(payload, '8 months') })
+    for (const more of ['select[leadsMonths]=true', 'select[tier1Months]=false', 'select[confirmRows]=true', 'select[tier1Months]=true', 'select[nothing]=true', 'select=', 'depth=0&draft=true', 'autosave=true']) {
+      for (const data of [{ tier1Months: 6 }, { tier1Months: 6, confirmRows: 7 }]) {
+        const res = await admin.send('POST', `${PATH}?${more}`, data)
+        expect([more, res.status, await row()]).toEqual([more, 400, { tier1: 12, leads: 12 }])
+      }
+    }
+    expect((await admin.send('POST', `${PATH}?select[leadsMonths]=true`, { tier1Months: 6, confirmRows: 1 })).status).toBe(200)
+    expect(await row()).toEqual({ tier1: 6, leads: 12 })
+  })
+
+  it('a save that asks for some fields back still stores a whole version, and restoring it is held to the rule', async () => {
+    const periods = { ...DEFAULTS, tier1Months: 20, leadsMonths: 20 }
+    expect((await admin.send('POST', `${PATH}?select[leadsMonths]=true`, periods)).status).toBe(200)
+    const [version] = await versions(1)
+    expect(version.version).toMatchObject(periods)
+    await payload.updateGlobal({ slug: 'retention-settings', data: { tier1Months: 30 } })
+    expect((await admin.send('POST', `${PATH}/versions/${version.id}`)).status).toBe(400)
+    expect(await row()).toEqual({ tier1: 30, leads: 20 })
+    // As an older version stored without that field would be: the database filled in the default, 12.
+    await q(payload, 'UPDATE _retention_settings_v SET version_tier1_months = DEFAULT WHERE id = $1', [version.id])
+    expect((await admin.send('POST', `${PATH}/versions/${version.id}`)).status).toBe(400)
+    expect(await row()).toEqual({ tier1: 30, leads: 20 })
+  })
+
+  it('counts a case that both shorter tiers reach in the same night twice: its papers, then its record', async () => {
+    const c = await newCase(payload, { closed: await ago(payload, '30 months') })
+    await newCase(payload, { closed: await ago(payload, '8 months') })
+    await payload.updateGlobal({ slug: 'retention-settings', data: { tier1Months: 40 } })
+    expect(asked(await save({ tier2Months: 41 })).message).toContain('type 0 here')
+    expect(asked(await save({ tier1Months: 7, tier2Months: 24 })).message).toContain('type 3 here')
+    expect((await save({ tier1Months: 7, tier2Months: 24, confirmRows: 3 })).status).toBe(200)
+    expect(await runCleanUp(payload, 'delete-old-papers')).toEqual({ papers: 2 })
+    expect(await runCleanUp(payload, 'delete-old-cases')).toEqual({ cases: 1 })
+    expect(await count('applications', `id = '${c.id}'`)).toBe(0)
+  })
+
+  it('a stored period that cannot be read refuses the save', async () => {
+    await q(payload, `UPDATE retention_settings SET signin_log_months = 'NaN'`)
+    expect((await save({ leadsMonths: 24, signinLogMonths: 12 })).status).toBe(500)
+    expect((await row()).leads).toBe(12)
+    await q(payload, 'UPDATE retention_settings SET signin_log_months = 12')
+  })
+
   it('GraphQL is held to it too', async () => {
     await newCase(payload, { closed: await ago(payload, '8 months') })
     const ask = (more = '') => admin.graphql(`mutation { updateRetentionSetting(data: { tier1Months: 7, tier2Months: 72, leadsMonths: 12, unconfirmedAccountDays: 30, signinLogMonths: 12, dormantAccountMonths: 24, dormantWarningDays: 30, emptyCompanyMonths: 12 ${more} }) { tier1Months } }`)
@@ -340,6 +394,10 @@ describe('making a period shorter (guard 2)', () => {
     expect(refused.data?.updateRetentionSetting ?? null).toBeNull()
     expect(JSON.stringify(refused.errors)).toContain('confirmRows')
     expect((await now()).tier1Months).toBe(12)
+    // Asking back one other field only: the stored row decides, not the answer.
+    const other = await admin.graphql(`mutation { updateRetentionSetting(data: { tier1Months: 7, tier2Months: 72, leadsMonths: 12, unconfirmedAccountDays: 30, signinLogMonths: 12, dormantAccountMonths: 24, dormantWarningDays: 30, emptyCompanyMonths: 12 }) { leadsMonths } }`)
+    expect(other.data?.updateRetentionSetting ?? null).toBeNull()
+    expect(await row()).toEqual({ tier1: 12, leads: 12 })
     expect((await ask(', confirmRows: 1')).data?.updateRetentionSetting).toEqual({ tier1Months: 7 })
   })
 
@@ -350,9 +408,12 @@ describe('making a period shorter (guard 2)', () => {
     const [long, short] = docs
     expect([long.version.tier1Months, short.version.tier1Months]).toEqual([30, 6])
     for (const body of [undefined, { confirmRows: 0 }]) {
-      const res = await admin.send('POST', `${PATH}/versions/${short.id}`, body)
-      expect(res.status).toBe(400)
-      expect(res.body.errors[0].message).toContain('shorter period')
+      for (const more of ['', '?select[leadsMonths]=true', '?select[tier1Months]=false', '?draft=true']) {
+        const res = await admin.send('POST', `${PATH}/versions/${short.id}${more}`, body)
+        expect([more, res.status]).toEqual([more, 400])
+        expect(res.body.errors[0].message).toContain('shorter period')
+        expect((await row()).tier1).toBe(30)
+      }
     }
     expect((await now()).tier1Months).toBe(30)
     await payload.updateGlobal({ slug: 'retention-settings', data: { tier1Months: 12 } })
@@ -377,4 +438,23 @@ describe('making a period shorter (guard 2)', () => {
     await q(payload, 'DELETE FROM retention_settings WHERE id = $1', [row.id])
     expect((await save({ leadsMonths: 11 })).status).toBe(400)
   })
+})
+
+it('site settings: asking for only some fields back does not get around the status rules, and does not refuse a good save (REST, GraphQL)', async () => {
+  const PATH = '/globals/site-settings'
+  const statuses = () => q(payload, 'SELECT key, label, is_closing AS "isClosing" FROM site_settings_application_statuses ORDER BY _order')
+  const before = await statuses()
+  const turned = before.map((s) => (s.key === 'started' ? { ...s, isClosing: !s.isClosing } : s))
+  const removed = before.filter((s) => s.key !== 'started')
+  for (const more of ['', '?select[applicationStatuses][key]=true&select[applicationStatuses][label]=true', '?select[companyName]=true', '?select[applicationStatuses]=false']) {
+    for (const applicationStatuses of [turned, removed]) expect([more, (await admin.send('POST', `${PATH}${more}`, { applicationStatuses })).status]).toEqual([more, 400])
+    const [{ company_name: companyName }] = await q(payload, 'SELECT company_name FROM site_settings')
+    expect([more, (await admin.send('POST', `${PATH}${more}`, { companyName })).status]).toEqual([more, 200])
+    expect(await statuses()).toEqual(before)
+  }
+  const list = turned.map((s) => `{ key: "${s.key}", label: "${s.label}", isClosing: ${s.isClosing} }`).join(', ')
+  const { data, errors } = await admin.graphql(`mutation { updateSiteSetting(data: { applicationStatuses: [${list}] }) { companyName } }`)
+  expect(data?.updateSiteSetting ?? null).toBeNull()
+  expect(JSON.stringify(errors)).toContain('started')
+  expect(await statuses()).toEqual(before)
 })

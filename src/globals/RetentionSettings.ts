@@ -1,8 +1,9 @@
 import { sql } from '@payloadcms/db-postgres'
-import { APIError, ValidationError, type GlobalAfterChangeHook, type GlobalBeforeOperationHook, type GlobalConfig, type NumberField } from 'payload'
+import { APIError, ValidationError, type GlobalAfterChangeHook, type GlobalBeforeOperationHook, type GlobalConfig, type NumberField, type PayloadRequest } from 'payload'
 import { adminOnly } from '../access'
 import { requireTx } from '../db/tables'
 import { countDue, RULES, type Kind, type Periods } from '../jobs/due'
+import { wholeDoc } from './wholeDoc'
 
 // Each period has its own minimum against a typing slip, 7 where 72 was meant (doc 07 4.6, guard 1).
 // `kinds`: what a shorter one makes the next run delete (guard 2).
@@ -33,9 +34,25 @@ const field = ({ name, defaultValue, min, description }: Period): NumberField =>
   },
 })
 
-// Two Admins saving at once would each compare with the same old periods. Makes the second wait and read the new ones.
+// The periods as they are stored, never as a hook is given them. Before the first save the defaults hold. Anything that is
+// not a whole number refuses the save.
+const stored = async (req: PayloadRequest) => {
+  const { rows } = await (await requireTx(req)).execute<Record<string, unknown>>(sql`SELECT * FROM retention_settings`)
+  if (rows.length > 1) throw new Error('retention_settings has more than one row')
+  const column = (name: string) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+  const entries = PERIODS.map(({ name, defaultValue }) => [name, rows[0] ? Number(rows[0][column(name)] ?? NaN) : defaultValue] as const)
+  if (!entries.every(([, value]) => Number.isInteger(value))) throw new Error('a retention period could not be read')
+  return Object.fromEntries(entries) as Periods
+}
+
+// Two Admins saving at once would each compare with the same old periods. The lock makes the second wait and read the new
+// ones; reading goes on. On the table, not the row: before the first save there is no row.
+const before = new WeakMap<PayloadRequest, Periods>() // for the hook after the write; Payload replaces `req.context` on the way
 const oneAtATime: GlobalBeforeOperationHook = async ({ args, operation, req }) => {
-  if (operation === 'update' || operation === 'restoreVersion') await (await requireTx(req)).execute(sql`SELECT 1 FROM retention_settings FOR UPDATE`)
+  if (operation === 'update' || operation === 'restoreVersion') {
+    await (await requireTx(req)).execute(sql`LOCK TABLE retention_settings IN SHARE ROW EXCLUSIVE MODE`)
+    before.set(req, await stored(req))
+  }
   return args
 }
 
@@ -43,15 +60,17 @@ const oneAtATime: GlobalBeforeOperationHook = async ({ args, operation, req }) =
 // number, so the first save shows it and the second one, with the number typed, goes through. After the write, because
 // restoring an old version runs no earlier hook; an error here undoes the whole save. A restore has no place to type a
 // number, so one with a shorter period is refused. Our own server code (`overrideAccess`) is not asked.
-const askForNumber: GlobalAfterChangeHook = async ({ data, doc, overrideAccess, previousDoc, req }) => {
+const askForNumber: GlobalAfterChangeHook = async ({ data, doc, overrideAccess, req }) => {
   if (overrideAccess) return doc
-  const shorter = PERIODS.filter(({ name, defaultValue }) => doc[name] < (previousDoc?.[name] ?? defaultValue))
+  const [old, periods] = [before.get(req), await stored(req)]
+  if (!old) throw new Error('the old retention periods are not known')
+  const shorter = PERIODS.filter(({ name }) => periods[name] < old[name])
   if (!shorter.length) return doc
   if (req.context.isRestoringVersion) {
     throw new APIError('This version has a shorter period, so it cannot be restored. Change the period in the settings, where the number of rows it deletes is shown first.', 400)
   }
   const tx = await requireTx(req)
-  const [now, periods] = [new Date(), doc as Periods]
+  const now = new Date()
   const lines: { words: string; n: number }[] = []
   for (const kind of new Set(shorter.flatMap((p) => p.kinds))) lines.push({ words: RULES[kind].words, n: await countDue(tx, kind, now, periods) })
   const total = lines.reduce((sum, l) => sum + l.n, 0)
@@ -67,7 +86,7 @@ export const RetentionSettings: GlobalConfig = {
   slug: 'retention-settings',
   versions: true,
   access: { read: adminOnly, update: adminOnly, readVersions: adminOnly },
-  hooks: { beforeOperation: [oneAtATime], afterChange: [askForNumber] },
+  hooks: { beforeOperation: [wholeDoc, oneAtATime], afterChange: [askForNumber] },
   fields: [
     ...PERIODS.map(field),
     {

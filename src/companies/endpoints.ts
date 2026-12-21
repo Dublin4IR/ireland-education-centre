@@ -121,11 +121,14 @@ const resend = post('/resend', async (req, body) => {
   const me = (await isSales(req)) ? null : companyPerson(req)
   if (me && (await overLimit(req, '/company-members/invite', { who: me.id, max: MAILS_AN_HOUR }))) return tooMany()
   const done = await req.payload.db.drizzle.transaction(async (tx) => {
-    const { rows } = await tx.execute<{ company_id: string; invite_email: string }>(sql`
-      SELECT company_id, invite_email FROM company_members WHERE id = ${member} AND account_id IS NULL FOR UPDATE`)
+    // The company first, as everywhere: the empty-companies job (src/jobs/retention.ts) must not delete it meanwhile.
+    const { rows: at } = await tx.execute<{ company_id: string }>(sql`SELECT company_id FROM company_members WHERE id = ${member} AND account_id IS NULL`)
+    if (!at[0]) throw noSuch()
+    await lockCompany(tx, at[0].company_id)
+    if (me) await mustBeAdmin(tx, at[0].company_id, me.id)
+    const { rows } = await tx.execute<{ invite_email: string }>(sql`SELECT invite_email FROM company_members WHERE id = ${member} AND account_id IS NULL FOR UPDATE`)
     const [m] = rows
-    if (!m) throw noSuch()
-    if (me) await mustBeAdmin(tx, m.company_id, me.id)
+    if (!m) throw noSuch() // joined, withdrawn or deleted meanwhile
     const token = randomBytes(32).toString('hex')
     await tx.execute(sql`
       UPDATE company_members SET invite_token_hash = ${hashToken(token)}, invite_expires_at = now() + make_interval(days => ${INVITE_DAYS}),
