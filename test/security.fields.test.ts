@@ -18,7 +18,7 @@ vi.mock('next/server', async (original) => ({ ...(await original<object>()), aft
 // Doc 07 4.10, M12 Part B: nobody writes a field they may not. Three layers:
 //  1. FIELDS lists, for every field of every collection in the 4.10 table, who may write it. It must match the built config
 //     both ways (a new field fails until it is listed here) and what the access rules really allow.
-//  2. Every role tries every field on the row of the 4.10 table, through REST (create, PATCH one, PATCH many; each also
+//  2. Every role that has a row to reach (builder, teacher and fineanswer are in layer 1 only) tries every field on the row of the 4.10 table, through REST (create, PATCH one, PATCH many; each also
 //     with a `?select=` that leaves the field out), and the stored row is compared with SQL: an answer of 200 is fine, a
 //     changed value is not. The ones who may write a field must succeed, so the test cannot pass by being refused for another reason.
 //  3. The endpoints that take a body, with every system field forged into it.
@@ -68,8 +68,9 @@ const FIELDS: Record<string, Record<string, Rule>> = {
   signups: { email: none, pillar: none, isAdult: none, marketingConsent: none, confirmedAt: none, unsubscribeTokenHash: none, updatedAt: none, createdAt: none },
   users: {
     name: { update: STAFF, create: ['admin'], positive: true }, role: { update: ['admin'], create: ['admin'] }, deactivatedAt: { update: ['admin'], create: ['admin'] }, totpSecret: none, hasTotp: virtual,
-    updatedAt: stamped, createdAt: none, email: { update: STAFF, create: ['admin'] }, resetPasswordToken: none, resetPasswordExpiration: none, salt: none, hash: none,
-    resetPasswordRequestedAt: none, loginAttempts: none, lockUntil: none, sessions: { create: ['admin'] },
+    updatedAt: none, createdAt: none, email: { update: STAFF, create: ['admin'] }, resetPasswordToken: none, resetPasswordExpiration: none, salt: none, hash: none,
+    resetPasswordRequestedAt: none, loginAttempts: none, lockUntil: none,
+    sessions: { create: ['admin'] }, // Payload's rule lets it in; guardStaffChange empties it (tried below)
   },
 }
 // Collections that are not in the 4.10 table: public content written by Admin and Editor only (test/security.g14.test.ts), and
@@ -390,9 +391,15 @@ describe('endpoint bodies with forged system fields', () => {
 
   it('marking read, and saving and removing an item, touch only the signed-in student', async () => {
     const s = await logIn(S.email)
-    const [vm] = await q('SELECT id, read_at FROM messages WHERE student_id = $1', [V.id])
-    await send(s, '/messages/read', { upTo: vm.id, student: V.id })
-    expect(await q('SELECT read_at FROM messages WHERE id = $1', [vm.id])).toEqual([{ read_at: vm.read_at }])
+    // An Adviser's message to V: the kind a student marks. V's own message would stay unread whatever the code did.
+    const body = `for V ${crypto.randomUUID()}`
+    expect((await send(adviserBrowser, '/messages/reply', { student: V.id, body })).status).toBe(200)
+    const [vm] = await q('SELECT id FROM messages WHERE body = $1', [body])
+    const readAt = async () => (await q('SELECT read_at FROM messages WHERE id = $1', [vm.id]))[0].read_at
+    await send(s, '/messages/read', { upTo: vm.id, student: V.id, student_id: V.id })
+    expect(await readAt()).toBeNull()
+    expect((await send(await logIn(V.email), '/messages/read', { upTo: vm.id })).status).toBe(200)
+    expect(await readAt(), 'V can mark it, so the line above proves something').not.toBeNull()
     const course = (await publish(payload, 'courses')).id
     expect((await send(s, '/saved-items/save', { course, account: V.id, account_id: V.id, ...FORGED })).status).toBe(200)
     expect(await q('SELECT account_id FROM saved_items WHERE course_id = $1', [course])).toEqual([{ account_id: S.id }])
@@ -464,6 +471,28 @@ describe('endpoint bodies with forged system fields', () => {
     expect(g).toMatchObject({ confirmed_at: null, marketing_consent: false })
     expect(g.unsubscribe_token_hash).not.toBe('b'.repeat(64))
     expect(nowish(g.created_at)).toBe(true)
+  })
+
+  it.each(['', '?select[email]=true'])('an Admin adds a colleague%s: the dates, the sessions and the login fields are the server\'s', async (query) => {
+    const adminBrowser = actors.find((a) => a.name === 'admin')!.b
+    const email = newEmail()
+    const forged = {
+      sessions: [{ id: crypto.randomUUID(), createdAt: '2001-01-01T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z' }], deactivatedAt: '2001-01-01T00:00:00.000Z', totpSecret: 'FORGED',
+      hash: 'forged', salt: 'forged', loginAttempts: 4, lockUntil: '2099-01-01T00:00:00.000Z', resetPasswordToken: 'forged', resetPasswordExpiration: '2099-01-01T00:00:00.000Z', ...FORGED,
+    }
+    const res = await send(adminBrowser, `/users${query}`, { name: 'New Colleague', email, password: PASSWORD, role: 'editor', ...forged })
+    expect(res.status, JSON.stringify(res.json)).toBe(201)
+    const [u] = await q('SELECT * FROM users WHERE email = $1', [email])
+    expect(u).toMatchObject({ role: 'editor', deactivated_at: null, totp_secret: null, lock_until: null, reset_password_token: null, reset_password_expiration: null })
+    expect(u.id).not.toBe(FORGED.id)
+    expect([u.hash, u.salt]).not.toContain('forged')
+    expect(Number(u.login_attempts)).toBe(0)
+    expect([nowish(u.created_at), nowish(u.updated_at)], `stored ${JSON.stringify([u.created_at, u.updated_at])}`).toEqual([true, true])
+    expect(await q('SELECT id FROM users_sessions WHERE _parent_id = $1', [u.id])).toEqual([])
+    // A later save still moves the date, though nobody may set it.
+    expect((await call(adminBrowser, 'PATCH', `/users/${u.id}`, { name: 'Renamed', updatedAt: '2001-01-01T00:00:00.000Z' })).status).toBe(200)
+    const [later] = await q('SELECT updated_at FROM users WHERE id = $1', [u.id])
+    expect(new Date(later.updated_at as string).getTime()).toBeGreaterThan(new Date(u.updated_at as string).getTime())
   })
 
   // The create takes a file the browser put in storage through our link. Everything else in the form is a request to set it.

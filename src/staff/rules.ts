@@ -41,6 +41,7 @@ type Row = { id: string; role: string; off: boolean; totp_secret: string | null 
 export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
   if (operation === 'create') {
     data.deactivatedAt = null
+    data.sessions = [] // Payload closes this field on update only: a create could bring its own login sessions
     // Only an Admin can add people, so a first person with any other role would lock everyone out.
     if (req.url && new URL(req.url, 'http://x').pathname.endsWith('/users/first-register')) data.role = 'admin'
     return data

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { handleEndpoints, type Payload } from 'payload'
 import config from '@payload-config'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -25,8 +25,8 @@ const q = async (text: string) => (await payload.db.pool.query(text)).rows as { 
 
 // ---- Endpoints ----
 // Each operation of openapi.json (which test/security.openapi.test.ts ties to the code both ways) says who may call it and which
-// test file tries every other role. 'here' = this file does it. A new endpoint fails until it has a row.
-type Who = 'public' | 'cron' | 'accounts' | 'students' | 'students and case staff' | 'case staff' | 'admin' | 'staff' | 'company admin' | 'sales and admin'
+// test file tries every other role. 'here' = this file does it; for the other rows `who` is a note, and the file named is the proof. A new endpoint fails until it has a row.
+type Who = 'public' | 'cron' | 'accounts' | 'students' | 'students and case staff' | 'case staff' | 'admin' | 'company admin' | 'sales and admin' | 'admin, adviser, editor and sales'
 const row = (who: Who, tried: string) => ({ who, tried })
 const ACCOUNT_ONLY = (tried = 'here') => row('accounts', tried)
 const OPS: Record<string, { who: Who; tried: string }> = {
@@ -46,7 +46,7 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   listMyMessages: row('students', 'security.portal.test.ts'), sendMessage: row('students', 'security.portal.test.ts'), markRead: row('students and case staff', 'security.portal.test.ts'),
   replyToStudent: row('case staff', 'security.portal.test.ts'),
   requestQuote: row('public', 'security.leads.test.ts'), subscribeNotify: row('public', 'security.leads.test.ts'), confirmSignup: row('public', 'security.sweep.test.tsx'),
-  unsubscribeSignup: row('public', 'security.sweep.test.tsx'), leadCounts: row('staff', 'security.leads.test.ts'), leadsPrivacy: row('admin', 'security.leads.test.ts'),
+  unsubscribeSignup: row('public', 'security.sweep.test.tsx'), leadCounts: row('admin, adviser, editor and sales', 'security.leads.test.ts'), leadsPrivacy: row('admin', 'security.leads.test.ts'),
   personPrivacy: row('admin', 'security.sweep.test.tsx'),
   goToPartner: row('public', 'security.public.test.tsx'), searchSite: row('public', 'security.public.test.tsx'),
   documentUploadLink: row('students and case staff', 'security.documents.test.ts'), createDocument: row('students and case staff', 'security.documents.test.ts'),
@@ -59,6 +59,13 @@ const OPS: Record<string, { who: Who; tried: string }> = {
 describe('every endpoint has a row', () => {
   it('the operations of openapi.json and the rows here are the same list', () => {
     expect(operations.map((o) => o.operation.operationId).sort(), 'a new endpoint: add a row to OPS (who may call it, and the test that tries every other role)').toEqual(Object.keys(OPS).sort())
+  })
+
+  it('no address is served outside Payload, where the rows above would not see it', () => {
+    expect(globSync('src/{app,pages}/**/{route.*,api/**/*}').filter((f) => /\.[jt]sx?$/.test(f)).sort(), 'a new route handler: say here why it is not a Payload endpoint, and test every role on it').toEqual([
+      'src/app/(frontend)/sitemap.xml/route.ts', // public by design
+      'src/app/(payload)/api/[...slug]/route.ts', // Payload's own: all of the rows above
+    ])
   })
 
   it('the test named for each operation really mentions its address', () => {
@@ -140,7 +147,7 @@ describe('every table', () => {
   // A table named like a collection's prefix counts as that collection's only if it hangs off it (`_parent_id` or `parent_id`).
   const names = () => [...Object.keys(payload.collections), ...payload.config.globals.map((g) => g.slug)].map((s) => s.replaceAll('-', '_'))
   const built = (t: string, children: Set<string>) =>
-    t.startsWith('payload_') || names().some((n) => t === n || t === `_${n}_v` || ((t.startsWith(`${n}_`) || t.startsWith(`_${n}_v_`)) && children.has(t)))
+    names().some((n) => t === n || t === `_${n}_v` || ((t.startsWith(`${n}_`) || t.startsWith(`_${n}_v_`)) && children.has(t)))
 
   it('is a Payload collection or global, or is named in CUSTOM', async () => {
     const children = new Set((await q(`SELECT DISTINCT table_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('_parent_id', 'parent_id')`)).map((t) => t.name))

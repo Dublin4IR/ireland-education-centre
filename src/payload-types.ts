@@ -222,9 +222,9 @@ export interface User {
    */
   deactivatedAt?: string | null;
   createdAt: string;
+  updatedAt: string;
   totpSecret?: string | null;
   hasTotp?: boolean | null;
-  updatedAt: string;
   email: string;
   resetPasswordToken?: string | null;
   resetPasswordExpiration?: string | null;
@@ -1081,9 +1081,9 @@ export interface UsersSelect<T extends boolean = true> {
   role?: T;
   deactivatedAt?: T;
   createdAt?: T;
+  updatedAt?: T;
   totpSecret?: T;
   hasTotp?: T;
-  updatedAt?: T;
   email?: T;
   resetPasswordToken?: T;
   resetPasswordExpiration?: T;
