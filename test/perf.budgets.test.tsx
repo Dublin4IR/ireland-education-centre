@@ -40,7 +40,7 @@ afterAll(async () => {
   await payload.destroy()
 })
 // Rolled-back seeds leave dead rows behind, which would count as pages in the next measurement.
-beforeEach(() => payload.db.pool.query('VACUUM partners, campuses, courses, offerings'))
+beforeEach(() => payload.db.pool.query('VACUUM partners, campuses, courses, offerings, scholarships'))
 
 type Sql = { text: string; values: unknown[] }
 type Client = { query: (...args: never[]) => unknown }
@@ -60,6 +60,7 @@ const record = async (client: Client, run: () => Promise<unknown>): Promise<Sql[
   return seen
 }
 
+// /scholarships reads about 3 pages for each one it lists, and many test files leave theirs behind: here it lists these 25 only.
 const SEED = `
   INSERT INTO partners (id, name, slug, _status) SELECT gen_random_uuid(), 'perf university ' || g, 'perf-' || g, 'published' FROM generate_series(1, 51) g;
   INSERT INTO campuses (partner_id, name, _status) SELECT p.id, 'perf', 'published' FROM partners p WHERE p.slug LIKE 'perf-%';
@@ -69,7 +70,10 @@ const SEED = `
     FROM partners p, generate_series(1, 1000) g WHERE p.slug = 'perf-1' OR (p.slug LIKE 'perf-%' AND g <= 100);
   INSERT INTO offerings (course_id, campus_id, intake_month, intake_year, _status)
     SELECT c.id, ca.id, m, 2027, 'published' FROM courses c JOIN campuses ca ON ca.partner_id = c.partner_id, (VALUES (1), (9)) v(m) WHERE c.slug LIKE 'perf-%';
-  ANALYZE partners; ANALYZE campuses; ANALYZE courses; ANALYZE offerings;`
+  UPDATE scholarships SET _status = 'draft';
+  INSERT INTO scholarships (partner_id, title, giver, source_url, checked_on, _status)
+    SELECT p.id, 'Perf award ' || p.slug, 'partner', 'https://s.test.invalid', now(), 'published' FROM partners p WHERE p.slug LIKE 'perf-%' ORDER BY p.slug LIMIT 25;
+  ANALYZE partners; ANALYZE campuses; ANALYZE courses; ANALYZE offerings; ANALYZE scholarships;`
 
 // `scan`: why this call may read all of `courses` or `offerings`. Without it, any Seq Scan of either table fails the test,
 // because on this seed a full scan reads only 164 and 205 pages, which hides inside most page budgets below.
@@ -127,7 +131,7 @@ it.each([
   ['/', 170],
   ['/universities', 80],
   ['/courses', 1700],
-  ['/scholarships', 160],
+  ['/scholarships', 90],
   ['/essentials', 250],
   ['/visa', 40],
   ['/guide', 40],

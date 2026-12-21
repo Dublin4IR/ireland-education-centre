@@ -251,7 +251,9 @@ you no longer need it.
 
 A copy nobody has restored is a hope. Do this with the **newest** copy. Never restore into the live project (the one free Supabase
 project, used as production until the load needs Pro): the restore goes into a second, throwaway free project. The test project holds real student data for a few hours, so do it the same day and
-delete it at the end. Needs `psql` (the PostgreSQL client) on your machine. Steps only; the test has not been run yet.
+delete it at the end. Needs `psql` (the PostgreSQL client) on your machine. First run on 21 December 2026, into
+a throwaway local Supabase database of the same version (17.12), not yet into a hosted project: with
+the extra file of step 4, every row, index and access lock of our own tables came back (the empty `auth` and `storage` tables were skipped).
 
 1. **Check there is room.** In the Supabase dashboard, create a new project `iec-restore-test` in the same region as the
    live one, on the Free plan. If the dashboard says no free project is left, stop and ask the Admin: do not pause or
@@ -261,25 +263,33 @@ delete it at the end. Needs `psql` (the PostgreSQL client) on your machine. Step
 2. **Before restoring, note the live counts** to compare with. On the live database, read only (`psql 'LIVE_ADDRESS_WITHOUT_PASSWORD'`, then paste the query; it asks for the password):
    `select 'partners', count(*) from partners union all select 'courses', count(*) from courses union all select 'offerings', count(*) from offerings union all select 'accounts', count(*) from accounts union all select 'quote_requests', count(*) from quote_requests union all select 'signups', count(*) from signups union all select 'companies', count(*) from companies union all select 'company_members', count(*) from company_members union all select 'student_documents', count(*) from student_documents union all select 'document_access_log', count(*) from document_access_log;`
    Changes made since the copy will make the live numbers a little higher; they must never be lower.
-3. **Decrypt** the three files into a new empty folder in memory-backed storage (`mkdir -m 700 "${XDG_RUNTIME_DIR:-/dev/shm}/restore"`;
+3. **Decrypt** the three files into a new empty folder in memory-backed storage (`D="${XDG_RUNTIME_DIR:-/dev/shm}/restore"; mkdir -m 700 "$D"`;
    `gpg --output "$D/roles.sql" --decrypt iec-DATE-roles.sql.gpg`, the same for `schema` and `data`; gpg asks for the key).
-4. **Restore** them into the test project, as the Supabase backup and restore guide does
+4. **Make one more file first**, `no-public-rights.sql`, in the same folder, with these three lines. A new Supabase project
+   gives its public roles rights on every new table, and the copy does not take them away, so without this file they come back:
+   ```
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+   ```
+   Then **restore** all four into the test project, as the Supabase backup and restore guide does
    (supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore, read 18 Dec 2026):
    ```
-   psql --single-transaction --variable ON_ERROR_STOP=1 --file roles.sql --file schema.sql \
+   psql --single-transaction --variable ON_ERROR_STOP=1 --file no-public-rights.sql --file roles.sql --file schema.sql \
      --command 'SET session_replication_role = replica' --file data.sql --dbname 'TEST_PROJECT_ADDRESS_WITHOUT_PASSWORD'
    ```
    (run it inside that folder; `psql` asks for the password.)
    Any error stops it and leaves nothing half-restored. Note the error and fix the cause before trusting the copy.
 5. **Count rows** in the test project with the query from step 2. Each number must be the same as the live one, or a
    little lower (changes since the copy explain the gap). A table with no rows where the live one has rows means the
-   restore failed, whatever `psql` said.
+   restore failed, whatever `psql` said. Then check the access locks; all three numbers must be 0:
+   `select (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity) as tables_without_rls, (select count(*) from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated')) as public_rights, (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'S' and (has_sequence_privilege('anon', oid, 'USAGE') or has_sequence_privilege('authenticated', oid, 'USAGE'))) as open_sequences;`
 6. **Check the migrations came along:** with `DATABASE_URL` set to the test project (type it without echo: `read -rs DATABASE_URL; export DATABASE_URL`, so it is
    not in your history; it needs the password), `npx payload migrate:status` must list
    every migration of `src/migrations` as run, and `npx payload migrate` must have nothing to do.
 7. **Check the site works** (doc 06 11.6): on your own machine, with `DATABASE_URL` set to the test project, any local
    `PAYLOAD_SECRET` and `SITE_URL=http://localhost:3105`, run `npm run build && npx next start -p 3105`, open `/courses`,
-   `/universities` and a course page, and check the lists are not empty. Do not sign in as a student and do not run the
+   `/universities` and a course page, and check the lists are not empty (unless they are empty on the live site too). Do not sign in as a student and do not run the
    scheduled jobs (they send emails); stop the server when done.
 8. **Delete the project** in the dashboard, then the decrypted folder (`rm -rf` it) and any note holding its address. Write the date,
    the copy used and the result in the monthly checklist.

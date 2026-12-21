@@ -254,5 +254,8 @@ export const StudentDocuments: CollectionConfig = {
     system({ name: 'scannedAt', type: 'date' }),
     { ...system({ name: 'uploadedByUser', type: 'relationship', relationTo: 'users', maxDepth: 0 }), access: { create: () => false, update: () => false, read: ({ req }) => isCaseStaff(req) } } as Field,
     system({ name: 'uploadedByAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
+    // Payload's own two take the date from the request, and the scan job sorts by `createdAt`.
+    { ...system({ name: 'createdAt', type: 'date', index: true }), admin: { disableBulkEdit: true, hidden: true } } as Field,
+    { ...system({ name: 'updatedAt', type: 'date', index: true }), admin: { disableBulkEdit: true, hidden: true } } as Field,
   ],
 }

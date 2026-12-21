@@ -1,4 +1,4 @@
-import type { CollectionConfig } from 'payload'
+import type { CollectionConfig, Field } from 'payload'
 import { adminOnly, adminOnlyField, adminOrSelf, denyAll, isStaff } from '../access'
 import { signInLog } from '../signInLog'
 import { resetTotp } from '../staff/resetTotp'
@@ -55,5 +55,9 @@ export const Users: CollectionConfig = {
         disableListColumn: true,
       },
     },
+    // Payload's own two fields take the date from the request; these do not.
+    ...['createdAt', 'updatedAt'].map(
+      (name): Field => ({ name, type: 'date', index: true, access: { create: () => false, update: () => false }, admin: { disableBulkEdit: true, hidden: true } }),
+    ),
   ],
 }
