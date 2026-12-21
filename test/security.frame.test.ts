@@ -47,6 +47,7 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   replyToStudent: row('case staff', 'security.portal.test.ts'),
   requestQuote: row('public', 'security.leads.test.ts'), subscribeNotify: row('public', 'security.leads.test.ts'), confirmSignup: row('public', 'security.sweep.test.tsx'),
   unsubscribeSignup: row('public', 'security.sweep.test.tsx'), leadCounts: row('staff', 'security.leads.test.ts'), leadsPrivacy: row('admin', 'security.leads.test.ts'),
+  personPrivacy: row('admin', 'security.sweep.test.tsx'),
   goToPartner: row('public', 'security.public.test.tsx'), searchSite: row('public', 'security.public.test.tsx'),
   documentUploadLink: row('students and case staff', 'security.documents.test.ts'), createDocument: row('students and case staff', 'security.documents.test.ts'),
   deleteDocument: row('students and case staff', 'security.documents.test.ts'), openDocument: row('students and case staff', 'security.documents.test.ts'),
