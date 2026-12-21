@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeadsPrivacyForm } from '../src/components/LeadsPrivacyForm'
 import { run } from './a11y.wcag22.helpers'
 
+const refresh = vi.fn()
+vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }))
+
 // The real component in a fake browser (happy-dom) with a fake fetch that answers when the test says so.
 // React's own `act` needs this flag (React docs, "act").
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -16,6 +19,7 @@ let root: Root
 
 beforeEach(async () => {
   calls = []
+  refresh.mockClear()
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string, init: { body: string }) => new Promise<Response>((resolve, reject) => {
@@ -205,6 +209,44 @@ const put = async (el: HTMLInputElement, value: string) =>
     el.dispatchEvent(new Event('input', { bubbles: true }))
   })
 const problems = async () => (await run(`<!DOCTYPE html><html lang="en"><body><main><h1>Privacy requests</h1>${box.innerHTML}</main></body></html>`)).violations
+
+const reference = () => box.querySelector('#privacy-reference') as HTMLInputElement
+
+describe('the request reference', () => {
+  it('goes with every export and delete, and each that worked brings the list below up to date', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await show(EVERYTHING)
+    expect(calls[0].body).not.toHaveProperty('reference') // a search needs none
+    expect(box.querySelector(`#${reference().getAttribute('aria-describedby')}`)!.textContent).toBe('The number you gave this request. Not a name, an email address or a phone number.')
+    await put(reference(), 'REQ-014')
+    await click(button(/Export as PDF/))
+    expect(calls[1].body).toMatchObject({ action: 'export', reference: 'REQ-014' })
+    expect(refresh).not.toHaveBeenCalled()
+    await settled(() => calls[1].answer(200, {}))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await click(button(/^Delete the account$/))
+    await put(again(), 'a@test.invalid')
+    await click(button(/^Yes, delete the account$/))
+    expect(calls[2].body).toMatchObject({ action: 'delete', reference: 'REQ-014' })
+    await settled(() => calls[2].answer(400, { errors: [{ data: { errors: [{ message: 'Enter the reference of this request.' }] } }] }))
+    expect([box.querySelector('[role=alert]')!.textContent, reference().value, refresh.mock.calls.length]).toEqual(['Enter the reference of this request.', 'REQ-014', 1])
+    await click(button(/Delete only the quote requests/))
+    await click(button(/Yes, delete them/))
+    expect(calls[3]).toMatchObject({ url: '/api/leads/privacy', body: { action: 'delete', reference: 'REQ-014' } })
+    await settled(() => calls[3].answer(200, { deleted: { quoteRequests: 1, signups: 1 } }))
+    expect(refresh).toHaveBeenCalledTimes(2)
+    vi.restoreAllMocks()
+  })
+
+  it('is forgotten when another person is searched for', async () => {
+    await show(EVERYTHING)
+    await put(reference(), 'REQ-014')
+    await click(button(/^Find$/))
+    await settled(() => calls[1].answer(200, FOUND))
+    expect(reference().value).toBe('')
+  })
+})
 
 describe('a person with an account', () => {
   it('says what goes and what stays before the delete, and lists each paper with its own link', async () => {

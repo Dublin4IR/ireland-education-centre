@@ -4,7 +4,8 @@ import type { Browser } from './http'
 
 // The staff privacy screen (src/leads/person.ts). Test files need the next/headers and next/server fakes in the file itself.
 export const PERSON = '/leads/privacy/person'
-export const ask = (who: Browser, action: string, email: string, more: object = {}) => who.send('POST', PERSON, { action, email, requestCameFromThisAddress: true, ...more })
+export const REF = 'REQ-014'
+export const ask = (who: Browser, action: string, email: string, more: object = {}) => who.send('POST', PERSON, { action, email, requestCameFromThisAddress: true, reference: REF, ...more })
 export const find = async (who: Browser, email: string) => (await ask(who, 'find', email)).body
 export const exported = async (who: Browser, email: string) => (await ask(who, 'export', email, { format: 'json' })).body
 // What the screen sends back of the account it was shown.

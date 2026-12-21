@@ -4246,8 +4246,8 @@
         "tags": [
           "Leads"
         ],
-        "summary": "Find, export or delete what we hold for an email address with no account",
-        "description": "For someone who only sent a quote request or signed up. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company someone has joined stay with the company.",
+        "summary": "Find or delete the quote requests and sign-ups of an email address",
+        "description": "The file of a person, with or without an account, comes from `/leads/privacy/person`. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. Quote requests that became a company someone has joined stay with the company. Each delete is kept in the record of privacy requests: who, when, the reference and the numbers.",
         "security": [
           {
             "login": [],
@@ -4277,7 +4277,6 @@
                   "action": {
                     "enum": [
                       "find",
-                      "export",
                       "delete"
                     ],
                     "examples": [
@@ -4289,6 +4288,13 @@
                     "examples": [
                       true
                     ]
+                  },
+                  "reference": {
+                    "type": "string",
+                    "description": "Needed for `delete`: the number IEC gave this request, kept in the record of privacy requests. 3 to 30 letters, digits, `-`, `/` or `_` (spaces at the ends are cut off), with at least one digit. Never a name or an email address.",
+                    "examples": [
+                      "REQ-014"
+                    ]
                   }
                 }
               }
@@ -4297,16 +4303,13 @@
         },
         "responses": {
           "200": {
-            "description": "`find`: ids and dates only. `export`: everything held. `delete`: how many rows went.",
+            "description": "`find`: ids and dates only. `delete`: how many rows went.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/LeadsFound"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LeadRows"
                     },
                     {
                       "$ref": "#/components/schemas/LeadsDeleted"
@@ -4359,7 +4362,7 @@
           "Leads"
         ],
         "summary": "Find, export or delete a person by email address, with or without an account",
-        "description": "For the staff privacy screen. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. `delete` removes the account and everything tied to it. Short records of sent applications and enrolment proof added by staff stay for the legal period. Quote requests and sign-ups alone are deleted with `/leads/privacy`. Each call writes one server log line with the action, the staff id and the account id.",
+        "description": "For the staff privacy screen. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. `delete` removes the account and everything tied to it. Short records of sent applications and enrolment proof added by staff stay for the legal period. Quote requests and sign-ups alone are deleted with `/leads/privacy`. Each call writes one server log line with the action, the staff id and the account id. Each export and delete is also kept in the record of privacy requests, which the staff privacy screen lists: who, when, the reference and the account id. If that record cannot be written, nothing is deleted and no file is sent.",
         "security": [
           {
             "login": [],
@@ -4426,6 +4429,13 @@
                   "typedAgain": {
                     "type": "string",
                     "description": "Needed for `delete`: the same address, typed a second time."
+                  },
+                  "reference": {
+                    "type": "string",
+                    "description": "Needed for `export` and `delete`: the number IEC gave this request, kept in the record of privacy requests. 3 to 30 letters, digits, `-`, `/` or `_` (spaces at the ends are cut off), with at least one digit. Never a name or an email address.",
+                    "examples": [
+                      "REQ-014"
+                    ]
                   }
                 }
               }
@@ -7319,29 +7329,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "LeadRows": {
-        "type": "object",
-        "required": [
-          "quoteRequests",
-          "signups"
-        ],
-        "properties": {
-          "quoteRequests": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LeadQuote"
-            }
-          },
-          "signups": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LeadSignup"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "description": "Quote requests and news sign-ups sent from one email address. The secret in the sign-up links is never included."
       },
       "LeadsFound": {
         "type": "object",

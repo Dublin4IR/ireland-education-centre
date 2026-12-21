@@ -11,10 +11,13 @@ const repeated = (values: unknown[]) => new Set(values).size !== values.length
 // Both lists are the stored rows: when a version is restored, `doc` is the version's row and has no list at all.
 const stored = async (req: PayloadRequest) => (await (await requireTx(req)).execute<Status>(sql`SELECT key, is_closing FROM site_settings_application_statuses`)).rows
 const before = new WeakMap<PayloadRequest, Status[]>() // for the hook after the write
-// The lock makes a second Admin who saves at the same moment wait, and then compare with what the first one stored.
+// The locks make a second Admin who saves at the same moment wait, and then compare with what the first one stored. The table one
+// works before the first save too, when there is no row; the row one makes a change of status wait (Applications.ts).
 const noteStatuses: GlobalBeforeOperationHook = async ({ args, operation, req }) => {
   if (operation === 'update' || operation === 'restoreVersion') {
-    await (await requireTx(req)).execute(sql`SELECT 1 FROM site_settings FOR UPDATE`)
+    const tx = await requireTx(req)
+    await tx.execute(sql`LOCK TABLE site_settings IN SHARE ROW EXCLUSIVE MODE`)
+    await tx.execute(sql`SELECT 1 FROM site_settings FOR UPDATE`)
     before.set(req, await stored(req))
   }
   return args
@@ -41,6 +44,13 @@ const keepStatusKeys: GlobalAfterChangeHook = async ({ doc, req }) => {
   return doc
 }
 
+// Payload lets null through to a write that fails with 500. A list left out of the save is fine, and
+// so is 0: the admin form gives that for an empty list while someone is typing.
+const list =
+  <Row>(check: (rows: Row[]) => true | string) =>
+  (rows: unknown) =>
+    rows === undefined || rows === 0 ? check([]) : Array.isArray(rows) ? check(rows as Row[]) : 'Send a list.'
+
 // Company details, pillars and application statuses (T1-02, T1-03, T1-26). The real values are typed in the admin
 // panel, never in this repo.
 export const SiteSettings: GlobalConfig = {
@@ -63,7 +73,7 @@ export const SiteSettings: GlobalConfig = {
       type: 'array',
       maxRows: 5,
       admin: { description: 'The order here is the order in the menu.' },
-      validate: (rows) => !repeated(((rows ?? []) as { pillar?: string }[]).map((r) => r.pillar)) || 'Each pillar can be listed once.',
+      validate: list<{ pillar?: string }>((rows) => !repeated(rows.map((r) => r.pillar)) || 'Each pillar can be listed once.'),
       fields: [
         { name: 'pillar', type: 'select', required: true, options: ['1', '2', '3', '4', '5'] },
         { name: 'brandName', type: 'text', required: true },
@@ -76,11 +86,11 @@ export const SiteSettings: GlobalConfig = {
       type: 'array',
       maxRows: 50,
       admin: { description: 'Topics shown on the corporate quote form. The form adds "Other" by itself.' },
-      validate: (rows) => {
-        const labels = ((rows ?? []) as { label?: string }[]).map((r) => (r.label ?? '').trim().toLowerCase())
+      validate: list<{ label?: unknown }>((rows) => {
+        const labels = rows.map((r) => String(r.label ?? '').trim().toLowerCase())
         if (repeated(labels)) return 'Each topic can be listed once.'
         return !labels.includes('other') || 'Leave out "Other": the form adds it.'
-      },
+      }),
       fields: [
         {
           name: 'label',
@@ -97,7 +107,7 @@ export const SiteSettings: GlobalConfig = {
       type: 'array',
       // Signed-in staff only, with 2-step passed. Students get the labels from GET /api/applications/statuses.
       access: { read: verifiedStaffField, update: adminOnlyField },
-      validate: (rows) => !repeated(((rows ?? []) as Status[]).map((r) => r.key)) || 'Each status key must be different.',
+      validate: list<Status>((rows) => !repeated(rows.map((r) => r.key)) || 'Each status key must be different.'),
       fields: [
         {
           name: 'key',

@@ -1,6 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { payloadInstance, withEmptySettings } from './helpers'
+import { requireTx } from '../src/db/tables'
 import { wholeDoc } from '../src/globals/wholeDoc'
 
 let payload: Payload
@@ -131,6 +132,33 @@ it('status keys and pillars are checked for shape and repeats', async () => {
     await expect(payload.updateGlobal({ slug: 'site-settings', data: { pillars }, req })).rejects.toThrow()
   })
 })
+
+it('a list that is not a list is refused with 400, not 500', async () => {
+  const { fields } = payload.globals.config.find((g) => g.slug === 'site-settings')!
+  for (const name of ['applicationStatuses', 'pillars', 'trainingTopics']) {
+    // What the admin form passes for an empty list while someone is typing.
+    const { validate } = fields.find((f) => 'name' in f && f.name === name) as { validate: (rows: unknown) => unknown }
+    expect([validate(0), validate([]), validate(undefined)], name).toEqual([true, true, true])
+    for (const value of [null, 7]) {
+      await rolledBack(async (req) => {
+        await expect(payload.updateGlobal({ slug: 'site-settings', data: { [name]: value } as never, req }), `${name} ${value}`).rejects.toMatchObject({ status: 400, data: { errors: [{ path: name }] } })
+      })
+    }
+  }
+  await rolledBack(async (req) => {
+    const { trainingTopics } = await payload.updateGlobal({ slug: 'site-settings', data: { trainingTopics: [{ label: 5 }] } as never, req })
+    expect(trainingTopics, 'a topic sent as a number is kept as text, not a 500').toMatchObject([{ label: '5' }])
+  })
+})
+
+it('the very first save of the site settings holds the table: a second Admin waits though there is no row yet', () =>
+  rolledBack(async (req) => {
+    await makeTwo(req)
+    const tx = await requireTx(req)
+    // The save's own writes take a weaker lock, which two saves can hold at once.
+    const { rows } = await tx.execute(`SELECT mode FROM pg_locks WHERE relation = 'site_settings'::regclass AND pid = pg_backend_pid() AND mode = 'ShareRowExclusiveLock' AND granted`)
+    expect(rows).toHaveLength(1)
+  }))
 
 it('the company details start empty and the pillars keep their order', () =>
   rolledBack(async (req) => {

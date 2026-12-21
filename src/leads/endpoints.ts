@@ -6,9 +6,9 @@ import { hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
-import { deleteLeadsOf, leadCounts, leadsOf } from './data'
+import { deleteLeadsOf, leadCounts, leadsOf, logPrivacy } from './data'
 import { leadEmails } from './emails'
-import { checkQuote, checkSignup, COUNT_ROLES, emailError, PILLARS, TOKEN } from './rules'
+import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN } from './rules'
 import { cleanEmail } from '../accounts/rules'
 
 // The public lead forms (T1-11, T1-12, T1-13). Payload's own create is closed (G12), so these are the only way in.
@@ -164,12 +164,27 @@ export const countsEndpoint: Endpoint = {
   },
 }
 
-const ACTIONS = ['find', 'export', 'delete'] as const
+// For the endpoints that show or delete a person's data: no answer is kept by a browser or a server on the way, errors too.
+export const noStore = (endpoint: Endpoint): Endpoint => ({
+  ...endpoint,
+  handler: async (req) => {
+    try {
+      const res = await endpoint.handler(req)
+      res.headers.set('Cache-Control', 'no-store')
+      return res
+    } catch (error) {
+      ;(req.responseHeaders ??= new Headers()).set('Cache-Control', 'no-store') // Payload puts these on its error answer
+      throw error
+    }
+  },
+})
+
+const ACTIONS = ['find', 'delete'] as const
 
 // A person with no account who only sent a quote or signed up (T1-22, doc 07 7.1). The Admin ticks that the request
 // came from that very address; without the tick nothing is shown or deleted. Body is read first so a bad body is
-// always 400 or 415, whoever sends it. Accounts and what stays of them: src/leads/person.ts.
-export const privacyEndpoint: Endpoint = {
+// always 400 or 415, whoever sends it. The export, accounts and what stays of them: src/leads/person.ts.
+export const privacyEndpoint = noStore({
   path: '/leads/privacy',
   method: 'post',
   handler: async (req) => {
@@ -178,20 +193,27 @@ export const privacyEndpoint: Endpoint = {
     const action = ACTIONS.find((a) => a === body.action)
     const errors: Record<string, string> = {}
     if (emailError(body.email)) errors.email = 'Enter a valid email address.'
-    if (!action) errors.action = 'Choose find, export or delete.'
+    if (!action) errors.action = 'Choose find or delete.'
     if (body.requestCameFromThisAddress !== true) errors.requestCameFromThisAddress = 'Confirm that the request came from this address.'
+    const wrongReference = action === 'delete' && referenceError(body.reference)
+    if (wrongReference) errors.reference = wrongReference
     if (Object.keys(errors).length) invalid('quote-requests', errors)
     const email = cleanEmail(body.email)
     const { payload } = req
     payload.logger.info({ msg: 'leads privacy tool used', action, by: req.user!.id }) // never the address
     if (action === 'delete') {
-      return Response.json({ deleted: await payload.db.drizzle.transaction((tx) => deleteLeadsOf(tx, email)) })
+      const deleted = await payload.db.drizzle.transaction(async (tx) => {
+        const counts = await deleteLeadsOf(tx, email)
+        const account = sql`(SELECT id FROM accounts WHERE email = ${email})` // it stays: `counts` says that only these rows went
+        await tx.execute(logPrivacy({ by: req.user!.id as string, reference: cleanReference(body.reference), account, action, counts }))
+        return counts
+      })
+      return Response.json({ deleted })
     }
     const found = await leadsOf(payload.db.drizzle, email)
-    if (action === 'export') return Response.json(found, { headers: { 'Cache-Control': 'no-store' } })
     return Response.json({
       quoteRequests: found.quoteRequests.map(({ id, createdAt, status }) => ({ id, createdAt, status })),
       signups: found.signups.map(({ id, pillar, createdAt, confirmedAt }) => ({ id, pillar, createdAt, confirmed: confirmedAt !== null })),
     })
   },
-}
+})

@@ -54,10 +54,10 @@ const everything = async () => {
   })
   return { s, sent, draft, slot, words, rest }
 }
-const privacy = (email: string, action: string) => admin.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true })
+const privacy = (email: string, action: string) => admin.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true, reference: 'REQ-014' })
 
 describe('the privacy tool for an address that also has an account with applications, a booking and messages', () => {
-  it('finds, exports and deletes the quote and the sign-up and nothing else', async () => {
+  it('finds and deletes the quote and the sign-up and nothing else', async () => {
     const { s, words, rest } = await everything()
     const before = await rest()
     expect(before).toEqual({ account: 1, applications: 2, slot: s.id, messages: 1 })
@@ -68,10 +68,7 @@ describe('the privacy tool for an address that also has an account with applicat
     expect(found.body.quoteRequests).toHaveLength(1)
     expect(found.body.signups).toHaveLength(1)
 
-    const exported = await privacy(s.email, 'export')
-    expect(exported.status).toBe(200)
-    expect(exported.body.quoteRequests[0]).toMatchObject({ email: s.email.toLowerCase(), message: 'Quote of the same person' })
-    const text = JSON.stringify(exported.body)
+    const text = JSON.stringify(found.body)
     expect(text).not.toContain(words) // no message of the account
     expect(text).not.toMatch(/partner_name|courseTitle|answers|booked/i) // no application or booking
     expect(await rest()).toEqual(before) // reading changed nothing
@@ -94,7 +91,7 @@ describe('the privacy tool for an address that also has an account with applicat
     expect(data.consultations).toHaveLength(1)
     expect(data.messages.newest.map((m: { text: string }) => m.text)).toEqual([words])
     // The administrator's tool never gives these away: it is the other way round, only the leads.
-    expect(Object.keys((await privacy(s.email, 'export')).body).sort()).toEqual(['quoteRequests', 'signups'])
+    expect(Object.keys((await privacy(s.email, 'find')).body).sort()).toEqual(['quoteRequests', 'signups'])
   })
 
   it('deleting the account removes the leads with its applications, booking and messages, in one go', async () => {

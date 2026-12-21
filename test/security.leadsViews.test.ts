@@ -6,8 +6,14 @@ import { describe, expect, it, vi } from 'vitest'
 // the view puts inside.
 vi.mock('@payloadcms/next/templates', () => ({ DefaultTemplate: ({ children }: { children: unknown }) => children }))
 vi.mock('@payloadcms/ui', () => ({ Gutter: ({ children }: { children: unknown }) => children }))
+vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('../src/leads/data', async (original) => ({
   ...(await original<object>()),
+  privacyLogOf: async () => [
+    { id: '3', at: '2026-12-21T10:00:00.000Z', by: 'Ann Admin', action: 'delete', format: null, account_id: null, counts: { quoteRequests: 2, signups: 1 }, reference: 'REQ-014' },
+    { id: '2', at: '2026-12-21T09:00:00.000Z', by: 'Ann Admin', action: 'delete', format: null, account_id: 'the-account-id', counts: null, reference: 'REQ-013' },
+    { id: '1', at: '2026-12-21T08:00:00.000Z', by: null, action: 'export', format: 'pdf', account_id: 'the-account-id', counts: null, reference: 'REQ-013' },
+  ],
   leadCounts: async () => ({ quotesByStatus: { new: 7, contacted: 0, won: 0, lost: 0 }, signupsByPillar: { '5': { total: 3, confirmed: 1 } }, clicksByKind: { partner_course: { total: 12, last30Days: 4 } } }),
 }))
 
@@ -15,7 +21,7 @@ const { CountsView, CountsLink } = await import('../src/components/CountsView')
 const { LeadsPrivacyView, LeadsPrivacyLink } = await import('../src/components/LeadsPrivacyView')
 
 const render = async (view: (p: never) => unknown, user: object | null) => {
-  const props = { initPageResult: { req: { user, payload: {}, i18n: {} }, permissions: {}, locale: undefined, visibleEntities: {} }, params: {}, searchParams: {} }
+  const props = { initPageResult: { req: { user, payload: { db: {} }, i18n: {} }, permissions: {}, locale: undefined, visibleEntities: {} }, params: {}, searchParams: {} }
   return renderToStaticMarkup((await view(props as never)) as import('react').ReactNode)
 }
 
@@ -68,11 +74,13 @@ describe('the privacy view', () => {
         expect(html).toMatch(/<label for="privacy-email"[^>]*>Email address/)
         expect(html).toMatch(/<input id="privacy-came"[^>]*type="checkbox"/)
         expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Find<\/button>/)
+        // The record of requests, newest first, in Irish time.
+        for (const words of ['21 Dec 2026, 10:00', 'REQ-014', 'Deleted 2 quote request(s) and 1 sign-up(s) only', 'No account', 'Deleted the account', 'the-account-id', 'Exported as PDF', 'Someone who left']) expect(html, words).toContain(words)
         expect(html).not.toMatch(/Delete everything held/) // the delete step only appears after a find
         expect(html).not.toContain('You do not have access')
       } else {
         expect(html).toContain('You do not have access to this page.')
-        expect(html).not.toMatch(/<form|<input|Delete/)
+        expect(html).not.toMatch(/<form|<input|Delete|REQ-01|Ann Admin/)
       }
     })
     it(`${name}: ${has(user as Person, ['admin']) ? 'is shown the menu link' : 'is not shown the menu link'}`, () => {

@@ -193,6 +193,34 @@ describe('two things at once in one company never lock each other up', () => {
     }
   })
 
+  // Both links are read before either account is made, so the second meets the first one's account in the database.
+  it('two invites to one new address accepted at the same moment: one joins, the other is told to open its link again, which works', async () => {
+    const email = newEmail()
+    const links: string[] = []
+    for (const c of [a, b]) {
+      expect((await c.admin.send('POST', '/company-members/invite', { company: c.company, email, role: 'member' })).status).toBe(200)
+      await settle()
+      links.push(linkFor(mail, email))
+    }
+    const real = payload.create
+    const spy = vi.spyOn(payload, 'create').mockImplementationOnce((async (args: Parameters<typeof real>[0]) => {
+      expect((await open(links[1])).status).toBe(200)
+      return real.call(payload, args)
+    }) as never)
+    const late = await open(links[0])
+    spy.mockRestore()
+    expect([late.status, late.body.errors[0].message]).toEqual([409, 'This address has an account already. Open the link again to join, then sign in with your own password.'])
+    expect((await open(links[0], {})).body).toMatchObject({ signedIn: false })
+    expect(await q(payload, 'SELECT count(*)::int AS n FROM company_members m JOIN accounts a ON a.id = m.account_id WHERE a.email = $1', [email])).toEqual([{ n: 2 }])
+  })
+
+  // As a plain member of a company that has its main contact: nothing after the lock would wait by itself.
+  it('accepting an invite waits for whoever holds the company', async () => {
+    const pending = await waitingInvite(payload, a.admin, a.company)
+    const joined = await whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', a.company], () => open(linkFor(mail, pending.email)))
+    expect(joined.status).toBe(200)
+  })
+
   it('Sales and a company admin inviting the same new address', async () => {
     const c = await newCompany(payload, mail, people.sales)
     const email = newEmail()

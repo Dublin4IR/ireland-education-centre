@@ -7,6 +7,7 @@ import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
 import { canSeeCounts } from '../src/leads/rules'
 import { q, quoteBody, quotesOf, signupBody, signupsOf } from './leads.helpers'
+import { exported } from './privacy.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({
@@ -246,7 +247,7 @@ describe('the counts screen (T1-21)', () => {
 
 describe('the privacy tool for someone with no account (T1-22)', () => {
   const ask = (who: Browser, email: string, action: string, more: object = {}) =>
-    who.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true, ...more })
+    who.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true, reference: 'REQ-014', ...more })
   const person = async () => {
     const email = newEmail()
     await api('POST', '/quote-requests/submit', quoteBody({ email, companyName: 'Erase Me Ltd' }))
@@ -259,11 +260,11 @@ describe('the privacy tool for someone with no account (T1-22)', () => {
   it('only an Admin who passed 2-step may use it, whatever they ask', async () => {
     const email = await person()
     for (const [name, who] of everyone) {
-      for (const action of ['find', 'export', 'delete']) {
+      for (const action of ['find', 'delete']) {
         const res = await ask(who(), email, action)
         expect([name, action, res.status], `${name} ${action}`).toEqual([name, action, name === 'admin' ? 200 : 403])
         if (name !== 'admin') expect(JSON.stringify(res.body)).not.toContain('Erase Me')
-        if (name === 'admin' && action === 'export') break // the next one would delete it
+        if (name === 'admin') break // the next one would delete it
       }
     }
     expect(await quotesOf(payload, email)).toHaveLength(1) // nobody but the Admin got to `delete`
@@ -272,7 +273,7 @@ describe('the privacy tool for someone with no account (T1-22)', () => {
   it('shows and deletes nothing unless the Admin ticks that the request came from that address', async () => {
     const email = await person()
     for (const tick of [false, undefined, 'true', 1, null, 'on']) {
-      for (const action of ['find', 'export', 'delete']) {
+      for (const action of ['find', 'delete']) {
         const res = await staff.admin.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: tick })
         expect([action, String(tick), res.status]).toEqual([action, String(tick), 400])
         expect(JSON.stringify(res.body)).not.toContain('Erase Me')
@@ -286,7 +287,7 @@ describe('the privacy tool for someone with no account (T1-22)', () => {
     for (const [name, who] of everyone) {
       expect((await who().send('POST', '/leads/privacy', { email: 'nope', action: 'find', requestCameFromThisAddress: true })).status, name).toBe(name === 'admin' ? 400 : 403)
     }
-    for (const bad of [{ action: 'wipe' }, { action: ['find'] }, { email: ['a@test.invalid'], action: 'find' }, { email: 'a@test.invalid\r\nBcc: x@test.invalid', action: 'find' }, {}]) {
+    for (const bad of [{ action: 'wipe' }, { email: 'a@test.invalid', action: 'export' }, { action: ['find'] }, { email: ['a@test.invalid'], action: 'find' }, { email: 'a@test.invalid\r\nBcc: x@test.invalid', action: 'find' }, {}]) {
       expect((await staff.admin.send('POST', '/leads/privacy', { requestCameFromThisAddress: true, ...bad })).status, JSON.stringify(bad)).toBe(400)
     }
   })
@@ -299,10 +300,10 @@ describe('the privacy tool for someone with no account (T1-22)', () => {
     expect(found.body.signups.map((s: { pillar: string }) => s.pillar).sort()).toEqual(['2', '5'])
     expect(JSON.stringify(found.body)).not.toMatch(/Erase Me|Sam Example|test\.invalid/)
 
-    const out = await ask(staff.admin, email, 'export')
-    expect(out.body.quoteRequests[0]).toMatchObject({ companyName: 'Erase Me Ltd', email, status: 'new', pillar: '4' })
-    expect(out.body.signups).toHaveLength(2)
-    expect(JSON.stringify(out.body)).not.toMatch(/unsubscribe|token|hash/i)
+    const out = await exported(staff.admin, email)
+    expect(out.quoteRequests.newest[0]).toMatchObject({ companyName: 'Erase Me Ltd', email, status: 'new', pillar: '4' })
+    expect(out.signups).toHaveLength(2)
+    expect(JSON.stringify(out)).not.toMatch(/unsubscribe|token|hash/i)
 
     const spy = vi.spyOn(payload.logger, 'info')
     const gone = await ask(staff.admin, email, 'delete')
@@ -419,10 +420,10 @@ describe('what the lead tables hold about a person', () => {
       ['confirmed_at', 'created_at', 'email', 'id', 'is_adult', 'marketing_consent', 'pillar', 'unsubscribe_token_hash', 'updated_at'].sort(), // the hash is a secret, updated_at never shown
     )
     const { body } = await newQuote()
-    const out = (await staff.admin.send('POST', '/leads/privacy', { email: body.email, action: 'export', requestCameFromThisAddress: true })).body
-    expect(Object.keys(out.quoteRequests[0]).sort()).toEqual(['actedOn', 'companyName', 'contactName', 'createdAt', 'email', 'id', 'message', 'pillar', 'status', 'teamSize', 'topic', 'topicOther'])
+    const out = await exported(staff.admin, body.email)
+    expect(Object.keys(out.quoteRequests.newest[0]).sort()).toEqual(['actedOn', 'companyName', 'contactName', 'createdAt', 'email', 'id', 'message', 'pillar', 'status', 'teamSize', 'topic', 'topicOther'])
     const sign = await newSignup()
-    const signOut = (await staff.admin.send('POST', '/leads/privacy', { email: sign.body.email, action: 'export', requestCameFromThisAddress: true })).body
+    const signOut = await exported(staff.admin, sign.body.email)
     expect(Object.keys(signOut.signups[0]).sort()).toEqual(['confirmedAt', 'createdAt', 'email', 'id', 'isAdult', 'marketingConsent', 'pillar'])
   })
 

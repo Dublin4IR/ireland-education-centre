@@ -1,5 +1,5 @@
-import type { PostgresAdapter } from '@payloadcms/db-postgres'
-import { bigint, boolean, index, pgTable, timestamp, uuid } from '@payloadcms/db-postgres/drizzle/pg-core'
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
+import { bigint, boolean, check, index, jsonb, pgTable, timestamp, uuid, varchar } from '@payloadcms/db-postgres/drizzle/pg-core'
 import type { PayloadRequest } from 'payload'
 
 // Tables outside Payload's collections (doc 07 4.7). No foreign keys: the deletion jobs clear them.
@@ -25,9 +25,27 @@ const totpResetLog = pgTable('totp_reset_log', {
   at: timestamp('at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 })
 
+// Who exported or deleted a person's data on the staff privacy screen, and when. After a delete it must not lead back to the person:
+// no name, no address, no hash of one. The reference is what the Admin typed; the check is the same as `referenceError` in
+// src/leads/rules.ts. Written and read in src/leads/data.ts; nothing changes or deletes a row. Read by its newest ids: no index needed.
+const privacyLog = pgTable(
+  'privacy_log',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    at: timestamp('at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    userId: uuid('user_id').notNull(), // the Admin
+    action: varchar('action').notNull(), // export, delete
+    format: varchar('format'), // of an export
+    accountId: uuid('account_id'), // null: no account with that address
+    counts: jsonb('counts'), // only when quotes and sign-ups alone were deleted
+    reference: varchar('reference').notNull(),
+  },
+  (t) => [check('privacy_log_reference_check', sql`${t.reference} ~ '^[A-Za-z0-9/_-]{3,30}$' AND ${t.reference} ~ '[0-9]'`)],
+)
+
 type SchemaHook = NonNullable<NonNullable<Parameters<typeof import('@payloadcms/db-postgres').postgresAdapter>[0]>['afterSchemaInit']>[number]
 export const staffTables: SchemaHook = ({ schema }) => {
-  Object.assign(schema.tables, { signin_log: signinLog, totp_reset_log: totpResetLog })
+  Object.assign(schema.tables, { signin_log: signinLog, totp_reset_log: totpResetLog, privacy_log: privacyLog })
   return schema
 }
 

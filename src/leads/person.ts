@@ -1,6 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
-import { APIError, createLocalReq, Forbidden, type Endpoint, type Payload } from 'payload'
+import { APIError, createLocalReq, Forbidden, type Payload } from 'payload'
 import { deletePerson } from '../accounts/deletePerson'
 import { emails } from '../accounts/emails'
 import { invalid, post } from '../accounts/endpoints'
@@ -10,9 +10,9 @@ import { cleanEmail } from '../accounts/rules'
 import { UUID } from '../collections/SavedItems'
 import type { Db } from '../consultations/slots'
 import { later } from '../later'
-import { leadsOf, notKeptByCompany } from './data'
-import { adminOnlyTotp, allowed } from './endpoints'
-import { emailError } from './rules'
+import { leadsOf, logPrivacy, notKeptByCompany } from './data'
+import { adminOnlyTotp, allowed, noStore } from './endpoints'
+import { cleanReference, emailError, referenceError } from './rules'
 
 // Privacy requests of a person with an account, or whose account is gone (T1-22, doc 07 7.1 and 7.2). Everything is found
 // by one exact address. The other half of the same screen, quotes and sign-ups alone, is `privacyEndpoint`.
@@ -144,7 +144,6 @@ export const exportForStaff = async (payload: Payload, email: string) => {
 export type StaffExport = Awaited<ReturnType<typeof exportForStaff>>
 
 const ACTIONS = ['find', 'export', 'delete'] as const
-const answer = (data: object) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
 
 // The account exactly as `find` showed it, asked by deletePerson under its lock. The id and the address are not enough: a new sign-up at an address nobody
 // confirmed reuses the row (accounts/endpoints.ts), so the same id can be the real owner by now. That resets `created_at`.
@@ -155,7 +154,7 @@ const asFound = (email: string, { emailConfirmed, createdAt }: Record<string, un
 
 // JSON only. Admin with 2-step passed, and the tick, for every action. The body is read first, so a bad one is 400 or 415
 // whoever sends it.
-export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', async (req, body) => {
+export const personPrivacyEndpoint = noStore(post('/leads/privacy/person', async (req, body) => {
   if (!(await allowed(adminOnlyTotp, req))) throw new Forbidden(req.t)
   const { payload } = req
   const db = payload.db.drizzle
@@ -168,26 +167,39 @@ export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', asy
     format: action !== 'export' || format === 'json' || format === 'pdf' ? null : 'Choose json or pdf.',
     account: action !== 'delete' || (typeof body.account === 'string' && UUID.test(body.account) && typeof body.emailConfirmed === 'boolean' && typeof body.createdAt === 'string' && CREATED_AT.test(body.createdAt)) ? null : 'Find the person first.',
     typedAgain: action !== 'delete' || cleanEmail(body.typedAgain) === email ? null : 'Type the same address again.',
+    reference: action === 'find' ? null : referenceError(body.reference),
   })
-  // The only record of the action (there is no table for it): never a name or an address.
+  const by = req.user!.id as string
+  // One server log line for each action, refused and failed ones too: never a name or an address. The lasting record of an export or
+  // a delete is `privacy_log`.
   const record = (account: string | null, outcome: 'done' | 'refused' | 'failed' = 'done') =>
-    payload.logger.info({ msg: 'staff privacy screen', action, by: req.user!.id, account, outcome })
+    payload.logger.info({ msg: 'staff privacy screen', action, by, account, outcome })
+  const reference = cleanReference(body.reference)
 
   if (action === 'find') {
     const found = await findPerson(db, email)
     record(found.account?.id ?? null)
-    return answer(found)
+    return Response.json(found)
   }
   if (action === 'export') {
-    const data = await exportForStaff(payload, email)
-    record((data.account?.id as string | undefined) ?? null)
-    return fileAnswer(data, format as 'json' | 'pdf', 'iec-privacy-request')
+    let account: string | null = null
+    let outcome: 'done' | 'failed' = 'failed' // when anything below throws
+    try {
+      const data = await exportForStaff(payload, email)
+      account = (data.account?.id as string | undefined) ?? null
+      const file = await fileAnswer(data, format as 'json' | 'pdf', 'iec-privacy-request')
+      await db.execute(logPrivacy({ by, reference, account, action, format: format as string })) // no row, no file
+      outcome = 'done'
+      return file
+    } finally {
+      record(account, outcome)
+    }
   }
   const id = body.account as string
   const account = await accountOf(db, sql`id = ${id}`) // only for the email afterwards: what may be deleted is asked under the lock
   let outcome: 'done' | 'refused' | 'failed' = 'failed' // when deletePerson throws
   try {
-    outcome = (await deletePerson(payload, id, { onlyIf: asFound(email, body) })) ? 'done' : 'refused'
+    outcome = (await deletePerson(payload, id, { onlyIf: asFound(email, body), log: logPrivacy({ by, reference, account: id, action: 'delete' }) })) ? 'done' : 'refused'
   } finally {
     record(id, outcome)
   }
@@ -197,5 +209,5 @@ export const personPrivacyEndpoint: Endpoint = post('/leads/privacy/person', asy
     const { name, kind } = account
     later(payload, () => payload.sendEmail({ to: email, ...(kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted)(name) }))
   }
-  return answer({ message: 'The account was deleted.' })
-})
+  return Response.json({ message: 'The account was deleted.' })
+}))
