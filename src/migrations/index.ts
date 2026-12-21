@@ -11,6 +11,7 @@ import * as migration_20261217_085317_leads from './20261217_085317_leads';
 import * as migration_20261217_092024_public_pages from './20261217_092024_public_pages';
 import * as migration_20261218_062229_companies from './20261218_062229_companies';
 import * as migration_20261218_083710_documents from './20261218_083710_documents';
+import * as migration_20261221_061100_retention from './20261221_061100_retention';
 
 export const migrations = [
   {
@@ -76,6 +77,11 @@ export const migrations = [
   {
     up: migration_20261218_083710_documents.up,
     down: migration_20261218_083710_documents.down,
-    name: '20261218_083710_documents'
+    name: '20261218_083710_documents',
+  },
+  {
+    up: migration_20261221_061100_retention.up,
+    down: migration_20261221_061100_retention.down,
+    name: '20261221_061100_retention'
   },
 ];

@@ -67,7 +67,7 @@ const recordSignIn: CollectionAfterLoginHook = async ({ req, user }) => {
   await req.payload.db.updateOne({
     collection: 'accounts',
     id: user.id,
-    data: { lastSigninAt: new Date().toISOString(), dormantWarnedAt: null },
+    data: { lastSigninAt: new Date().toISOString(), dormantWarnedAt: null, dormantDeleteAfter: null },
     req,
     returning: false,
   })
@@ -160,6 +160,7 @@ export const Accounts: CollectionConfig = {
     { name: 'marketingConsentAt', type: 'date', access: system },
     { name: 'lastSigninAt', type: 'date', index: true, access: system },
     { name: 'dormantWarnedAt', type: 'date', access: system },
+    { name: 'dormantDeleteAfter', type: 'date', access: system }, // the date in that warning email: a shorter period set later does not move it
     { name: 'pendingEmail', type: 'text', access: system },
     { name: 'pendingEmailTokenHash', type: 'text', index: true, hidden: true, access: { ...system, read: never } },
     { name: 'pendingEmailExpiresAt', type: 'date', access: system },

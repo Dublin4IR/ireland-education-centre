@@ -3,6 +3,10 @@
   "schedules": {
     "clear-old-logs": { "schedule": "0 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/clear-old-logs" },
     "delete-old-leads": { "schedule": "0 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/delete-old-leads" },
+    "delete-old-papers": { "schedule": "11 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/delete-old-papers" },
+    "delete-old-cases": { "schedule": "17 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/delete-old-cases" },
+    "unused-accounts": { "schedule": "23 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/unused-accounts" },
+    "empty-companies": { "schedule": "27 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/empty-companies" },
     "unconfirmed-accounts": { "schedule": "30 3 * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/unconfirmed-accounts" },
     "overdue-facts-email": { "schedule": "0 8 * * 1", "timezone": "Europe/Dublin", "path": "/api/jobs/overdue-facts-email" },
     "scan-check": { "schedule": "*/2 * * * *", "timezone": "Europe/Dublin", "path": "/api/jobs/scan-check" },

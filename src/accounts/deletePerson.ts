@@ -1,4 +1,5 @@
 import { sql } from '@payloadcms/db-postgres'
+import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { freeBookings, tellFreed } from '../consultations/slots'
 import { dropDocuments } from '../documents/files'
@@ -8,11 +9,14 @@ import { notKeptByCompany } from '../leads/data'
 // The one way to delete a person (doc 07 7.2). A new table joins it in the order given there;
 // test/security.deleteAccount.test.ts fails until it does.
 // The row is locked first, so nothing new can be attached to it meanwhile. `hash`: only while this is still the stored
-// password. Returns false when nothing was deleted.
-export const deletePerson = async (payload: Payload, id: string, { hash = null }: { hash?: string | null } = {}): Promise<boolean> => {
+// password. `onlyIf`: only while this is true of the `accounts` row (the unused-accounts job). It is asked in a statement of its
+// own after the lock: in the locking one, the person's applications would be read as they were before the wait.
+// Returns false when nothing was deleted.
+export const deletePerson = async (payload: Payload, id: string, { hash = null, onlyIf }: { hash?: string | null; onlyIf?: SQL } = {}): Promise<boolean> => {
   const done = await payload.db.drizzle.transaction(async (tx) => {
     const { rowCount } = await tx.execute(sql`SELECT id FROM accounts WHERE id = ${id} AND (${hash}::varchar IS NULL OR hash = ${hash}) FOR UPDATE`)
     if (!rowCount) return null
+    if (onlyIf && !(await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${id} AND ${onlyIf}`)).rowCount) return null
     const bookings = await freeBookings(tx, id)
     // Sent applications stay as a short case record: closed, without answers and notes (D-142, D-148). Unsent ones go.
     // Locked first, so a status change that was just being saved is seen by the statements after it.

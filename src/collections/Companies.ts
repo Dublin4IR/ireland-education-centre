@@ -23,6 +23,7 @@ export const Companies: CollectionConfig = {
     { name: 'mainContactAccount', type: 'relationship', relationTo: 'accounts', access: system },
     { name: 'trusted', type: 'checkbox', defaultValue: false }, // Launch 2 (D-114)
     { name: 'blocked', type: 'checkbox', defaultValue: false },
+    { name: 'emptySince', type: 'date', access: system, admin: { readOnly: true, description: 'Nobody has been in this company and no invite has been open since then. Set by the nightly clean-up, which deletes the company after the period in the retention settings.' } },
     createdAt,
   ],
 }

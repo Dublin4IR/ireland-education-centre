@@ -2349,6 +2349,10 @@
               "enum": [
                 "clear-old-logs",
                 "delete-old-leads",
+                "delete-old-papers",
+                "delete-old-cases",
+                "unused-accounts",
+                "empty-companies",
                 "unconfirmed-accounts",
                 "overdue-facts-email",
                 "scan-check",
@@ -2412,6 +2416,123 @@
                     }
                   },
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stopped-runs/confirm": {
+      "post": {
+        "operationId": "confirmStoppedRun",
+        "tags": [
+          "Scheduled jobs"
+        ],
+        "summary": "Allow a stopped clean-up once",
+        "description": "A nightly clean-up that finds far more than usual to delete stops and deletes nothing. An Admin, after 2-step, types the number shown on the screen to allow that one run, and it starts at once. It never deletes more than was counted when it stopped: if more is due by now, it stops again. Works once, for that job only.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "run",
+                  "number"
+                ],
+                "properties": {
+                  "run": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "The id of the stopped run.",
+                    "examples": [
+                      "12"
+                    ]
+                  },
+                  "number": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "The number shown for that run.",
+                    "examples": [
+                      "70"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The run went through. The message says how many rows of each kind.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or the number is not the one of this run. The confirmation is not used up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run is not waiting any more, or more rows are due now than were confirmed. Nothing was deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          },
+          "500": {
+            "description": "The run did not finish. Rows that could not be deleted were left whole.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -5818,6 +5939,14 @@
               "string",
               "null"
             ],
+            "format": "date-time"
+          },
+          "dormantDeleteAfter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The date in the warning email about an unused account: it is deleted after that, unless the person signs in.",
             "format": "date-time"
           },
           "pendingEmail": {

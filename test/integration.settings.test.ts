@@ -21,6 +21,7 @@ it('retention settings give the defaults before anyone has saved them', () =>
       signinLogMonths: 12,
       dormantAccountMonths: 24,
       dormantWarningDays: 30,
+      emptyCompanyMonths: 12,
     })
   }))
 
@@ -39,6 +40,7 @@ it('retention settings refuse anything under each minimum, and values that are n
     signinLogMonths: 3,
     dormantAccountMonths: 12,
     dormantWarningDays: 7,
+    emptyCompanyMonths: 3,
   }
   for (const [name, min] of Object.entries(minimums)) {
     await rolledBack(async (req) => {
