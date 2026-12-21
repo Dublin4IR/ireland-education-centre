@@ -86,8 +86,8 @@ export const SiteSettings: GlobalConfig = {
       type: 'array',
       maxRows: 50,
       admin: { description: 'Topics shown on the corporate quote form. The form adds "Other" by itself.' },
-      validate: list<{ label?: string }>((rows) => {
-        const labels = rows.map((r) => (r.label ?? '').trim().toLowerCase())
+      validate: list<{ label?: unknown }>((rows) => {
+        const labels = rows.map((r) => String(r.label ?? '').trim().toLowerCase())
         if (repeated(labels)) return 'Each topic can be listed once.'
         return !labels.includes('other') || 'Leave out "Other": the form adds it.'
       }),

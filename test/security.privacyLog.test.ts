@@ -205,8 +205,11 @@ describe('never one without the other', () => {
     // Letters that crash Typst (test/security.export.test.ts).
     await q('UPDATE accounts SET _verified = true, country = $2 WHERE id = $1', [s.id, '\u2067\u2012\u0740\u202a'])
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const lines = vi.spyOn(payload.logger, 'info')
     expect((await act.pdf(admin)).status).toBe(500)
     log.mockRestore()
+    expect(lines.mock.calls.map(([line]) => line), 'the server log says it failed').toContainEqual({ msg: 'staff privacy screen', action: 'export', by: admin.id, account: s.id, outcome: 'failed' })
+    lines.mockRestore()
     expect(await since(from)).toEqual([])
   })
 })

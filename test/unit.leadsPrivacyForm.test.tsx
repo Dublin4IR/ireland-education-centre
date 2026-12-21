@@ -218,7 +218,7 @@ describe('the request reference', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     await show(EVERYTHING)
     expect(calls[0].body).not.toHaveProperty('reference') // a search needs none
-    expect(box.querySelector(`#${reference().getAttribute('aria-describedby')}`)!.textContent).toBe('The number you gave this request. Not a name or an email address.')
+    expect(box.querySelector(`#${reference().getAttribute('aria-describedby')}`)!.textContent).toBe('The number you gave this request. Not a name, an email address or a phone number.')
     await put(reference(), 'REQ-014')
     await click(button(/Export as PDF/))
     expect(calls[1].body).toMatchObject({ action: 'export', reference: 'REQ-014' })

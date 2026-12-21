@@ -135,6 +135,6 @@ describe('the reference of a privacy request', () => {
     expect(cleanReference(value)).toBe(value.trim())
   })
   it.each([undefined, null, 14, ['REQ-014'], '', 'R1', `R${'1'.repeat(30)}`, 'Murphy', 'Sam Murphy 1', 'a1@test.invalid', 'REQ-1\nREQ-2', 'R\u00c9Q-1', 'REQ-\uff11'])('%j is refused, in words that do not repeat it', (value) => {
-    expect(referenceError(value)).toContain('Not a name or an email address')
+    expect(referenceError(value)).toContain('Not a name, an email address or a phone number')
   })
 })

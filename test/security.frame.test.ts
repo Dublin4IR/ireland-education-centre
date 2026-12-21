@@ -138,6 +138,7 @@ const CUSTOM: Record<string, string> = {
   click_daily: 'src/site/go.ts (partner link counts)',
   document_access_log: 'src/documents/log.ts',
   form_rate: 'src/db/formRate.ts',
+  privacy_log: 'src/leads/data.ts (logPrivacy)',
   signin_log: 'src/signInLog.ts',
   site_version: 'src/db/siteVersion.ts (trigger)',
   stopped_runs: 'src/jobs/stopped.ts',

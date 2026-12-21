@@ -145,6 +145,10 @@ it('a list that is not a list is refused with 400, not 500', async () => {
       })
     }
   }
+  await rolledBack(async (req) => {
+    const { trainingTopics } = await payload.updateGlobal({ slug: 'site-settings', data: { trainingTopics: [{ label: 5 }] } as never, req })
+    expect(trainingTopics, 'a topic sent as a number is kept as text, not a 500').toMatchObject([{ label: '5' }])
+  })
 })
 
 it('the very first save of the site settings holds the table: a second Admin waits though there is no row yet', () =>

@@ -191,7 +191,7 @@ export const LeadsPrivacyForm = () => {
             <br />
             <input id="privacy-reference" name="reference" type="text" required autoComplete="off" aria-describedby="privacy-reference-hint" value={reference} disabled={busy} onChange={(e) => setReference(e.target.value)} />
             <br />
-            <small id="privacy-reference-hint">The number you gave this request. Not a name or an email address.</small>
+            <small id="privacy-reference-hint">The number you gave this request. Not a name, an email address or a phone number.</small>
           </p>
           <p>
             <button type="button" disabled={busy} onClick={() => exportAs('json')}>

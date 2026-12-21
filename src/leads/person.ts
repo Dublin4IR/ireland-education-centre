@@ -182,12 +182,18 @@ export const personPrivacyEndpoint = noStore(post('/leads/privacy/person', async
     return Response.json(found)
   }
   if (action === 'export') {
-    const data = await exportForStaff(payload, email)
-    const account = (data.account?.id as string | undefined) ?? null
-    const file = await fileAnswer(data, format as 'json' | 'pdf', 'iec-privacy-request')
-    await db.execute(logPrivacy({ by, reference, account, action, format: format as string })) // no row, no file
-    record(account)
-    return file
+    let account: string | null = null
+    let outcome: 'done' | 'failed' = 'failed' // when anything below throws
+    try {
+      const data = await exportForStaff(payload, email)
+      account = (data.account?.id as string | undefined) ?? null
+      const file = await fileAnswer(data, format as 'json' | 'pdf', 'iec-privacy-request')
+      await db.execute(logPrivacy({ by, reference, account, action, format: format as string })) // no row, no file
+      outcome = 'done'
+      return file
+    } finally {
+      record(account, outcome)
+    }
   }
   const id = body.account as string
   const account = await accountOf(db, sql`id = ${id}`) // only for the email afterwards: what may be deleted is asked under the lock
