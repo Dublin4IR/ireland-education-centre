@@ -164,11 +164,11 @@ export const countsEndpoint: Endpoint = {
   },
 }
 
-const ACTIONS = ['find', 'export', 'delete'] as const
+const ACTIONS = ['find', 'delete'] as const
 
 // A person with no account who only sent a quote or signed up (T1-22, doc 07 7.1). The Admin ticks that the request
 // came from that very address; without the tick nothing is shown or deleted. Body is read first so a bad body is
-// always 400 or 415, whoever sends it. Accounts and what stays of them: src/leads/person.ts.
+// always 400 or 415, whoever sends it. The export, accounts and what stays of them: src/leads/person.ts.
 export const privacyEndpoint: Endpoint = {
   path: '/leads/privacy',
   method: 'post',
@@ -178,7 +178,7 @@ export const privacyEndpoint: Endpoint = {
     const action = ACTIONS.find((a) => a === body.action)
     const errors: Record<string, string> = {}
     if (emailError(body.email)) errors.email = 'Enter a valid email address.'
-    if (!action) errors.action = 'Choose find, export or delete.'
+    if (!action) errors.action = 'Choose find or delete.'
     if (body.requestCameFromThisAddress !== true) errors.requestCameFromThisAddress = 'Confirm that the request came from this address.'
     if (Object.keys(errors).length) invalid('quote-requests', errors)
     const email = cleanEmail(body.email)
@@ -188,7 +188,6 @@ export const privacyEndpoint: Endpoint = {
       return Response.json({ deleted: await payload.db.drizzle.transaction((tx) => deleteLeadsOf(tx, email)) })
     }
     const found = await leadsOf(payload.db.drizzle, email)
-    if (action === 'export') return Response.json(found, { headers: { 'Cache-Control': 'no-store' } })
     return Response.json({
       quoteRequests: found.quoteRequests.map(({ id, createdAt, status }) => ({ id, createdAt, status })),
       signups: found.signups.map(({ id, pillar, createdAt, confirmedAt }) => ({ id, pillar, createdAt, confirmed: confirmedAt !== null })),
