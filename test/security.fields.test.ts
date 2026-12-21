@@ -53,7 +53,8 @@ const FIELDS: Record<string, Record<string, Rule>> = {
   'student-documents': {
     application: { create: ['student', 'admin', 'adviser'] }, docType: { create: ['student', 'admin', 'adviser'] }, originalName: { create: ['student', 'admin', 'adviser'] },
     ...Object.fromEntries(SYSTEM_DOC_FIELDS.map((f) => [f, none])),
-    ...Object.fromEntries(['prefix', '_objectKey', 'url', 'thumbnailURL', 'filename', 'mimeType', 'filesize', 'width', 'height', 'createdAt', 'updatedAt'].map((f) => [f, upload_(f)])),
+    ...Object.fromEntries(['prefix', '_objectKey', 'url', 'thumbnailURL', 'filename', 'mimeType', 'filesize', 'width', 'height'].map((f) => [f, upload_(f)])),
+    createdAt: none, updatedAt: none,
   },
   'consultation-slots': { adviser: none, startsAt: none, lengthMinutes: none, meetLink: none, bookedBy: none, bookedByStaff: none, bookedAt: none, cancelledAt: none, updatedAt: none, createdAt: none },
   messages: { student: none, senderUser: none, senderAccount: none, body: none, readAt: none, updatedAt: none, createdAt: none },

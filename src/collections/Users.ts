@@ -55,5 +55,7 @@ export const Users: CollectionConfig = {
         disableListColumn: true,
       },
     },
+    // Payload's own field takes the date from the request; this one does not (doc 07 4.10).
+    { name: 'createdAt', type: 'date', index: true, access: { create: () => false, update: () => false }, admin: { disableBulkEdit: true, hidden: true } },
   ],
 }

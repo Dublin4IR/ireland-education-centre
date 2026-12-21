@@ -221,10 +221,10 @@ export interface User {
    * Set any date when a person leaves: access stops at once and the time of saving is stored. Clear it to let them back in.
    */
   deactivatedAt?: string | null;
+  createdAt: string;
   totpSecret?: string | null;
   hasTotp?: boolean | null;
   updatedAt: string;
-  createdAt: string;
   email: string;
   resetPasswordToken?: string | null;
   resetPasswordExpiration?: string | null;
@@ -762,10 +762,10 @@ export interface StudentDocument {
   scannedAt?: string | null;
   uploadedByUser?: (string | null) | User;
   uploadedByAccount?: (string | null) | Account;
+  createdAt: string;
+  updatedAt: string;
   prefix?: string | null;
   _objectKey?: string | null;
-  updatedAt: string;
-  createdAt: string;
   url?: string | null;
   thumbnailURL?: string | null;
   filename?: string | null;
@@ -1080,10 +1080,10 @@ export interface UsersSelect<T extends boolean = true> {
   name?: T;
   role?: T;
   deactivatedAt?: T;
+  createdAt?: T;
   totpSecret?: T;
   hasTotp?: T;
   updatedAt?: T;
-  createdAt?: T;
   email?: T;
   resetPasswordToken?: T;
   resetPasswordExpiration?: T;
@@ -1510,10 +1510,10 @@ export interface StudentDocumentsSelect<T extends boolean = true> {
   scannedAt?: T;
   uploadedByUser?: T;
   uploadedByAccount?: T;
+  createdAt?: T;
+  updatedAt?: T;
   prefix?: T;
   _objectKey?: T;
-  updatedAt?: T;
-  createdAt?: T;
   url?: T;
   thumbnailURL?: T;
   filename?: T;
