@@ -43,6 +43,7 @@ const badLink = () => new APIError('This link does not work any more. Ask for a 
 
 // Locks the company row: from here until the commit, nobody else changes who is admin there. Outside a transaction the
 // lock would end with the statement, so it refuses: only a drizzle transaction has `rollback`.
+// The order everywhere, so that no two can lock each other up: the account, the quote, the company, its members.
 export const lockCompany = async (tx: Db, company: string) => {
   if (!('rollback' in tx)) throw new Error('lockCompany must run inside a transaction')
   await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${company} FOR UPDATE`)
@@ -93,7 +94,7 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
     if (!company) {
       company = (await tx.execute<{ id: string }>(sql`INSERT INTO companies (name, trusted, blocked) VALUES (${q.company_name}, false, false) RETURNING id`)).rows[0].id
       await tx.execute(sql`UPDATE quote_requests SET company_id = ${company}, updated_at = now() WHERE id = ${quote}`)
-    }
+    } else await lockCompany(tx, company)
     return { company, ...(await invite(tx, company, email ?? cleanEmail(q.email), 'company_admin')) }
   })
   send(req, done)
@@ -213,12 +214,6 @@ const accept = post('/accept', async (req, body) => {
   inTx.transactionID = transactionID ?? undefined
   try {
     const tx = await requireTx(inTx)
-    // One statement: a link used twice at the same moment works once.
-    const { rows } = await tx.execute<{ id: string; company_id: string; member_role: Role }>(sql`
-      UPDATE company_members SET invite_token_hash = NULL, invite_expires_at = NULL, invite_email = NULL, updated_at = now()
-      WHERE invite_token_hash = ${hash} AND invite_expires_at > now() AND account_id IS NULL RETURNING id, company_id, member_role`)
-    const [m] = rows
-    if (!m) throw badLink()
     if (unconfirmed) {
       await tx.execute(sql`
         WITH gone AS (DELETE FROM accounts WHERE id = ${unconfirmed} AND kind = 'student' AND _verified = false RETURNING id)
@@ -226,6 +221,9 @@ const accept = post('/accept', async (req, body) => {
       // Confirmed meanwhile: the address is theirs after all.
       if ((await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${unconfirmed}`)).rowCount) throw studentThere()
     }
+    // Deleted meanwhile: the link still works, for a new account.
+    if (existing && !(await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${existing.id} FOR KEY SHARE`)).rowCount) throw new APIError('Please open the link again.', 409)
+    // Before the company is locked: making the password hash takes a while.
     const account =
       existing?.id ??
       (
@@ -236,13 +234,22 @@ const accept = post('/accept', async (req, body) => {
           data: { kind: 'company', name: (body.name as string).trim(), email: waiting.email, password, marketingConsent: false, _verified: true, lastSigninAt: new Date().toISOString() },
         })
       ).id
-    await tx.execute(sql`UPDATE company_members SET account_id = ${account} WHERE id = ${m.id}`)
+    await lockCompany(tx, waiting.company_id)
+    // One statement, and only now certain: a link used twice at the same moment works once, and one that was withdrawn or
+    // replaced meanwhile does not work.
+    const { rows } = await tx.execute<{ company_id: string; member_role: Role }>(sql`
+      UPDATE company_members SET account_id = ${account}, invite_token_hash = NULL, invite_expires_at = NULL, invite_email = NULL, updated_at = now()
+      WHERE invite_token_hash = ${hash} AND invite_expires_at > now() AND account_id IS NULL RETURNING company_id, member_role`)
+    const [m] = rows
+    if (!m) throw badLink()
     if (m.member_role === 'company_admin') {
       await tx.execute(sql`UPDATE companies SET main_contact_account_id = ${account} WHERE id = ${m.company_id} AND main_contact_account_id IS NULL`)
     }
     await payload.db.commitTransaction(transactionID!)
   } catch (err) {
     await payload.db.rollbackTransaction(transactionID!)
+    // Whatever went wrong, such as the address taken by the same link a moment ago: a link that is over says so.
+    if (!(await inviteFor(payload.db.drizzle, hash))) throw badLink()
     const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code
     if (code === '23505') throw new APIError('You are in this company already.', 409)
     throw err

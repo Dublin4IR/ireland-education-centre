@@ -421,6 +421,16 @@ describe('making a period shorter (guard 2)', () => {
     expect((await now()).tier1Months).toBe(30)
   })
 
+  it('nor over the default: a version with 6 months is refused when 12 is stored', async () => {
+    await payload.updateGlobal({ slug: 'retention-settings', data: { tier1Months: 6 } })
+    const [short] = await versions(1)
+    expect(short.version.tier1Months).toBe(6)
+    await reset()
+    expect((await row()).tier1).toBe(12)
+    expect((await admin.send('POST', `${PATH}/versions/${short.id}`)).status).toBe(400)
+    expect((await row()).tier1).toBe(12)
+  })
+
   it('two Admins at the same moment: the second is compared with what the first saved', async () => {
     await payload.updateGlobal({ slug: 'retention-settings', data: { leadsMonths: 6 } })
     // One makes it longer, one saves the old 6 again. Whichever comes last, 12 to 6 never passes without its number.
@@ -457,4 +467,54 @@ it('site settings: asking for only some fields back does not get around the stat
   expect(data?.updateSiteSetting ?? null).toBeNull()
   expect(JSON.stringify(errors)).toContain('started')
   expect(await statuses()).toEqual(before)
+})
+
+it('site settings: an older version is restored when it breaks no rule, and refused with nothing changed when it does', async () => {
+  const PATH = '/globals/site-settings'
+  const statuses = () => q(payload, 'SELECT key, label, is_closing AS "isClosing", default_outcome AS "defaultOutcome" FROM site_settings_application_statuses ORDER BY _order')
+  const newest = async () => (await admin.send('GET', `${PATH}/versions?limit=1&sort=-createdAt`)).body.docs[0].id as string
+  const original = await statuses()
+  const save = async (applicationStatuses: object[]) => {
+    expect((await admin.send('POST', PATH, { applicationStatuses })).status).toBe(200)
+    return newest()
+  }
+  const restore = async (id: string) => (await admin.send('POST', `${PATH}/versions/${id}`)).status
+  try {
+    const good = await save(original)
+    const renamed = original.map((s) => (s.key === 'offer' ? { ...s, label: 'Another label' } : s)).reverse()
+    await save(renamed)
+    expect(await restore(good)).toBe(200)
+    expect(await statuses()).toEqual(original) // labels, order and all
+
+    // One that has a built-in status the other way round, and one that lacks a key made since.
+    const turned = await newest()
+    await q(payload, `UPDATE _site_settings_v_version_application_statuses SET is_closing = NOT is_closing WHERE _parent_id = $1 AND key = 'started'`, [turned])
+    expect(await restore(turned)).toBe(400)
+    expect(await statuses()).toEqual(original)
+    const extra = [...original, { key: 'made_later', label: 'Made later', isClosing: false }]
+    await save(extra)
+    const now = await statuses()
+    expect(await restore(good)).toBe(400)
+    expect(await statuses()).toEqual(now)
+  } finally {
+    await q(payload, `DELETE FROM site_settings_application_statuses WHERE key = 'made_later'`)
+    await payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: original as never } })
+  }
+})
+
+it('site settings: two Admins at the same moment cannot drop the key the other one just made', async () => {
+  const original = await q(payload, 'SELECT key, label, is_closing AS "isClosing", default_outcome AS "defaultOutcome" FROM site_settings_application_statuses ORDER BY _order')
+  const save = (applicationStatuses: object[]) => admin.send('POST', '/globals/site-settings', { applicationStatuses })
+  try {
+    for (let i = 0; i < 6; i++) {
+      const key = `made_now_${i}`
+      const have = (await q(payload, 'SELECT key, label, is_closing AS "isClosing", default_outcome AS "defaultOutcome" FROM site_settings_application_statuses ORDER BY _order'))
+      const [added] = await Promise.all([save([...have, { key, label: key, isClosing: false }]), save(have)])
+      expect(added.status).toBe(200)
+      expect((await q(payload, 'SELECT 1 FROM site_settings_application_statuses WHERE key = $1', [key])).length).toBe(1)
+    }
+  } finally {
+    await q(payload, `DELETE FROM site_settings_application_statuses WHERE key LIKE 'made_now_%'`)
+    await payload.updateGlobal({ slug: 'site-settings', data: { applicationStatuses: original as never } })
+  }
 })

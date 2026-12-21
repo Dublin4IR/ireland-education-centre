@@ -36,6 +36,9 @@ export const deletePerson = async (payload: Payload, id: string, { hash = null, 
     await tx.execute(sql`DELETE FROM saved_items WHERE account_id = ${id}`)
     await tx.execute(sql`DELETE FROM messages WHERE student_id = ${id}`)
     await tx.execute(sql`DELETE FROM signin_log WHERE account_id = ${id}`)
+    // Deleting the account blanks it as main contact, so those companies are locked before the membership (the order in
+    // src/companies/endpoints.ts): an admin may be removing this person at this moment.
+    await tx.execute(sql`SELECT 1 FROM companies WHERE main_contact_account_id = ${id} ORDER BY id FOR UPDATE`)
     // Not refused for the last company admin (doc 07 7.1): Sales or Admin then invites a new one from the quote.
     await tx.execute(sql`DELETE FROM company_members WHERE account_id = ${id}`)
     // Step 6: papers go, with their log (one `delete` row each stays). Enrolment proof that IEC staff added to an

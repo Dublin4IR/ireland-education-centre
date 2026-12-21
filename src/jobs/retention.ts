@@ -143,7 +143,7 @@ export const deleteEmptyCompanies = async (payload: Payload, now = new Date(), a
       if (!(await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${id} AND ${RULES.companies.where(now, p)}`)).rowCount) return false
       await tx.execute(sql`DELETE FROM company_members WHERE company_id = ${id} AND account_id IS NULL`) // ended invites
       // The database blanks `quote_requests.company_id`: a quote stays and follows the leads rule like any other.
-      // Asked once more: deleting the ended invites waits for anyone who was joining by one just before it ended.
+      // Asked in the delete itself too: a member must never be left without their company.
       return Boolean((await tx.execute(sql`DELETE FROM companies WHERE id = ${id} AND NOT ${companyInUse(now)}`)).rowCount)
     }),
   )

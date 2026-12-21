@@ -7,6 +7,7 @@ import { staffBrowser, whileHeld } from './applications.helpers'
 import { accept, linkFor, newCompany, newQuote, q, waitingInvite, type Person } from './companies.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
+import { deletePerson } from '../src/accounts/deletePerson'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
@@ -154,6 +155,87 @@ describe('Sales and Admin withdraw a waiting invite', () => {
     const rows = await q(payload, 'SELECT account_id FROM company_members WHERE id = $1', [pending.row])
     if (out.status === 200) expect([joined.status, rows]).toEqual([400, []])
     else expect([out.status, joined.status, rows.length, rows[0]?.account_id === null]).toEqual([404, 200, 1, false])
+  })
+})
+
+// Every path takes its locks in one order (src/companies/endpoints.ts). The other order makes Postgres end one of the two
+// after a second with an error, which the person sees as a 500.
+describe('two things at once in one company never lock each other up', () => {
+  // Holds the company until both wait: `first` in front of `second`.
+  const inTurn = <A, B>(company: string, first: () => Promise<A>, second: () => Promise<B>) =>
+    whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', company], () => Promise.all([first(), new Promise((r) => setTimeout(r, 200)).then(second)]), [['SELECT pg_sleep($1::float)', '0.6']])
+  const open = (token: string, body: object = { name: 'X' }) => new Browser().send('POST', '/company-members/accept', { token, ...body })
+
+  it('sending an invite again while it is being accepted: joined once, or a new link that works', async () => {
+    for (let i = 0; i < 24; i++) {
+      const quote = await newQuote(payload) // the first company admin: the company has no main contact yet
+      const made = await people.sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })
+      await settle()
+      const { company, member } = made.body as { company: string; member: string }
+      const again = () => people.sales.send('POST', '/company-members/resend', { member })
+      const token = linkFor(mail, quote.email)
+      const [joined, sent] = i < 2 ? await inTurn(company, () => open(token), again) : await Promise.all([open(token), new Promise((r) => setTimeout(r, i * 4)).then(again)])
+      await settle()
+      expect([[200, 404], [400, 200]]).toContainEqual([joined.status, sent.status])
+      if (joined.status === 400) expect((await open(linkFor(mail, quote.email))).status).toBe(200)
+      expect(await q(payload, `SELECT c.main_contact_account_id = m.account_id AS main FROM company_members m JOIN companies c ON c.id = m.company_id WHERE c.id = $1`, [company])).toEqual([{ main: true }])
+      expect(await q(payload, 'SELECT count(*)::int AS n FROM accounts WHERE email = $1', [quote.email])).toEqual([{ n: 1 }])
+    }
+  })
+
+  it('one link opened twice at the same moment: one joins, the other is told the link is over', async () => {
+    for (let i = 0; i < 6; i++) {
+      const pending = await waitingInvite(payload, a.admin, a.company)
+      const token = linkFor(mail, pending.email)
+      const answers = await Promise.all([open(token), open(token)])
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 400])
+      expect(answers.find((r) => r.status === 400)!.body.errors[0].message).toBe('This link does not work any more. Ask for a new invite.')
+    }
+  })
+
+  it('Sales and a company admin inviting the same new address', async () => {
+    const c = await newCompany(payload, mail, people.sales)
+    const email = newEmail()
+    const answers = await inTurn(
+      c.company,
+      () => c.admin.send('POST', '/company-members/invite', { company: c.company, email, role: 'member' }),
+      () => people.sales.send('POST', '/company-members/invite-from-quote', { quote: c.quote.id, email }),
+    )
+    expect(answers.map((r) => r.status)).toEqual([200, 200])
+    expect(await q(payload, 'SELECT member_role FROM company_members WHERE company_id = $1 AND invite_email = $2', [c.company, email])).toEqual([{ member_role: 'company_admin' }])
+  })
+
+  it('an admin removing the main contact while that person deletes their account', async () => {
+    const c = await newCompany(payload, mail, people.sales)
+    await c.admin.send('POST', '/company-members/set-role', { member: c.memberRow, role: 'company_admin' })
+    const [removed, deleted] = await inTurn(c.company, () => c.member.send('POST', '/company-members/remove', { member: c.adminRow }), () => deletePerson(payload, c.admin.id))
+    expect([removed.status, deleted]).toEqual([200, true])
+    expect(await q(payload, 'SELECT main_contact_account_id FROM companies WHERE id = $1', [c.company])).toEqual([{ main_contact_account_id: null }])
+  })
+
+  it('a former main contact who joins again while the account is being deleted; and one whose account just went', async () => {
+    const c = await newCompany(payload, mail, people.sales)
+    await c.admin.send('POST', '/company-members/set-role', { member: c.memberRow, role: 'company_admin' })
+    expect((await c.member.send('POST', '/company-members/remove', { member: c.adminRow })).status).toBe(200)
+    const invited = async () => {
+      expect((await c.member.send('POST', '/company-members/invite', { company: c.company, email: c.admin.email, role: 'member' })).status).toBe(200)
+      await settle()
+      return linkFor(mail, c.admin.email)
+    }
+    const token = await invited()
+    const [joined, deleted] = await inTurn(c.company, () => open(token, {}), () => deletePerson(payload, c.admin.id))
+    expect([joined.status, deleted]).toEqual([200, true])
+    expect(await q(payload, 'SELECT 1 FROM company_members WHERE account_id = $1', [c.admin.id])).toEqual([])
+
+    await accept(mail, (await waitingInvite(payload, c.member, c.company)).email) // someone else, whose account goes while they join
+    const [{ id, email }] = await q(payload, `SELECT a.id, a.email FROM accounts a JOIN company_members m ON m.account_id = a.id WHERE m.company_id = $1 AND m.member_role = 'member'`, [c.company])
+    const other = await newCompany(payload, mail, people.sales)
+    await other.admin.send('POST', '/company-members/invite', { company: other.company, email, role: 'member' })
+    await settle()
+    const link = linkFor(mail, email)
+    const late = await whileHeld(payload, ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', id], () => open(link, {}), [['DELETE FROM accounts WHERE id = $1', id]])
+    expect(late.status).toBe(409)
+    expect((await open(link)).status).toBe(200) // as a new person
   })
 })
 
