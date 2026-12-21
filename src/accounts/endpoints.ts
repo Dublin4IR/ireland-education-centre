@@ -8,7 +8,7 @@ import { later } from '../later'
 import type { Account } from '../payload-types'
 import { deletePerson } from './deletePerson'
 import { emails } from './emails'
-import { exportPdf } from './exportPdf'
+import { fileAnswer } from './exportPdf'
 import { exportPerson } from './exportPerson'
 import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
 
@@ -293,15 +293,7 @@ const exportData = post('/export', async (req, body) => {
   if (await overLimit(req, '/export', { who: account.id })) return tooMany()
   const data = await exportPerson(req, account, await checkPassword(payload, account, body.currentPassword))
   if (!data) throw changedMeanwhile()
-  const file = format === 'json' ? JSON.stringify(data, null, 2) : await exportPdf(data)
-  return new Response(file, {
-    headers: {
-      'Content-Type': `application/${format}`,
-      'Content-Disposition': `attachment; filename="iec-my-data-${data.exportedAt.slice(0, 10)}.${format}"`,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  })
+  return fileAnswer(data, format, 'iec-my-data')
 })
 
 // Payload's own routes, closed.

@@ -1,6 +1,6 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
-import { exportPdf, PDF_FILES, PDF_MESSAGES, PDF_QUOTES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
+import { exportPdf, PDF_CASES, PDF_FILES, PDF_MESSAGES, PDF_QUOTES, PDF_SIGN_INS, sections } from '../src/accounts/exportPdf'
 import type { PersonExport } from '../src/accounts/exportPerson'
 
 const started = vi.hoisted(() => [] as ExecFileOptions[])
@@ -33,6 +33,11 @@ it('writes values for people: Irish time, yes or no, and "Not given"', () => {
   expect(rows.map((r) => r[0])).toEqual(['Name', 'Date of birth', 'Phone', 'Marketing consent', 'Last signin at'])
   expect(rows.map((r) => r[1]).slice(0, 4)).toEqual(['Test Student', '2000-01-31', 'Not given', 'No'])
   expect(rows[4][1]).toMatch(/1 July 2026.*12:30/) // summer time
+})
+
+it('writes the day an unused account goes as a time too', () => {
+  const [{ rows }] = sections(person({ dormantDeleteAfter: AT }))
+  expect(rows[5]).toEqual(['Dormant delete after', expect.stringMatching(/1 July 2026.*12:30/)])
 })
 
 it('leaves what the student typed as it is, even when it looks like a time', () => {
@@ -134,4 +139,17 @@ it('lists the newest file names after the messages, and points to the JSON file 
   const many = sections(person({}, { documents: Array.from({ length: 100 }, (_, i) => file(i)) })).find((s) => s.title.startsWith('Documents'))!
   expect(many.rows).toHaveLength(PDF_FILES)
   expect(many.note).toBe(`The newest ${PDF_FILES} of 100. The JSON file lists all.`)
+})
+
+it('the staff file: short records and invitations only when there are some, few beside an account, all without one', () => {
+  const newest = Array.from({ length: PDF_CASES + 2 }, (_, i) => ({ id: `${i}`, studentName: 'Test Student', studentEmail: 's@test.invalid', university: 'Uni', course: 'MSc Data', campus: 'Dublin', intakeMonth: 9, intakeYear: 2027, sentAt: AT, closedAt: null, outcome: 'withdrawn' }))
+  const more = { caseRecords: { total: newest.length, newest }, companyInvites: [{ company: 'Co Ltd', role: 'company_admin', since: AT }] }
+  const beside = sections(person({}, more)).slice(-2)
+  expect(beside.map((s) => [s.title, s.rows.length])).toEqual([['Short records of applications from a deleted account', PDF_CASES], ['Invitations to a company, not used', 1]])
+  expect(beside[0].note).toBe(`The newest ${PDF_CASES} of ${newest.length}. The JSON file lists more.`)
+  expect(beside[0].rows[0].slice(1)).toEqual(['Not given', 'Withdrawn', 'Test Student, s@test.invalid\nUni: MSc Data, Dublin, 9/2027'])
+  const alone = sections({ ...person({}, more), account: null } as unknown as PersonExport)
+  expect(alone.map((s) => [s.title, s.rows.length])).toEqual([['Short records of applications from a deleted account', newest.length], ['Invitations to a company, not used', 1]]) // no empty lists
+  expect(alone[0].note).toBeUndefined()
+  expect(sections(person({}, { caseRecords: { total: 0, newest: [] }, companyInvites: [] })).map((s) => s.title)).toEqual(sections(person()).map((s) => s.title))
 })

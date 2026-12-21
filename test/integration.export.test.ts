@@ -52,8 +52,8 @@ describe('download my data', () => {
     await q(
       `UPDATE accounts SET name = 'A name', phone = 'a phone', country = 'a country', level_wanted = $2, intake_wanted = 'an intake', pending_email = 'pending@example.test',
         marketing_consent = true, marketing_consent_at = $3, created_at = $4, updated_at = $5, last_signin_at = $6, dormant_warned_at = $7,
-        pending_email_expires_at = $8, reset_password_requested_at = $9 WHERE id = $1`,
-      [s.id, level, ...[1, 2, 3, 4, 5, 6, 7].map(day)],
+        pending_email_expires_at = $8, reset_password_requested_at = $9, dormant_delete_after = $10 WHERE id = $1`,
+      [s.id, level, ...[1, 2, 3, 4, 5, 6, 7, 8].map(day)],
     )
     const [{ hash }] = await q('SELECT hash FROM accounts WHERE id = $1', [s.id])
     const req = await createLocalReq({ user: { id: s.id, collection: 'accounts' } as never }, payload)
@@ -74,6 +74,7 @@ describe('download my data', () => {
       updatedAt: day(3),
       lastSigninAt: day(4),
       dormantWarnedAt: day(5),
+      dormantDeleteAfter: day(8),
       pendingEmail: 'pending@example.test',
       pendingEmailExpiresAt: day(6),
       passwordResetRequestedAt: day(7),

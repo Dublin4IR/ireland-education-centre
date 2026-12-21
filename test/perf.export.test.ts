@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { exportPdf } from '../src/accounts/exportPdf'
+import { MAX_CASES, exportForStaff } from '../src/leads/person'
 import { exportPerson, MAX_MESSAGE_BYTES, MAX_QUOTES, MAX_SIGN_INS } from '../src/accounts/exportPerson'
 import { newAccount } from './accounts.helpers'
 import { ANSWERS } from './applications.helpers'
@@ -96,15 +97,67 @@ it('50,000 sign-in tries, 2,000 saved courses, 1,000 long messages, 10 full appl
     expect(grown, measured).toBeLessThan(300)
     expect(pdfMemory, measured).toBeLessThan(300)
     expect(pdfMemory, 'it was measured').toBeGreaterThan(50)
+
+    // The staff file of the same person (T1-22), who also left 150 short records with long names behind from an account
+    // deleted before. The same limits: its PDF has more in it than the person's own.
+    await q(`WITH a AS (INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at, closed_at, outcome)
+        SELECT 'withdrawn', repeat('n', 100), lower($1), repeat('p', 200), repeat('c', 200), 'Dublin', 9, 2028, now(), now(), 'withdrawn' FROM generate_series(1, 150) RETURNING id)
+      INSERT INTO application_events (application_id, from_status, to_status) SELECT a.id, 'offer', 'withdrawn' FROM a, generate_series(1, 10)`, [email])
+    const from = performance.now()
+    const staff = await exportForStaff(payload, email)
+    const staffPdf = await exportPdf(staff)
+    const staffMs = performance.now() - from
+    const staffJson = Buffer.byteLength(JSON.stringify(staff, null, 2))
+    const staffMeasured = JSON.stringify({ staffMs, staffJson, staffPdf: staffPdf.length })
+    expect(staff.caseRecords.total).toBe(150)
+    expect(staff.caseRecords.newest).toHaveLength(MAX_CASES)
+    expect(staff.savedItems[0].title, 'read as the student').toBeTruthy()
+    expect(staffPdf.length, staffMeasured).toBeLessThan(2_500_000)
+    expect(staffJson, staffMeasured).toBeLessThan(3_000_000) // the person's own limit and room for the records; Vercel refuses 4.5 MB
+    expect(staffMs, staffMeasured).toBeLessThan(3000)
   } finally {
     await q('DELETE FROM signin_log WHERE account_id = $1', [id])
     await q('DELETE FROM student_documents WHERE student_id = $1', [id])
     await q('DELETE FROM application_events WHERE application_id IN (SELECT id FROM applications WHERE student_id = $1)', [id])
     await q('DELETE FROM applications WHERE student_id = $1', [id])
+    await q('DELETE FROM application_events WHERE application_id IN (SELECT id FROM applications WHERE student_name = $1)', ['n'.repeat(100)])
+    await q('DELETE FROM applications WHERE student_name = $1', ['n'.repeat(100)])
     await q('DELETE FROM messages WHERE student_id = $1', [id])
     await q('DELETE FROM saved_items WHERE account_id = $1', [id])
     await q('DELETE FROM quote_requests WHERE company_name = $1 AND contact_name = $2', ['Perf Ltd', 'Perf Person'])
     await q('DELETE FROM signups WHERE unsubscribe_token_hash LIKE $1 || $2', [mark, '%'])
     await q(`DELETE FROM courses WHERE slug LIKE $1 || '-%'`, [mark])
+  }
+})
+
+// Someone whose account is gone, or who never had one: strangers sent 1,000 quote requests with the longest text in this
+// address's name, and 150 short records are left, each with ten steps and one proof with the longest name.
+it('the staff file for an address with no account stays under the same size limits and 3 seconds', async () => {
+  const email = `perf-alone-${crypto.randomUUID()}@test.invalid`
+  try {
+    await q(`INSERT INTO quote_requests (company_name, contact_name, email, team_size, topic, topic_other, message, created_at)
+      SELECT repeat('€', 200), repeat('€', 100), $1, 100000, 'Other', repeat('€', 200), repeat('€', 2000), now() - g * interval '1 minute' FROM generate_series(1, 1000) g`, [email])
+    await q(`WITH a AS (INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at, closed_at, outcome)
+        SELECT 'withdrawn', repeat('n', 100), $1, repeat('p', 200), repeat('c', 200), 'Dublin', 9, 2028, now(), now(), 'withdrawn' FROM generate_series(1, 150) RETURNING id),
+      e AS (INSERT INTO application_events (application_id, from_status, to_status) SELECT a.id, 'offer', 'withdrawn' FROM a, generate_series(1, 10))
+      INSERT INTO student_documents (application_id, doc_type, scan_status, filename, prefix, _objectkey, mime_type, filesize, original_name)
+      SELECT a.id, 'enrolment_proof', 'clean', gen_random_uuid() || '.pdf', 'docs', gen_random_uuid(), 'application/pdf', 1000, repeat('€', 200) FROM a`, [email])
+    const from = performance.now()
+    const data = await exportForStaff(payload, email)
+    const pdf = await exportPdf(data)
+    const ms = performance.now() - from
+    const json = Buffer.byteLength(JSON.stringify(data, null, 2))
+    const measured = JSON.stringify({ ms, json, pdf: pdf.length })
+    expect(data.account).toBeNull()
+    expect([data.quoteRequests.total, data.quoteRequests.newest.length]).toEqual([1000, MAX_QUOTES])
+    expect([data.caseRecords.total, data.caseRecords.newest.length, data.documents.length]).toEqual([150, MAX_CASES, 150])
+    expect(json, measured).toBeLessThan(2_500_000)
+    expect(pdf.length, measured).toBeLessThan(2_500_000)
+    expect(ms, measured).toBeLessThan(3000)
+  } finally {
+    await q('DELETE FROM quote_requests WHERE email = $1', [email])
+    await q('DELETE FROM student_documents WHERE application_id IN (SELECT id FROM applications WHERE student_email = $1)', [email])
+    await q('DELETE FROM application_events WHERE application_id IN (SELECT id FROM applications WHERE student_email = $1)', [email])
+    await q('DELETE FROM applications WHERE student_email = $1', [email])
   }
 })

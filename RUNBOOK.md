@@ -144,8 +144,11 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
 
 - `SALES_ALERT_EMAIL`: where a new quote request is announced (a link to the staff list, no personal data in the mail).
   Unset: nothing is sent and a warning is logged, the request is still saved. Set it in Vercel and in `.env.local`.
-- Privacy requests from people with no account: Admin with 2-step opens `/admin/leads-privacy` (find, export, delete with
-  a second step). M11 builds the screen for people with accounts.
+- Privacy requests: Admin with 2-step opens `/admin/leads-privacy`, checks that the request came from the address, and
+  finds, exports (JSON or PDF, without the papers) or deletes what is held for it. The screen says what goes and what stays.
+  Short records of sent applications, and enrolment proof that staff added, cannot be deleted there: they stay until tier 2.
+  There is no table of these actions, only one server log line each (`staff privacy screen`: action, staff id, account id,
+  outcome), and server logs are not a lasting record: note each request in IEC's own register too.
 - Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step).
 
 ## Student documents

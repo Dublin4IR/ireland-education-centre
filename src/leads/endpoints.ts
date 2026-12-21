@@ -152,8 +152,8 @@ export const signupEndpoints: Endpoint[] = [
 
 // Custom endpoints skip the access rules, so each asks for itself, with 2-step passed (doc 07 G13).
 const counter = totpAccess(({ req }) => hasRole(req.user as never, ...COUNT_ROLES))
-const adminOnlyTotp = totpAccess(({ req }) => hasRole(req.user as never, 'admin'))
-const allowed = async (check: typeof counter, req: PayloadRequest) => !!req.user && (await check({ req })) === true
+export const adminOnlyTotp = totpAccess(({ req }) => hasRole(req.user as never, 'admin'))
+export const allowed = async (check: typeof counter, req: PayloadRequest) => !!req.user && (await check({ req })) === true
 
 export const countsEndpoint: Endpoint = {
   path: '/leads/counts',
@@ -168,7 +168,7 @@ const ACTIONS = ['find', 'export', 'delete'] as const
 
 // A person with no account who only sent a quote or signed up (T1-22, doc 07 7.1). The Admin ticks that the request
 // came from that very address; without the tick nothing is shown or deleted. Body is read first so a bad body is
-// always 400 or 415, whoever sends it.
+// always 400 or 415, whoever sends it. Accounts and what stays of them: src/leads/person.ts.
 export const privacyEndpoint: Endpoint = {
   path: '/leads/privacy',
   method: 'post',
