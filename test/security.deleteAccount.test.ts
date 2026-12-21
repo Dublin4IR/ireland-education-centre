@@ -197,6 +197,7 @@ describe('delete my account', () => {
       'messages',
       'payload_locked_documents_rels', // staff edit locks, cascade
       'payload_preferences_rels', // staff only, cascade
+      'privacy_log', // keeps the id on purpose: it shows whose data an Admin exported or deleted, and leads to nobody once the account is gone (D-236)
       'saved_items',
       'signin_log',
       'student_documents', // step 6, proof of enrolment kept

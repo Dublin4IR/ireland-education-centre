@@ -1,4 +1,5 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
+import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { cleanEmail } from '../accounts/rules'
 import { found, holdToCap, notKeptByCompany, RULES, type Counts, type Periods } from '../jobs/due'
@@ -76,6 +77,20 @@ export const deleteLeadsOf = async (db: Db, address: string): Promise<{ quoteReq
 }
 
 export const eraseLeadsOf = (payload: Payload, address: string) => payload.db.drizzle.transaction((tx) => deleteLeadsOf(tx, address))
+
+// The record of privacy requests (`privacy_log`, src/db/tables.ts): ids, never a name or an address. `by` comes from the session.
+type PrivacyAction = { by: string; reference: string; account: string | null | SQL; action: 'export' | 'delete'; format?: string; counts?: object }
+export const logPrivacy = ({ by, reference, account, action, format, counts }: PrivacyAction): SQL => sql`
+  INSERT INTO privacy_log (user_id, action, format, account_id, counts, reference)
+  VALUES (${by}, ${action}, ${format ?? null}, ${account}, ${counts ? JSON.stringify(counts) : null}::jsonb, ${reference})`
+
+export type PrivacyLogRow = { id: string; at: string; by: string | null; action: 'export' | 'delete'; format: string | null; account_id: string | null; counts: { quoteRequests: number; signups: number } | null; reference: string }
+export const privacyLogOf = async (db: Db) =>
+  (
+    await db.execute<PrivacyLogRow>(sql`
+      SELECT l.id, l.at, u.name AS by, l.action, l.format, l.account_id, l.counts, l.reference FROM privacy_log l LEFT JOIN users u ON u.id = l.user_id
+      ORDER BY l.id DESC LIMIT 50`)
+  ).rows
 
 const PILLARS = ['2', '3', '5'] // the lists that exist now; any other pillar with rows is added to the answer
 const STATUSES = ['new', 'contacted', 'won', 'lost']

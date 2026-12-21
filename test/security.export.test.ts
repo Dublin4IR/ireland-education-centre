@@ -155,7 +155,7 @@ describe('download my data', () => {
 
     // The lists: a new column here is a new fact about a person, so decide on it in exportPerson.ts and then add it.
     const lists = await q(`SELECT table_name || '.' || column_name AS name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name IN ('accounts_sessions', 'company_members', 'consultation_slots', 'messages', 'saved_items', 'signin_log', 'student_documents', 'document_access_log')`)
+      WHERE table_schema = 'public' AND table_name IN ('accounts_sessions', 'company_members', 'consultation_slots', 'messages', 'saved_items', 'signin_log', 'student_documents', 'document_access_log', 'privacy_log')`)
     expect(lists.map((c) => c.name).sort()).toEqual([
       ...['_order', '_parent_id', 'created_at', 'expires_at', 'id'].map((c) => `accounts_sessions.${c}`), // id withheld: it is the sign-in itself
       // Withheld: ids, and meet_link, which other students of the same block use too. Exported: the adviser's name, the times, and that staff booked it, not who.
@@ -165,6 +165,8 @@ describe('download my data', () => {
       // Withheld for now: who at IEC opened which file and when. The Admin reads it on its own screen (D-132).
       ...['action', 'actor_account_id', 'actor_user_id', 'at', 'document_id', 'id', 'student_id'].map((c) => `document_access_log.${c}`),
       ...['body', 'created_at', 'id', 'read_at', 'sender_account_id', 'sender_user_id', 'student_id', 'updated_at'].map((c) => `messages.${c}`), // ids withheld; sender as a name
+      // Withheld: which Admin exported or deleted what for a request, and when. IEC's own record of its work, read on the staff privacy screen.
+      ...['account_id', 'action', 'at', 'counts', 'format', 'id', 'reference', 'user_id'].map((c) => `privacy_log.${c}`),
       ...['account_id', 'course_id', 'created_at', 'id', 'scholarship_id', 'updated_at'].map((c) => `saved_items.${c}`), // updated_at: never changed
       ...['account_id', 'at', 'id', 'success', 'user_id'].map((c) => `signin_log.${c}`), // user_id: staff
       // The list of files, never the files (owner, 18 Dec 2026). Exported: original_name, doc_type, scan_status, application_id,
@@ -188,6 +190,7 @@ describe('download my data', () => {
       'messages',
       'payload_locked_documents_rels', // staff only, never about a student
       'payload_preferences_rels', // staff only
+      'privacy_log', // above
       'saved_items',
       'signin_log',
       'student_documents', // above

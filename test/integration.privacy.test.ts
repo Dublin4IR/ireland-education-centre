@@ -10,7 +10,7 @@ import { objects } from './fakeS3'
 import { payloadInstance } from './helpers'
 import { quoteBody, quotesOf, signupBody, signupsOf } from './leads.helpers'
 import { newSlot } from './portal.helpers'
-import { ask, erase, exported, find, PERSON, shown } from './privacy.helpers'
+import { ask, erase, exported, find, PERSON, REF, shown } from './privacy.helpers'
 import { checkScans } from '../src/documents/jobs'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -46,7 +46,7 @@ const leadsFor = async (email: string) => {
   await settle()
 }
 const isPdf = async (email: string) => {
-  const res = await admin.fetch('POST', PERSON, JSON.stringify({ action: 'export', format: 'pdf', email, requestCameFromThisAddress: true }))
+  const res = await admin.fetch('POST', PERSON, JSON.stringify({ action: 'export', format: 'pdf', email, requestCameFromThisAddress: true, reference: REF }))
   return [res.status, Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()]
 }
 
@@ -176,7 +176,7 @@ it('someone with no account: the quotes and sign-ups are found and exported here
   expect(await find(admin, email)).toMatchObject({ account: null, quoteRequests: [{ stays: false }], signups: [{ pillar: '5' }] })
   expect(await exported(admin, email)).toMatchObject({ account: null, quoteRequests: { total: 1, newest: [{ email }] }, signups: [{ email }] })
   expect(await isPdf(email)).toEqual([200, '%PDF-'])
-  expect((await admin.send('POST', '/leads/privacy', { action: 'delete', email, requestCameFromThisAddress: true })).body).toEqual({ deleted: { quoteRequests: 1, signups: 1 } })
+  expect((await admin.send('POST', '/leads/privacy', { action: 'delete', email, requestCameFromThisAddress: true, reference: REF })).body).toEqual({ deleted: { quoteRequests: 1, signups: 1 } })
   expect(await find(admin, email)).toEqual({ account: null, papers: [], caseRecords: [], companyInvites: 0, quoteRequests: [], signups: [] })
 })
 

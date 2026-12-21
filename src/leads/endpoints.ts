@@ -6,9 +6,9 @@ import { hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
-import { deleteLeadsOf, leadCounts, leadsOf } from './data'
+import { deleteLeadsOf, leadCounts, leadsOf, logPrivacy } from './data'
 import { leadEmails } from './emails'
-import { checkQuote, checkSignup, COUNT_ROLES, emailError, PILLARS, TOKEN } from './rules'
+import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN } from './rules'
 import { cleanEmail } from '../accounts/rules'
 
 // The public lead forms (T1-11, T1-12, T1-13). Payload's own create is closed (G12), so these are the only way in.
@@ -180,12 +180,20 @@ export const privacyEndpoint: Endpoint = {
     if (emailError(body.email)) errors.email = 'Enter a valid email address.'
     if (!action) errors.action = 'Choose find or delete.'
     if (body.requestCameFromThisAddress !== true) errors.requestCameFromThisAddress = 'Confirm that the request came from this address.'
+    const wrongReference = action === 'delete' && referenceError(body.reference)
+    if (wrongReference) errors.reference = wrongReference
     if (Object.keys(errors).length) invalid('quote-requests', errors)
     const email = cleanEmail(body.email)
     const { payload } = req
     payload.logger.info({ msg: 'leads privacy tool used', action, by: req.user!.id }) // never the address
     if (action === 'delete') {
-      return Response.json({ deleted: await payload.db.drizzle.transaction((tx) => deleteLeadsOf(tx, email)) })
+      const deleted = await payload.db.drizzle.transaction(async (tx) => {
+        const counts = await deleteLeadsOf(tx, email)
+        const account = sql`(SELECT id FROM accounts WHERE email = ${email})` // it stays: `counts` says that only these rows went
+        await tx.execute(logPrivacy({ by: req.user!.id as string, reference: cleanReference(body.reference), account, action, counts }))
+        return counts
+      })
+      return Response.json({ deleted })
     }
     const found = await leadsOf(payload.db.drizzle, email)
     return Response.json({

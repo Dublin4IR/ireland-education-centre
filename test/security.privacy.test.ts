@@ -7,7 +7,7 @@ import { newCompany } from './companies.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
 import { quoteBody, quotesOf, signupBody, signupsOf } from './leads.helpers'
-import { ask, erase, exported, find, PERSON, shown, switchedOff } from './privacy.helpers'
+import { ask, erase, exported, find, PERSON, REF, shown, switchedOff } from './privacy.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({
@@ -249,11 +249,11 @@ describe('hostile input', () => {
   it('HTML and Typst code in a name come out as text, in both files', async () => {
     const name = '<img src=x onerror=alert(1)> #panic("run") #read("/etc/passwd")'
     const s = await signedIn(payload, { name })
-    const res = await admin.fetch('POST', PERSON, JSON.stringify({ action: 'export', format: 'json', email: s.email, requestCameFromThisAddress: true }))
+    const res = await admin.fetch('POST', PERSON, JSON.stringify({ action: 'export', format: 'json', email: s.email, requestCameFromThisAddress: true, reference: REF }))
     expect(Object.fromEntries(['content-type', 'x-content-type-options', 'cache-control'].map((h) => [h, res.headers.get(h)]))).toEqual({ 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
     expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="iec-privacy-request-\d{4}-\d\d-\d\d\.json"$/) // no name or address in it
     expect((await res.json()).account.name).toBe(name)
-    const pdf = await admin.fetch('POST', PERSON, JSON.stringify({ action: 'export', format: 'pdf', email: s.email, requestCameFromThisAddress: true }))
+    const pdf = await admin.fetch('POST', PERSON, JSON.stringify({ action: 'export', format: 'pdf', email: s.email, requestCameFromThisAddress: true, reference: REF }))
     expect(pdf.status).toBe(200)
     expect(Buffer.from(await pdf.arrayBuffer()).toString('latin1')).not.toMatch(/\/JavaScript|\/Launch|\/EmbeddedFile/)
   })
@@ -264,7 +264,7 @@ describe('what the file and the log hold', () => {
     const s = await signedIn(payload)
     const found = shown((await find(admin, s.email)).account)
     for (const more of [{ action: 'find' }, { action: 'export', format: 'json' }, { action: 'export', format: 'pdf' }, { action: 'delete', ...found, typedAgain: s.email }]) {
-      const res = await admin.fetch('POST', PERSON, JSON.stringify({ email: s.email, requestCameFromThisAddress: true, ...more }))
+      const res = await admin.fetch('POST', PERSON, JSON.stringify({ email: s.email, requestCameFromThisAddress: true, reference: REF, ...more }))
       expect([more.action, res.status, res.headers.get('cache-control')]).toEqual([more.action, 200, 'no-store'])
     }
   })

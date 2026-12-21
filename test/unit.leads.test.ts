@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkQuote, checkSignup, emailError, OTHER } from '../src/leads/rules'
+import { checkQuote, checkSignup, cleanReference, emailError, OTHER, referenceError } from '../src/leads/rules'
 
 const GOOD = { companyName: 'Example Ltd', contactName: 'Sam Example', email: 'sam@test.invalid', teamSize: 20, topic: 'Leadership', message: 'Hello' }
 const TOPICS = ['Leadership', 'Data']
@@ -126,5 +126,15 @@ describe('notify-me form', () => {
     expect(checkSignup({ ...good, marketingConsent: true })).toMatchObject({ data: { marketingConsent: true } })
     expect(checkSignup({ ...good, marketingConsent: false })).toMatchObject({ data: { marketingConsent: false } })
     expect(checkSignup({ ...good, marketingConsent: 'yes' }).ok).toBe(false)
+  })
+})
+
+describe('the reference of a privacy request', () => {
+  it.each(['REQ-014', 'r-1', '2026/12_a', `R${'1'.repeat(29)}`, ' REQ-014\n'])('%j is fine', (value) => {
+    expect(referenceError(value)).toBeNull()
+    expect(cleanReference(value)).toBe(value.trim())
+  })
+  it.each([undefined, null, 14, ['REQ-014'], '', 'R1', `R${'1'.repeat(30)}`, 'Murphy', 'Sam Murphy 1', 'a1@test.invalid', 'REQ-1\nREQ-2', 'R\u00c9Q-1', 'REQ-\uff11'])('%j is refused, in words that do not repeat it', (value) => {
+    expect(referenceError(value)).toContain('Not a name or an email address')
   })
 })

@@ -93,5 +93,11 @@ export const COUNT_ROLES = ['admin', 'adviser', 'editor', 'sales'] as const
 export const canSeeCounts = (user: unknown): boolean =>
   hasRole(user as never, ...COUNT_ROLES) && (user as { _strategy?: string })._strategy === 'totp'
 
+// The number an Admin gave a privacy request, such as REQ-014. Stored for good, so nothing that holds an address or a name with a
+// space gets in; a digit is needed, so a single name does not either.
+export const cleanReference = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+export const referenceError = (value: unknown): string | null =>
+  /^(?=.*\d)[A-Za-z0-9/_-]{3,30}$/.test(cleanReference(value)) ? null : 'Enter the reference of this request, such as REQ-014: 3 to 30 letters, digits, - / or _, with at least one digit. Not a name or an email address.'
+
 // The privacy tool: Admin only, with 2-step passed.
 export const canUsePrivacyTool = (user: unknown): boolean => hasRole(user as never, 'admin') && (user as { _strategy?: string })._strategy === 'totp'

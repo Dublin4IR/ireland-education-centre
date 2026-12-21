@@ -54,7 +54,7 @@ const everything = async () => {
   })
   return { s, sent, draft, slot, words, rest }
 }
-const privacy = (email: string, action: string) => admin.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true })
+const privacy = (email: string, action: string) => admin.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true, reference: 'REQ-014' })
 
 describe('the privacy tool for an address that also has an account with applications, a booking and messages', () => {
   it('finds and deletes the quote and the sign-up and nothing else', async () => {

@@ -3,6 +3,7 @@ import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { Db } from '../src/consultations/slots'
+import { logPrivacy, privacyLogOf } from '../src/leads/data'
 import { findPerson } from '../src/leads/person'
 import { payloadInstance } from './helpers'
 
@@ -81,6 +82,42 @@ it('finds a student with everything, a company person, a deleted account and nob
     await c.query('ROLLBACK')
     // The rows that were rolled back stay in the tables until a vacuum, and perf.accounts.test.ts then read 95 pages of them.
     for (const table of TABLES) await c.query(`VACUUM ${table}`)
+    c.release()
+  }
+})
+
+// Nothing deletes from the record, so it only grows: 100,000 rows here, far beyond what IEC will ever have.
+it('the list of the newest 50 exports and deletions, and writing one, stay within their page budgets', async () => {
+  const c = await payload.db.pool.connect()
+  try {
+    await c.query('BEGIN')
+    // Empty temporary copies hide the real tables, so nothing is left behind.
+    for (const t of ['users', 'privacy_log']) await c.query(`CREATE TEMP TABLE ${t} (LIKE public.${t} INCLUDING ALL)`)
+    await c.query(`INSERT INTO users (name, role, email) SELECT 'p' || g, 'admin', 'perf-' || g || '@test.invalid' FROM generate_series(1, 20) g`)
+    await c.query(`INSERT INTO privacy_log (user_id, action, format, account_id, reference) SELECT u.id, 'export', 'json', gen_random_uuid(), 'REQ-' || g FROM users u, generate_series(1, 5000) g`)
+    for (const t of ['users', 'privacy_log']) await c.query(`ANALYZE ${t}`)
+    const dialect = new PgDialect()
+    const measured: { pages: number; ms: number }[] = []
+    const db = {
+      execute: async (query: SQL) => {
+        const { sql: text, params } = dialect.sqlToQuery(query)
+        const [plan] = (await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, params)).rows[0]['QUERY PLAN']
+        measured.push({ pages: ['Shared Hit', 'Shared Read', 'Local Hit', 'Local Read'].reduce((n, kind) => n + plan.Plan[`${kind} Blocks`], 0), ms: plan['Execution Time'] })
+        return c.query(text, params)
+      },
+    } as unknown as Db
+    const [{ id: by }] = (await c.query('SELECT id FROM users LIMIT 1')).rows
+    const write = logPrivacy({ by, reference: 'REQ-014', account: by, action: 'delete' })
+    await db.execute(write) // the first one warms the catalog
+    await db.execute(write)
+    const rows = await privacyLogOf(db)
+    expect([rows.length, rows[0].reference, rows[0].by]).toEqual([50, 'REQ-014', 'p1'])
+    const [, written, list] = measured
+    expect(written.pages, JSON.stringify(measured)).toBeLessThanOrEqual(10)
+    expect(list.pages, JSON.stringify(measured)).toBeLessThanOrEqual(60) // 43 on 21 Dec 2026; the whole table is over 1,000
+    expect(list.ms, JSON.stringify(measured)).toBeLessThan(50)
+  } finally {
+    await c.query('ROLLBACK')
     c.release()
   }
 })

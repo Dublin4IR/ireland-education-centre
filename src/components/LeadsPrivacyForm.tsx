@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useRef, useState, type ReactNode } from 'react'
 import type { findPerson } from '../leads/person'
 
@@ -76,12 +77,14 @@ const WhatHappens = ({ found }: { found: Found }) => {
 // Plain form: labels, buttons, keyboard only. Each step asks the server, which checks Admin and 2-step again. Nothing
 // typed here goes into a URL, and nothing is logged by this page.
 export const LeadsPrivacyForm = () => {
+  const router = useRouter() // refresh() brings the new line into the list below, and keeps what is typed here
   const [email, setEmail] = useState('')
   const [came, setCame] = useState(false)
   // The rows shown belong to the address they were found for, kept with them. Export and delete use that address, never
   // what is in the box now.
   const [found, setFound] = useState<(Found & { email: string }) | null>(null)
   const [typedAgain, setTypedAgain] = useState('')
+  const [reference, setReference] = useState('') // of this request: emptied with the result, so it never goes with another person
   const [asking, setAsking] = useState<'account' | 'leads' | null>(null) // the second step of a delete
   const [message, setMessage] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null)
   const [busy, setBusy] = useState(false) // from the click until the answer: the whole form is locked
@@ -118,6 +121,7 @@ export const LeadsPrivacyForm = () => {
   }
   const reset = () => {
     setFound(null)
+    setReference('')
     ask(null)
   }
   const find = async (event: { preventDefault: () => void }) => {
@@ -131,22 +135,25 @@ export const LeadsPrivacyForm = () => {
     if (!body.account && !body.caseRecords.length && !body.companyInvites && !body.quoteRequests.length && !body.signups.length) setMessage({ kind: 'status', text: 'Nothing is held for that address.' })
   }
   const exportAs = async (format: 'json' | 'pdf') => {
-    const file = found && came && (await call(PERSON, 'export', found.email, { format }, (res) => res.blob()))
+    const file = found && came && (await call(PERSON, 'export', found.email, { format, reference }, (res) => res.blob()))
     if (!file) return
     save(file, format)
+    router.refresh()
     setMessage({ kind: 'status', text: 'The file was downloaded. IEC keeps no copy: send it to the person, then delete it from this computer.' })
   }
   const eraseLeads = async () => {
-    const body = found && came && (await call(LEADS, 'delete', found.email, {}, (res) => res.json()))
+    const body = found && came && (await call(LEADS, 'delete', found.email, { reference }, (res) => res.json()))
     if (!body) return
     reset()
+    router.refresh()
     setMessage({ kind: 'status', text: `Deleted ${body.deleted.quoteRequests} quote request(s) and ${body.deleted.signups} sign-up(s). This cannot be undone.` })
   }
   const eraseAccount = async (event: { preventDefault: () => void }) => {
     event.preventDefault()
-    const body = found?.account && came && (await call(PERSON, 'delete', found.email, { account: found.account.id, emailConfirmed: found.account.emailConfirmed, createdAt: found.account.createdAt, typedAgain }, (res) => res.json()))
+    const body = found?.account && came && (await call(PERSON, 'delete', found.email, { account: found.account.id, emailConfirmed: found.account.emailConfirmed, createdAt: found.account.createdAt, typedAgain, reference }, (res) => res.json()))
     if (!body) return
     reset()
+    router.refresh()
     setMessage({ kind: 'status', text: 'The account was deleted. This cannot be undone. Search again to see what stays.' })
   }
   const account = found?.account
@@ -179,6 +186,13 @@ export const LeadsPrivacyForm = () => {
       {anything && (
         <section aria-labelledby="privacy-found">
           <h2 id="privacy-found">What is held for {found.email}</h2>
+          <p>
+            <label htmlFor="privacy-reference">Request reference, needed to export or delete</label>
+            <br />
+            <input id="privacy-reference" name="reference" type="text" required autoComplete="off" aria-describedby="privacy-reference-hint" value={reference} disabled={busy} onChange={(e) => setReference(e.target.value)} />
+            <br />
+            <small id="privacy-reference-hint">The number you gave this request. Not a name or an email address.</small>
+          </p>
           <p>
             <button type="button" disabled={busy} onClick={() => exportAs('json')}>
               Export as JSON

@@ -347,10 +347,10 @@ describe('the staff screens that read leads, by role', () => {
     const bodies = { find: [200, {}], export: [200, { format: 'json' }], delete: [409, { account: crypto.randomUUID(), emailConfirmed: true, createdAt: '2026-01-01T00:00:00.000Z', typedAgain: email }] } as const // 409: there is no such account
     for (const [action, [ok, more]] of Object.entries(bodies)) {
       for (const who of WHO) {
-        const res = await caller[who].send('POST', '/leads/privacy/person', { action, email, requestCameFromThisAddress: true, ...more })
+        const res = await caller[who].send('POST', '/leads/privacy/person', { action, email, requestCameFromThisAddress: true, reference: 'REQ-014', ...more })
         expect([action, who, res.status]).toEqual([action, who, who === 'admin' ? ok : 403])
       }
-      expect((await caller.admin.send('POST', '/leads/privacy/person', { action, email, ...more })).status, action).toBe(400)
+      expect((await caller.admin.send('POST', '/leads/privacy/person', { action, email, reference: 'REQ-014', ...more })).status, action).toBe(400)
     }
   })
 

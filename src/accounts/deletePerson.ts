@@ -11,8 +11,9 @@ import { notKeptByCompany } from '../leads/data'
 // The row is locked first, so nothing new can be attached to it meanwhile. `hash`: only while this is still the stored
 // password. `onlyIf`: only while this is true of the `accounts` row (the unused-accounts job). It is asked in a statement of its
 // own after the lock: in the locking one, the person's applications would be read as they were before the wait.
+// `log`: a row that must be there exactly when the delete is; written last, in the same transaction.
 // Returns false when nothing was deleted.
-export const deletePerson = async (payload: Payload, id: string, { hash = null, onlyIf }: { hash?: string | null; onlyIf?: SQL } = {}): Promise<boolean> => {
+export const deletePerson = async (payload: Payload, id: string, { hash = null, onlyIf, log }: { hash?: string | null; onlyIf?: SQL; log?: SQL } = {}): Promise<boolean> => {
   const done = await payload.db.drizzle.transaction(async (tx) => {
     const { rowCount } = await tx.execute(sql`SELECT id FROM accounts WHERE id = ${id} AND (${hash}::varchar IS NULL OR hash = ${hash}) FOR UPDATE`)
     if (!rowCount) return null
@@ -55,6 +56,7 @@ export const deletePerson = async (payload: Payload, id: string, { hash = null, 
     // can act only on their own files, so each line they wrote as actor has them as its student too.
     await tx.execute(sql`UPDATE document_access_log SET actor_account_id = NULL, student_id = NULL WHERE student_id = ${id}`)
     await tx.execute(sql`DELETE FROM accounts WHERE id = ${id}`) // its sessions go with it
+    if (log) await tx.execute(log)
     return { bookings, files }
   })
   if (!done) return false

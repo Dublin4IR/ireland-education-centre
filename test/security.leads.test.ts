@@ -247,7 +247,7 @@ describe('the counts screen (T1-21)', () => {
 
 describe('the privacy tool for someone with no account (T1-22)', () => {
   const ask = (who: Browser, email: string, action: string, more: object = {}) =>
-    who.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true, ...more })
+    who.send('POST', '/leads/privacy', { email, action, requestCameFromThisAddress: true, reference: 'REQ-014', ...more })
   const person = async () => {
     const email = newEmail()
     await api('POST', '/quote-requests/submit', quoteBody({ email, companyName: 'Erase Me Ltd' }))
