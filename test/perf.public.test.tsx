@@ -1,5 +1,7 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { statSync } from 'node:fs'
+import robots from '../src/app/robots'
 import { getCourse, listCourses, getSitemapRows } from '../src/site/data'
 import { go } from '../src/site/go'
 import { search } from '../src/site/search'
@@ -130,4 +132,12 @@ it('/go/<slug> stays within budget, uses the slug index, and counts the click', 
     { pages: 120, ms: 50, uses: [['short_links_slug_idx']] },
   )
   expect(plans.join(' ')).toContain('click_daily')
+})
+
+it('robots.txt asks the database nothing, and the site icon stays small', () => {
+  const query = vi.spyOn(payload.db.pool, 'query')
+  robots()
+  expect(query).not.toHaveBeenCalled()
+  query.mockRestore()
+  expect(statSync('src/app/favicon.ico').size).toBeLessThan(15 * 1024)
 })

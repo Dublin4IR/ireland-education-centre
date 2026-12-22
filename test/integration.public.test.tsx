@@ -1,6 +1,8 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GET as sitemap } from '../src/app/(frontend)/sitemap.xml/route'
+import robots from '../src/app/robots'
+import { allowed } from './robots.helpers'
 import { search } from '../src/site/search'
 import { getCourse, getPartner, getSitemapRows, listCourses } from '../src/site/data'
 import { parseCourseFilter } from '../src/site/rules'
@@ -71,6 +73,13 @@ describe('what a visitor can reach', () => {
     expect(xml).toContain(`/courses/${s.slug(s.live.partner)}/${s.slug(s.live.course)}</loc>`)
     for (const w of hiddenWords()) expect(xml, w).not.toContain(w)
     expect((await getSitemapRows()).courses).toContain(`${s.slug(s.live.partner)}/${s.slug(s.live.course)}`)
+  })
+
+  it('robots.txt lets a crawler open every address in the sitemap', async () => {
+    const xml = await (await sitemap()).text()
+    const paths = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => new URL(m[1]).pathname)
+    expect(paths).toContain(`/courses/${s.slug(s.live.partner)}/${s.slug(s.live.course)}`)
+    expect(paths.filter((p) => !allowed(robots().rules as { allow: string[]; disallow: string[] }, p))).toEqual([])
   })
 
   it('a hidden course has no page, and a hidden partner has none', async () => {

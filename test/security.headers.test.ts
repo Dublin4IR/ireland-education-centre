@@ -18,7 +18,7 @@ const directive = (value: string, name: string) => value.split('; ').find((d) =>
 afterEach(() => vi.unstubAllEnvs())
 
 describe('fixed headers (next.config.mjs)', () => {
-  it.each(['/', '/courses/a/b', '/admin', '/admin/login', '/api/users/me', '/go/x', '/api/go/x', '/account', '/no-such-page'])('%s', async (path) => {
+  it.each(['/', '/courses/a/b', '/admin', '/admin/login', '/api/users/me', '/go/x', '/api/go/x', '/account', '/no-such-page', '/robots.txt', '/favicon.ico'])('%s', async (path) => {
     const { headers } = await unstable_getResponseFromNextConfig({ url: `http://localhost:3000${path}`, nextConfig })
     expect(headers.get('x-content-type-options')).toBe('nosniff')
     expect(headers.get('x-frame-options')).toBe('DENY')
@@ -29,7 +29,7 @@ describe('fixed headers (next.config.mjs)', () => {
 })
 
 describe('Content-Security-Policy (src/proxy.ts)', () => {
-  it.each([['/', 200], ['/admin', 200], ['/account/sign-in', 200], ['/api/users/me', 200], ['/courses/', 308], ['/pages/%ZZ', 400]])('%s has one, whatever the answer', (path, status) => {
+  it.each([['/', 200], ['/admin', 200], ['/account/sign-in', 200], ['/api/users/me', 200], ['/courses/', 308], ['/pages/%ZZ', 400], ['/robots.txt', 200], ['/favicon.ico', 200]])('%s has one, whatever the answer', (path, status) => {
     const res = ask(path)
     expect(res.status).toBe(status)
     const value = csp(res)

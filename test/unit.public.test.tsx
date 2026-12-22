@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import robots from '../src/app/robots'
+import { siteUrl } from '../src/siteUrl'
+import { allowed } from './robots.helpers'
 import { CostCalculator } from '../src/site/CostCalculator'
 import { estimate, monthly } from '../src/site/cost'
 import type { CostRow } from '../src/site/data'
@@ -142,4 +145,14 @@ describe('rich text', () => {
 
 it('every pillar has its own line of text', () => {
   for (const n of ['1', '2', '3', '4', '5']) expect(text.pillar[n]).toBeTruthy()
+})
+
+describe('robots.txt', () => {
+  const { rules, sitemap } = robots()
+  const all = rules as { allow: string[]; disallow: string[] }
+  it('names one sitemap, on the site\'s own address', () => expect(sitemap).toBe(`${siteUrl}/sitemap.xml`))
+  it.each(['/', '/courses', '/search', '/api/media/file/logo.png', '/account', '/account/sign-in', '/admin', '/admin/login'])('may open %s', (p) => expect(allowed(all, p)).toBe(true))
+  it.each(['/api/users/me', '/api/search?q=a', '/api/media', '/go/x', '/search?q=a', '/search?page=2'])('may not open %s', (p) => expect(allowed(all, p)).toBe(false))
+  // A crawler must be able to open these to see their noindex.
+  it('does not list the account or admin pages', () => expect([...all.allow, ...all.disallow].filter((r) => /account|admin/.test(r))).toEqual([]))
 })
