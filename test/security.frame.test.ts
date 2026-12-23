@@ -38,6 +38,7 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   listApplications: row('students and case staff', 'security.applications.test.ts'), listStatuses: row('students', 'security.applications.test.ts'),
   startApplication: row('students', 'security.applications.test.ts'), readApplication: row('students and case staff', 'security.applications.test.ts'),
   saveAnswers: row('students', 'security.applications.test.ts'), sendApplication: row('students', 'security.applications.test.ts'), deleteApplication: row('students', 'security.applications.test.ts'),
+  staffForgotPassword: row('public', 'security.staffForgot.test.ts'),
   resetStaffTwoStep: row('admin', 'security.sweep.test.tsx'), startJob: row('cron', 'security.sweep.test.tsx'), // refused to every person
   confirmStoppedRun: row('admin', 'security.stoppedRuns.test.ts'),
   listFreeSlots: row('students', 'security.portal.test.ts'), listMyBookings: row('students', 'security.portal.test.ts'), bookSlot: row('students', 'security.portal.test.ts'),

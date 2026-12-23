@@ -294,7 +294,7 @@
           "Student accounts"
         ],
         "summary": "Ask for a password reset link",
-        "description": "The link works for 1 hour. An account that is not confirmed yet gets the confirmation link instead. At most one email per 15 seconds per account.",
+        "description": "The link works for 1 hour. At most one reset email per 15 seconds per account. An account that is not confirmed yet gets the confirmation link instead, which only the hourly limit holds back.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -2232,6 +2232,79 @@
           },
           "415": {
             "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/users/forgot-password": {
+      "post": {
+        "operationId": "staffForgotPassword",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Ask for a staff password reset link",
+        "description": "The link works for 1 hour. At most one email per 15 seconds per person.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "examples": [
+                      "staff@example.com"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "_payload"
+                ],
+                "properties": {
+                  "_payload": {
+                    "type": "string",
+                    "description": "The same object as JSON text. The admin screen sends it this way."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same message, so the answer never says whether the address belongs to a staff member.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body cannot be read, or the email address is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }

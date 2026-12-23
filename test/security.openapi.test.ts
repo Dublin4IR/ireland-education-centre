@@ -92,7 +92,7 @@ describe('the file and the code list the same endpoints', () => {
 })
 
 describe('security', () => {
-  const PUBLIC = ['acceptCompanyInvite', 'confirmEmail', 'confirmEmailChange', 'confirmSignup', 'forgotPassword', 'goToPartner', 'requestQuote', 'resendConfirmation', 'resetPassword', 'searchSite', 'signIn', 'signUp', 'subscribeNotify', 'unsubscribeSignup']
+  const PUBLIC = ['acceptCompanyInvite', 'confirmEmail', 'confirmEmailChange', 'confirmSignup', 'forgotPassword', 'goToPartner', 'requestQuote', 'resendConfirmation', 'resetPassword', 'searchSite', 'signIn', 'signUp', 'staffForgotPassword', 'subscribeNotify', 'unsubscribeSignup']
 
   it('only these need no login', () => {
     const open = operations.filter(({ operation }) => !(operation as unknown as { security: unknown[] }).security.length)
@@ -119,7 +119,8 @@ describe('security', () => {
 
 describe('bodies', () => {
   // Payload's own routes read the body another way.
-  const PAYLOADS = ['signIn', 'resetPassword', 'updateAccount', 'createDocument', 'documentUploadLink'] // the last also takes text/plain: Payload's admin sends it so
+  const PAYLOADS = ['signIn', 'resetPassword', 'updateAccount', 'createDocument', 'documentUploadLink', // the last also takes text/plain: Payload's admin sends it so
+    'staffForgotPassword'] // ours, but it also takes the form of Payload's admin screen: test/security.staffForgot.test.ts
 
   it('every endpoint of ours that takes a body takes only a JSON object', async () => {
     const { cookie } = await signedIn(payload)

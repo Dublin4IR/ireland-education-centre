@@ -1,6 +1,6 @@
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import path from 'path'
-import { buildConfig, type Access } from 'payload'
+import { buildConfig, type Access, type CheckboxField } from 'payload'
 import { payloadTotp } from 'payload-totp'
 import { fileURLToPath } from 'url'
 import { denyAll, isStaff } from './access'
@@ -81,7 +81,7 @@ const config = buildConfig({
       push: false, // schema changes only through migrations
       migrationDir: path.resolve(dirname, 'migrations'),
       afterSchemaInit: [factChecks, staffTables, addFormRate, savedItemChecks, applicationChecks, slotIndexes, messageChecks, quoteIndexes, signupIndexes, publicTables, companyIndexes, documentChecks, stoppedRunsTable],
-      pool: { connectionString: env('DATABASE_URL') },
+      pool: { connectionString: env('DATABASE_URL'), connectionTimeoutMillis: 25_000 }, // an error, not an endless wait; not shorter: stalled image uploads hold every connection for about 20 seconds
     }),
   ),
   plugins: [
@@ -121,6 +121,20 @@ export default config.then((c) => {
   }
   for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
   bindTotpToSession(own('users'))
+  // payload-totp's own hook reads without `req`: a second connection, while a save holds the first. Enough saves at once
+  // then wait for each other for good.
+  const hasTotp = own('users').fields.find((f): f is CheckboxField => 'name' in f && f.name === 'hasTotp')
+  if (!hasTotp) throw new Error('payload-totp field hasTotp not found')
+  hasTotp.hooks = {
+    afterRead: [
+      async ({ data, req }) =>
+        !!data?.id &&
+        !!(await req.payload.db.findOne<{ id: string; totpSecret?: string | null }>({ collection: 'users', req, where: { id: { equals: data.id } }, select: { totpSecret: true } }))?.totpSecret,
+    ],
+  }
+  // Payload marks its 15 seconds between reset emails on a second connection too: `mayReset` does it instead.
+  // Not in the collection files: 0 there removes the column.
+  for (const { auth } of [own('users'), own('accounts')]) auth.forgotPassword = { ...auth.forgotPassword, minRequestInterval: 0 }
   guardUploadLink(c.endpoints as never)
   keepCreatesOffStorage(own('student-documents') as never)
   return c

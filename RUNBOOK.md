@@ -63,6 +63,9 @@ different made-up `x-vercel-forwarded-for` each time. The 11th must answer 429.
 Forms that take an email (sign-up, resend, forgot password, change email) answer first and work after. If someone says
 no email came, look in the log for `work after the answer failed`.
 
+The staff "Forgot password" screen says "Email sent" even when none was: at most one goes out per person per 15 seconds, and
+after 10 tries in an hour from one address (one office) none does until the next hour.
+
 The form limit is 10 calls an hour per address and form. To clear it: `DELETE FROM form_rate;`
 
 **Download my data** (`POST /api/accounts/export`) makes its PDF with Typst and the fonts in `src/accounts/fonts`: Latin,
@@ -95,6 +98,13 @@ Advisers and Admins work at `/admin/collections/consultation-slots` and `/admin/
 - **Emails** hold the time at most, never the Meet link or the message. A student's message emails every active Adviser
   (the Admins if there is none), at most once per student per clock hour while messages wait.
 - **Limits:** 5 booking tries and 30 messages an hour per student (cancelling is never refused), 5,000 characters a message.
+
+## No free connection
+
+`timeout exceeded when trying to connect` in the log: all 10 database connections were busy for 25 seconds, so that request
+got an error. Now and then in a rush: try again. If it keeps coming, redeploy to clear it, then look for a slow query, or
+for code that asks the database without `req` inside a save (that takes a second connection). A sign-in can wait twice, 50
+seconds. Emails promised in that time are lost (`work after the answer failed`): ask the person to try again.
 
 ## Scheduled jobs
 
@@ -236,7 +246,8 @@ What to know:
   cache), but the file stays in the bucket. Only a log line, `Storage failed: ...`, tells. Look for the file in the bucket
   and delete it there by hand.
 - **If Supabase takes the request but does not answer, an upload fails after about 20 seconds**, and later when more than
-  10 run at once (13 at once: up to 40 seconds). A new upload leaves no image row. Wait and try again, do not press Save
+  10 run at once (13 at once: up to 40 seconds). Visitors' pages then wait too, up to about 20 seconds; with more than 20
+  uploads some requests fail (see "No free connection"). A new upload leaves no image row. Wait and try again, do not press Save
   repeatedly. After a failed replace the old image is normally still there; if Supabase had already removed it, visitors
   see a broken picture until the image is replaced again. A file that Supabase finished too late can stay in the bucket
   without a row.
@@ -399,7 +410,7 @@ The Part B budgets (document open, student home, slot booking) belong to their o
 
 ## Not set up yet
 
-Set up: the Vercel project and the Supabase project (Free plan, see Backups). Not set up yet:
+Set up: the Vercel project, the Supabase project (Free plan, see Backups) and the image bucket with its settings (live
+since 23 December 2026, see "Images"). Not set up yet:
 - Sentry (errors and alerts).
 - Resend (email: until then the confirmation and alert emails are only logged).
-- File storage for images: the code is ready, the bucket and its settings are not made yet (see "Images").
