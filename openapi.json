@@ -1296,7 +1296,7 @@
             "$ref": "#/components/responses/NotJson"
           }
         },
-        "description": "Students and company people. Saved items, bookings, messages and unsent applications go, and so does the person's place in each company. Of each sent application a short record stays (name, email, course, dates, outcome) until the legal period ends; an open one is closed as withdrawn. The last company admin is not refused. A company's quote requests stay while someone is still in it; after that they are kept only as long as any quote request."
+        "description": "Students and company people. Saved items, bookings, messages and unsent applications go, and so does the person's place in each company. Of each sent application a short record (name, email, course, dates, outcome) and any enrolment proof stay until the legal period ends; an open one is closed as withdrawn. The last company admin is not refused. A company's quote requests stay while someone is still in it; after that they are kept only as long as any quote request."
       }
     },
     "/saved-items": {
@@ -4362,7 +4362,7 @@
           "Leads"
         ],
         "summary": "Find, export or delete a person by email address, with or without an account",
-        "description": "For the staff privacy screen. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. `delete` removes the account and everything tied to it. Short records of sent applications and enrolment proof added by staff stay for the legal period. Quote requests and sign-ups alone are deleted with `/leads/privacy`. Each call writes one server log line with the action, the staff id and the account id. Each export and delete is also kept in the record of privacy requests, which the staff privacy screen lists: who, when, the reference and the account id. If that record cannot be written, nothing is deleted and no file is sent.",
+        "description": "For the staff privacy screen. Admin only, after 2-step. `requestCameFromThisAddress` is the Admin's tick that the request came from that very address; without it nothing is shown or deleted. `delete` removes the account and everything tied to it. Short records of sent applications and their enrolment proof stay for the legal period. Quote requests and sign-ups alone are deleted with `/leads/privacy`. Each call writes one server log line with the action, the staff id and the account id. Each export and delete is also kept in the record of privacy requests, which the staff privacy screen lists: who, when, the reference and the account id. If that record cannot be written, nothing is deleted and no file is sent.",
         "security": [
           {
             "login": [],
@@ -7581,7 +7581,7 @@
                 },
                 "stays": {
                   "type": "boolean",
-                  "description": "Enrolment proof that IEC staff added: it outlives the account."
+                  "description": "Enrolment proof of a sent application: it outlives the account."
                 },
                 "addedBy": {
                   "enum": [

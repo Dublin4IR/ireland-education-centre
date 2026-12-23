@@ -79,7 +79,7 @@ export const emails = {
     html: page(
       hello(name),
       'Your account, your saved courses, your bookings and messages, any applications you had not sent, and any quote requests and sign-ups for news made with this email address were deleted, as asked.',
-      'Applications that were still open are withdrawn. Of each application you did send, we keep a short record (name, email, course, dates and outcome) until the legal period ends.',
+      'Applications that were still open are withdrawn. Of each application you did send, we keep a short record (name, email, course, dates and outcome) and any proof of enrolment until the legal period ends.',
       'If it was not you, contact us.',
     ),
   }),
@@ -90,7 +90,7 @@ export const emails = {
       hello(name),
       `You have not signed in to your account for a long time. We do not keep accounts that nobody uses, so we delete it, with everything in it, unless you sign in before ${longDay.format(until)}.`,
       `To keep it, sign in: ${link('sign-in')}. If you forgot your password, choose a new one: ${link('forgot-password')}`,
-      'If you do not need it any more, you do not have to do anything. Of applications you sent, we keep a short record until the legal period ends.',
+      'If you do not need it any more, you do not have to do anything. Of applications you sent, we keep a short record and any proof of enrolment until the legal period ends.',
     ),
   }),
   companyAccountDeleted: (name: string) => ({

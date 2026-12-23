@@ -63,7 +63,7 @@ const WhatHappens = ({ found }: { found: Found }) => {
       <List
         of={[
           sent > 0 && `A short record of ${sent} sent application(s): name, email, course, dates and outcome, ${UNTIL}. ${n.openApplications} still open will be closed as withdrawn.`,
-          kept > 0 && `${kept} proof(s) of enrolment that IEC staff added, ${UNTIL}.`,
+          kept > 0 && `${kept} proof(s) of enrolment, ${UNTIL}.`,
           !withLeads && found.quoteRequests.length + found.signups.length > 0 && `Quote requests and sign-ups with this address${kind === 'student' ? ', because nobody confirmed that the account belongs to it' : ''}. They have their own button above.`,
           withLeads && quotesStay > 0 && `${quotesStay} quote request(s) that became a company.`,
           ...companies.map(leaves),
