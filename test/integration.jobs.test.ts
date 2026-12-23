@@ -4,7 +4,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { overdueFacts } from '../src/jobs/overdueFacts'
 import { api, fakeMail, newAccount, row, signIn } from './accounts.helpers'
 import { op, publish, uid } from './facts.helpers'
+import { objects } from './fakeS3'
 import { newStaff, payloadInstance } from './helpers'
+import { clean, newCase, newPerson, noAdapter } from './retention.helpers'
 
 const SECRET = 'fake-cron-secret-1234'
 let payload: Payload
@@ -102,6 +104,67 @@ it('unconfirmed-accounts deletes only students unconfirmed for 30 days, with the
   for (const { email, id } of kept) {
     expect(await row(payload, email)).toBeDefined()
     expect((await query('SELECT 1 FROM signin_log WHERE account_id = $1', [id])).length).toBeGreaterThan(0)
+  }
+})
+
+// A finished job leaves no row, so this line is the only place that says how much went.
+it('every clean-up logs how many it removed on one line, also when that is none, and nothing else', async () => {
+  const jobs = ['clear-old-logs', 'delete-old-leads', 'delete-old-papers', 'delete-old-cases', 'unused-accounts', 'empty-companies', 'unconfirmed-accounts', 'orphan-files']
+  const months = (n: number) => new Date(Date.now() - n * 31 * 86_400_000).toISOString()
+  const info = vi.spyOn(payload.logger, 'info')
+  const night = async () => {
+    info.mockClear()
+    for (const job of jobs) expect((await start(job)).status, job).toBe(200)
+    return info.mock.calls.map(([line]) => line as unknown).filter((line) => typeof line === 'string' && line.startsWith('clean-up finished'))
+  }
+  ;(payload.email as { name: string }).name = 'fake' // with no adapter the unused-accounts job does nothing
+  try {
+    await clean(payload)
+    await night() // what other test files left
+
+    await query(`INSERT INTO form_rate SELECT 'count-' || g, now() - interval '2 days', 1 FROM generate_series(1, 4) g`)
+    await query(`INSERT INTO signin_log (at, success) SELECT now() - interval '3 years', false FROM generate_series(1, 3) g`)
+    await query(`INSERT INTO document_access_log (document_id, student_id, action, at) SELECT gen_random_uuid(), gen_random_uuid(), 'delete', now() - interval '3 years' FROM generate_series(1, 2) g`)
+    await query(`INSERT INTO quote_requests (company_name, contact_name, email, topic, created_at) SELECT 'Retention count', 'c', 'count@test.invalid', 'Other', now() - interval '3 years' FROM generate_series(1, 2) g`)
+    await query(`INSERT INTO signups (email, pillar, is_adult, unsubscribe_token_hash, created_at) VALUES ($1, '5', true, $1, now() - interval '3 years')`, [`${uid()}@test.invalid`])
+    const [{ id: company }] = await query(`INSERT INTO companies (name) VALUES ('Retention count') RETURNING id`)
+    await query(`INSERT INTO company_members (company_id, member_role, invite_email, invite_token_hash, invite_expires_at) VALUES ($1, 'member', $2, $2, now() - interval '9 days')`, [company, `${uid()}@test.invalid`])
+    for (const closed of [months(14), months(14)]) await newCase(payload, { closed })
+    await newCase(payload, { closed: months(80), papersDeleted: months(60) })
+    await newPerson(payload, { lastSignin: months(30) }) // to warn
+    for (const deleteAfter of [months(1), months(1)]) await newPerson(payload, { lastSignin: months(30), warned: months(2), deleteAfter })
+    await query(`INSERT INTO companies (name, empty_since) SELECT 'Retention count ' || g, now() - interval '2 years' FROM generate_series(1, 3) g`)
+    // Three sign-in tries of one person: the count is people, not log lines.
+    const { id: unconfirmed } = await newPerson(payload, { verified: false, created: months(2) })
+    await query('INSERT INTO signin_log (account_id, success) SELECT $1, false FROM generate_series(1, 3)', [unconfirmed])
+    objects.set(`docs/${uid()}/${uid()}.pdf`, { body: Buffer.from('%PDF-'), type: 'application/pdf', tags: {}, modified: new Date(Date.now() - 25 * 3600_000) })
+
+    expect(await night()).toEqual([
+      'clean-up finished: clear-old-logs {"formCounters":4,"signinLog":3,"fileLog":2}',
+      'clean-up finished: delete-old-leads {"expiredInvites":1}',
+      'clean-up finished: delete-old-leads {"quoteRequests":2,"signups":1}',
+      'clean-up finished: delete-old-papers {"papers":2}',
+      'clean-up finished: delete-old-cases {"cases":1}',
+      'clean-up finished: unused-accounts {"warnings":1,"unusedAccounts":2}',
+      'clean-up finished: empty-companies {"companies":3}',
+      'clean-up finished: unconfirmed-accounts {"unconfirmed":1}',
+      'clean-up finished: orphan-files {"files":1}',
+    ])
+    expect(await night()).toEqual([
+      'clean-up finished: clear-old-logs {"formCounters":0,"signinLog":0,"fileLog":0}',
+      'clean-up finished: delete-old-leads {"expiredInvites":0}',
+      'clean-up finished: delete-old-leads {"quoteRequests":0,"signups":0}',
+      'clean-up finished: delete-old-papers {"papers":0}',
+      'clean-up finished: delete-old-cases {"cases":0}',
+      'clean-up finished: unused-accounts {"warnings":0,"unusedAccounts":0}',
+      'clean-up finished: empty-companies {"companies":0}',
+      'clean-up finished: unconfirmed-accounts {"unconfirmed":0}',
+      'clean-up finished: orphan-files {"files":0}',
+    ])
+  } finally {
+    info.mockRestore()
+    noAdapter(payload)
+    await clean(payload)
   }
 })
 

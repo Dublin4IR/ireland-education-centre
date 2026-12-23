@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, GetObjectTaggingCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { sql } from '@payloadcms/db-postgres'
 import type { Payload, TaskConfig } from 'payload'
+import { logCleanUp } from '../jobs/cleanUp'
 import { documentsOn, keyOf, MAX_BYTES, PREFIX, s3, settings, type FileKey } from './storage'
 
 // Doc 06 section 5 and C11. Both do nothing while uploads are off.
@@ -101,7 +102,7 @@ export const orphanFiles: TaskConfig<'orphan-files'> = {
   slug: 'orphan-files',
   retries: 2,
   handler: async ({ req: { payload } }) => {
-    await removeOrphans(payload)
+    logCleanUp(payload, 'orphan-files', { files: await removeOrphans(payload) })
     return { output: {} }
   },
 }

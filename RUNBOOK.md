@@ -136,6 +136,11 @@ deployment. On preview branches schedules are off until someone turns them on.
   refused or given up, or a delete whose storage call failed).
 - `run-queued-jobs`, every 5 minutes: tries failed jobs again, up to 2 more times.
 
+**How much a clean-up removed:** search the Vercel logs for `clean-up finished`. Each run writes one line with the job and its
+counts, also when they are 0, such as `clean-up finished: delete-old-papers {"papers":0}` (the leads job writes a second one, for
+expired invites). No names or addresses. No line means the run was stopped or failed, and its
+error line says why. The database keeps no count of a run that went well.
+
 To start one by hand: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/jobs/clear-old-logs`.
 A job that failed for good stays in the table `payload_jobs` with its error. Vercel does not retry a missed run: a
 missed clean-up is caught the next night, a missed Monday email has to be started by hand.
