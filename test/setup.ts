@@ -1,3 +1,4 @@
+import { useFakeImages } from './fakeImages'
 import { useFakeS3 } from './fakeS3'
 import net from 'node:net'
 import os from 'node:os'
@@ -8,6 +9,8 @@ if (!process.env.DATABASE_URL) process.loadEnvFile('.env.example')
 
 // Student documents go to a fake S3 on loopback (test/fakeS3.ts); test/security.documentsOff.test.ts clears this again.
 await useFakeS3()
+// Images go to a fake Supabase bucket (test/fakeImages.ts); the imagesOff, imagesHalfSet and imagesDisk files clear or change this.
+await useFakeImages()
 
 // Uploaded test files stay out of the repo; the media test removes this folder.
 process.env.MEDIA_DIR = path.join(os.tmpdir(), `iec-media-test-${process.pid}`)

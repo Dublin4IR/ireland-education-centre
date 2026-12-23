@@ -16,6 +16,7 @@ const { documentsOn } = await import('../src/documents/storage')
 const { htmlOf, studentBrowser } = await import('./accountPages.helpers')
 const { offering, staffBrowser } = await import('./applications.helpers')
 const { PDF, randomName, raw } = await import('./documents.helpers')
+const { images, imageRequests } = await import('./fakeImages')
 const { seen } = await import('./fakeS3')
 const { payloadInstance } = await import('./helpers')
 const { text } = await import('../src/app/(frontend)/account/_lib/text')
@@ -65,5 +66,6 @@ it('uploads are off: the page says so, and the link, the create, the delete and 
   expect(await q(`SELECT 1 FROM student_documents WHERE student_id = $1 AND filename <> $2`, [s.id, filename])).toEqual([])
   expect(await q(`SELECT 1 FROM document_access_log WHERE student_id = $1`, [s.id])).toEqual([])
   expect(seen).toEqual([]) // no storage was asked
+  expect([imageRequests, [...images.keys()]]).toEqual([[], []]) // nor the bucket of public images, which is set up here
   for (const dir of [process.env.MEDIA_DIR!, path.resolve('student-documents'), path.resolve('public/student-documents')]) expect(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.pdf')) : [], dir).toEqual([])
 })

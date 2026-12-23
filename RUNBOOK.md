@@ -182,6 +182,79 @@ until the application is sent; after that only staff. Every upload, opening and 
 application closes (M11). To try it locally: `node test/fakeS3.ts 9090` and the four settings plus
 `DOCS_S3_ENDPOINT=http://127.0.0.1:9090` in `.env.local`; the fake marks nothing clean by itself.
 
+## Images (logos and page pictures)
+
+Partner logos and page pictures uploaded in `/admin` are kept in a private Supabase Storage bucket and served from our own
+address, `/api/media/file/<name>`. On Vercel, until the five settings below are there, uploading an image answers "not set
+up". A laptop without them keeps images on its own disk. Supabase and Vercel facts below were read on their sites on
+23 December 2026.
+
+To switch on, once, in this order:
+
+1. **Migration first.** From a checkout of the branch that holds this code (from `main` it finds nothing to do), run
+   `npm run migrate` against the live database: set `DATABASE_URL` as in step 6 of "Restore test" (typed without echo),
+   with the live address, then `unset DATABASE_URL`. Do it **before** auto-merge is switched on for the pull request, which
+   merges by itself once its checks are green. The new code without the migration breaks the partner pages, while the
+   present site works on the migrated database (both tried on 23 December 2026).
+2. **Bucket.** In the IEC Supabase project (region `eu-central-1`): Storage, "New bucket". Private (public off, which is
+   the default), file size limit 4 MB, allowed types `image/png`, `image/jpeg`, `image/webp`. Add **no** access policies
+   (supabase.com/docs/guides/storage/buckets/fundamentals and .../creating-buckets). The dashboard counts 4 MB as
+   4 x 1024 x 1024 bytes, the same as the app (github.com/supabase/supabase, `StorageSettings.utils.ts`).
+3. **Key.** In the project's Storage settings, make an S3 access key. Copy the access key ID, the secret, and the
+   endpoint and region shown for S3. The endpoint looks like `https://<project ref>.storage.supabase.co/storage/v1/s3`
+   (supabase.com/docs/guides/storage/s3/authentication).
+4. **Vercel.** Add these five, environment **Production only**, type Secret (called Sensitive before;
+   vercel.com/docs/environment-variables/sensitive-environment-variables): `MEDIA_S3_BUCKET`, `MEDIA_S3_REGION`,
+   `MEDIA_S3_ENDPOINT`, `MEDIA_S3_ACCESS_KEY_ID`, `MEDIA_S3_SECRET_ACCESS_KEY`. Then redeploy: a deployment keeps the
+   old values (vercel.com/docs/environment-variables).
+
+Then check it:
+
+1. In `/admin` (Editor or Admin with 2-step), upload a test logo. The file shows in the bucket in the Supabase dashboard.
+2. Signed out, ask for its address twice: `curl -s -D - -o /dev/null https://<site>/api/media/file/<name>`. Both answer
+   200; the second should say `x-vercel-cache: HIT` (vercel.com/docs/headers/response-headers).
+3. Redeploy and ask again: still 200. A new deployment starts with an empty cache for these, so this one comes from the
+   bucket (vercel.com/docs/caching/cdn-cache/purge).
+4. As an Admin, delete the test logo in `/admin`. The file must be gone from the bucket.
+
+**To undo:** remove the five settings in Vercel and redeploy. Uploads are refused again. Partner pages still keep the
+picture's place for images already uploaded, so **visitors see a broken picture** (opening one answers 500, which is not
+cached). The files stay in the bucket, and show again when the settings are back. To remove it for good, delete the images
+in `/admin` first, then the settings, the key and the bucket.
+
+**To change the key:** make a new key in Supabase, put its two values in Vercel, redeploy, upload a test image, then delete
+the old key in Supabase. If a key has leaked, delete it first: images stop working until the new one is deployed.
+
+What to know:
+- **The key opens every bucket of that project and skips row access rules**
+  (supabase.com/docs/guides/storage/s3/authentication). It is for the server only: never on Preview, never on a laptop,
+  never in the repository. So previews show no uploaded images and refuse uploads.
+- A replaced or deleted image can still open at its old address for up to a day, from the cache. The page changes at once.
+  If it must go now, redeploy, or purge the cache: Vercel project, CDN, Caches, Purge cache, `*`
+  (vercel.com/docs/caching/cdn-cache/purge). A browser that already has it may keep it for an hour.
+- **If Supabase refuses a delete, the Admin still sees success.** The row is gone and the address answers 404 (after the
+  cache), but the file stays in the bucket. Only a log line, `Storage failed: ...`, tells. Look for the file in the bucket
+  and delete it there by hand.
+- **If Supabase takes the request but does not answer, an upload fails after about 20 seconds**, and later when more than
+  10 run at once (13 at once: up to 40 seconds). A new upload leaves no image row. Wait and try again, do not press Save
+  repeatedly. After a failed replace the old image is normally still there; if Supabase had already removed it, visitors
+  see a broken picture until the image is replaced again. A file that Supabase finished too late can stay in the bucket
+  without a row.
+- **Images are not backed up.** The monthly copy does not hold them, and Supabase's database backups do not include stored
+  files (supabase.com/docs/guides/platform/backups). **Keep the original files**, to upload again if the bucket is lost.
+- Free plan: 1 GB of file storage, 5 GB egress and 5 GB cached egress a month, 50 MB at most per file
+  (supabase.com/pricing). Staying over a limit can get the project restricted, after a notice
+  (supabase.com/docs/guides/platform/billing-faq); over the storage size, uploads and downloads then answer 402
+  (supabase.com/docs/guides/platform/manage-your-usage/storage-size). A free project that is paused serves no images
+  from the bucket.
+- **Someone can use up that egress on purpose.** Every different `?something` after an image address is a new cache entry
+  on Vercel (query strings are ignored for static files only, vercel.com/docs/caching/cdn-cache/purge), so each such
+  request reaches Supabase: about 1,280 requests for a 4 MB image are 5 GB, a month's free egress. The database shares
+  that quota, and going over it can restrict the whole organization (supabase.com/docs/guides/platform/billing-faq). A rate
+  limiting rule in Vercel's firewall on `/api/media/file/` limits this with no code: it is on all plans, counts per source
+  and per region, and Pro bills it by use at a regional price
+  (vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting). **That rule is NOT set up yet.**
+
 ## First data load
 
 For the **first** load only. Once the data is in, staff edit in `/admin`; do not use this again to change it. A partner or web address name that staff changed makes a **double** on a rerun, because rows are found by the name (partner by the web address made from its name, course by partner and title, offering by course, campus and intake).
@@ -329,5 +402,4 @@ The Part B budgets (document open, student home, slot booking) belong to their o
 Set up: the Vercel project and the Supabase project (Free plan, see Backups). Not set up yet:
 - Sentry (errors and alerts).
 - Resend (email: until then the confirmation and alert emails are only logged).
-- File storage for student documents.
-- The domain.
+- File storage for images: the code is ready, the bucket and its settings are not made yet (see "Images").

@@ -32,6 +32,7 @@ import { cappedCleanUps, confirmStoppedRun, stoppedRunsTable } from './jobs/stop
 import { countsEndpoint, privacyEndpoint } from './leads/endpoints'
 import { personPrivacyEndpoint } from './leads/person'
 import { logger } from './logger'
+import { imageStorage } from './media/storage'
 import { siteUrl } from './siteUrl'
 import { goEndpoint } from './site/go'
 import { searchEndpoint } from './site/search'
@@ -85,6 +86,7 @@ const config = buildConfig({
   ),
   plugins: [
     documentStorage,
+    imageStorage,
     payloadTotp({ collection: 'users', forceSetup: true, totp: { issuer: 'IEC' } }), // must stay last (G13)
   ],
 })
