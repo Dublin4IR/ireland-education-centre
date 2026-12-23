@@ -176,7 +176,7 @@ beforeAll(async () => {
   for (const p of [S, V]) {
     await q(`INSERT INTO signups (email, pillar, is_adult, marketing_consent, unsubscribe_token_hash) VALUES ($1, '5', true, false, $2)`, [p.email, crypto.randomUUID()])
   }
-  const [sSlot, vSlot] = [await newSlot(payload, adviser.id, undefined, S.id), await newSlot(payload, adviser.id, undefined, V.id)]
+  const [sSlot, vSlot] = [await newSlot(payload, adviser.id, undefined, S.id), await newSlot(payload, adviser.id, `now() + interval '2 days'`, V.id)]
   rows = {
     accounts: { a: S.id, b: V.id },
     applications: { a: sApp, b: vApp },
