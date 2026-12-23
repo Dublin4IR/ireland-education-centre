@@ -7,6 +7,7 @@ import type { Db } from '../consultations/slots'
 import { deleteOldLeads } from '../leads/data'
 import { leadEmails } from '../leads/emails'
 import { canUsePrivacyTool } from '../leads/rules'
+import { logCleanUp } from './cleanUp'
 import { RULES, TooManyToDelete, type Counts, type Kind } from './due'
 import { deleteEmptyCompanies, deleteOldCases, deleteOldPapers, deleteUnusedAccounts } from './retention'
 
@@ -51,6 +52,7 @@ export const runCleanUp = async (payload: Payload, job: CleanUp, allowed?: Count
   const db = payload.db.drizzle
   try {
     const done = await (run as Run)(payload, new Date(), allowed)
+    logCleanUp(payload, job, done)
     await db.execute(sql`DELETE FROM stopped_runs WHERE job = ${job} AND confirmed_at IS NULL`)
     return done
   } catch (error) {
@@ -76,7 +78,7 @@ export const cappedCleanUps = (Object.keys(CLEAN_UPS) as CleanUp[]).map(
     slug,
     retries: 0,
     handler: async ({ req: { payload } }) => {
-      if (slug === 'delete-old-leads') await deleteExpiredInvites(payload.db.drizzle)
+      if (slug === 'delete-old-leads') logCleanUp(payload, slug, { expiredInvites: await deleteExpiredInvites(payload.db.drizzle) })
       await runCleanUp(payload, slug)
       return { output: {} }
     },
