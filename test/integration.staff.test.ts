@@ -316,7 +316,17 @@ it('a failed query is logged without its values (a staff row holds the password 
   for (const entry of logged) {
     expect(inspect(entry, { depth: 10 })).not.toContain(secret)
     expect(inspect(entry, { depth: 10 })).toContain('Failed query')
+    expect(inspect(entry, { depth: 10 })).toContain('Postgres error 22P02') // the reason
   }
+})
+
+it('a database that does not answer, and an error of our own, are logged whole', async () => {
+  const logged: unknown[] = []
+  const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1'), { code: 'ECONNREFUSED', address: '127.0.0.1', port: 1 })
+  const own = new Error('something of ours')
+  for (const err of [refused, own]) (logger.options.hooks.logMethod as (args: unknown[], method: (...a: unknown[]) => void) => void).call({}, [{ err }], (...a) => logged.push(...a))
+  expect(inspect(logged[0], { depth: 10 })).toContain('connect ECONNREFUSED 127.0.0.1:1')
+  expect(inspect(logged[1], { depth: 10 })).toContain('something of ours')
 })
 
 describe('sign-in log', () => {

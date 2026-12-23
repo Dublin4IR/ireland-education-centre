@@ -3,6 +3,7 @@ import type { CollectionSlug, Payload } from 'payload'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MAX_IMAGE_BYTES } from '../src/collections/Media'
+import { images } from './fakeImages'
 import { type Doc, FACTS, account, admin, editor, graphql, makeRow, op, publish, rest, uid } from './facts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
 
@@ -225,7 +226,8 @@ describe('media', () => {
   const png = () => sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
   const upload = (data: Buffer, name: string, mimetype: string, user: unknown = editor(), extra = {}) =>
     op(payload, 'create', 'media', { alt: 'Logo', ...extra }, { user, overrideAccess: false, file: { data, name, mimetype, size: data.length } })
-  const stored = () => (existsSync(process.env.MEDIA_DIR!) ? readdirSync(process.env.MEDIA_DIR!).length : 0)
+  // On the disk and in the bucket: images go to the bucket (test/fakeImages.ts), and nothing may be left on the disk.
+  const stored = () => (existsSync(process.env.MEDIA_DIR!) ? readdirSync(process.env.MEDIA_DIR!).length : 0) + images.size
 
   it('an uploaded image is public, its uploader is not', async () => {
     const me = await newStaff(payload, 'editor')
