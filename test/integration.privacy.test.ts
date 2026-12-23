@@ -58,9 +58,10 @@ it('a student with everything: found, exported, deleted, and what stays is found
   await s.post('/saved-items/save', { course: (await publish(payload, 'courses')).id })
   await leadsFor(s.email)
   const passport = await upload(s, sent)
+  const ownProof = await upload(s, sent, 'enrolment_proof', 'Registered.pdf')
   const proof = await upload(admin, sent, 'enrolment_proof', 'Offer letter.pdf')
   const waitingScan = await upload(s, draft, 'cv', 'My CV.pdf')
-  for (const { key } of [passport, proof]) scan(key)
+  for (const { key } of [passport, ownProof, proof]) scan(key)
   await checkScans(payload)
   await settle()
   mail.length = 0
@@ -76,12 +77,13 @@ it('a student with everything: found, exported, deleted, and what stays is found
   expect(found.papers.map((p: Record<string, unknown>) => [p.name, p.file, p.stays, p.addedBy])).toEqual([
     ['My CV.pdf', null, false, 'the student'], // not scanned: no way to open it
     ['Offer letter.pdf', proof.filename, true, 'IEC'],
+    ['Registered.pdf', ownProof.filename, true, 'the student'], // stays too, whoever added it (D-254)
     ['My passport.pdf', passport.filename, false, 'the student'],
   ])
   expect(JSON.stringify(found)).not.toMatch(/Full Person|test\.invalid|Own words/) // counts and kinds only
 
   // Opening one from the screen is the logged five-minute link.
-  const opened = await open(admin, found.papers[2].file)
+  const opened = await open(admin, found.papers[3].file)
   expect([opened.status, new URL(opened.location!).searchParams.get('X-Amz-Expires')]).toEqual([302, '300'])
   expect(await q(`SELECT actor_user_id, student_id FROM document_access_log WHERE document_id = $1 AND action = 'view'`, [passport.id])).toEqual([{ actor_user_id: admin.id, student_id: s.id }])
 
@@ -89,7 +91,7 @@ it('a student with everything: found, exported, deleted, and what stays is found
   expect(file).toMatchObject({
     account: { name: 'Full Person', email: s.email },
     messages: { newest: [{ text: 'Own words' }] }, consultations: [{}], savedItems: [{}], quoteRequests: { total: 1 }, signups: [{}],
-    applications: [{ id: draft }, { id: sent }], documents: [{ name: 'My CV.pdf' }, { name: 'Offer letter.pdf' }, { name: 'My passport.pdf' }],
+    applications: [{ id: draft }, { id: sent }], documents: [{ name: 'My CV.pdf' }, { name: 'Offer letter.pdf' }, { name: 'Registered.pdf' }, { name: 'My passport.pdf' }],
   })
   for (const hidden of [passport.filename, passport.key, '%PDF']) expect(JSON.stringify(file)).not.toContain(hidden) // names, never the papers or a way to them
   expect(await isPdf(s.email)).toEqual([200, '%PDF-'])
@@ -98,18 +100,19 @@ it('a student with everything: found, exported, deleted, and what stays is found
   expect((await erase(admin, s.email)).status).toBe(200)
   await settle()
   expect(mail.map((m) => [m.to, m.subject]).sort()).toEqual([[adviser.email, 'Consultation cancelled'], [s.email, 'Your account was deleted']].sort())
+  expect(mail.find((m) => m.to === s.email)!.html, 'the email says what is kept').toContain('any proof of enrolment')
   expect(await q('SELECT 1 FROM accounts WHERE id = $1', [s.id])).toEqual([])
   expect((await q('SELECT booked_by_id FROM consultation_slots WHERE id = $1', [slot]))[0].booked_by_id).toBeNull()
   expect([await quotesOf(payload, s.email), await signupsOf(payload, s.email)]).toEqual([[], []])
-  expect([passport, waitingScan, proof].map((d) => objects.has(d.key))).toEqual([false, false, true])
+  expect([passport, waitingScan, proof, ownProof].map((d) => objects.has(d.key))).toEqual([false, false, true, true])
 
   // The account is gone; the short record and the proof are still found by the copied address, and only shown.
   const after = await find(admin, s.email)
-  expect(after).toMatchObject({ account: null, caseRecords: [{ id: sent, outcome: 'withdrawn', closedAt: expect.any(String) }], papers: [{ name: 'Offer letter.pdf', stays: true }], quoteRequests: [], signups: [] })
+  expect(after).toMatchObject({ account: null, caseRecords: [{ id: sent, outcome: 'withdrawn', closedAt: expect.any(String) }], papers: [{ name: 'Offer letter.pdf', stays: true }, { name: 'Registered.pdf', stays: true }], quoteRequests: [], signups: [] })
   expect((await open(admin, after.papers[0].file)).status).toBe(302)
   const rest = await exported(admin, s.email)
   expect(rest).toMatchObject({
-    account: null, applications: [], messages: { total: 0 }, documents: [{ name: 'Offer letter.pdf', applicationId: sent }],
+    account: null, applications: [], messages: { total: 0 }, documents: [{ name: 'Offer letter.pdf', applicationId: sent }, { name: 'Registered.pdf', applicationId: sent }],
     caseRecords: { total: 1, newest: [{ id: sent, studentName: 'Full Person', studentEmail: s.email, outcome: 'withdrawn', answers: {} }] },
   })
   expect(await isPdf(s.email)).toEqual([200, '%PDF-'])
@@ -118,7 +121,7 @@ it('a student with everything: found, exported, deleted, and what stays is found
 
   // The same person comes back: the new account and the old record are both theirs.
   const again = await signedIn(payload, { email: s.email })
-  expect(await find(admin, s.email)).toMatchObject({ account: { id: again.id }, caseRecords: [{ id: sent }], papers: [{ stays: true }] })
+  expect(await find(admin, s.email)).toMatchObject({ account: { id: again.id }, caseRecords: [{ id: sent }], papers: [{ stays: true }, { stays: true }] })
   expect(await exported(admin, s.email)).toMatchObject({ account: { id: again.id }, caseRecords: { total: 1 } })
 })
 

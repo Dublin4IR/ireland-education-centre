@@ -253,7 +253,7 @@ describe('a person with an account', () => {
     await show(EVERYTHING)
     for (const words of [
       'Student account', '2 saved item(s), 3 message(s) and 1 application(s) not sent', '2 paper(s), with their files', 'the Adviser is told', '1 quote request(s) and 1 sign-up(s) with this address',
-      'A short record of 3 sent application(s): name, email, course, dates and outcome, until the legal period', '1 still open will be closed as withdrawn', '1 proof(s) of enrolment that IEC staff added, until the legal period',
+      'A short record of 3 sent application(s): name, email, course, dates and outcome, until the legal period', '1 still open will be closed as withdrawn', '1 proof(s) of enrolment, until the legal period',
       'They cannot be deleted here', '1 invitation(s) to a company', 'cannot be opened (virus check: pending)',
     ]) expect(text(), words).toContain(words)
     const links = [...box.querySelectorAll('a')]

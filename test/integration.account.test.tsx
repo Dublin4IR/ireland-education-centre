@@ -123,7 +123,7 @@ it('a whole visit: sign up, confirm, sign in, save, apply, send, book, message, 
   await w.says('Welcome')
 
   await w.open(me, '/account/profile')
-  await w.says(/cancels a consultation you have booked and withdraws every application that is still open.*record of your sign-ins.*your answers are deleted too/s)
+  await w.says(/cancels a consultation you have booked and withdraws every application that is still open.*record of your sign-ins.*your answers are deleted too.*any proof of enrolment/s)
   w.fill({ currentPassword: PASSWORD }, 'form:last-of-type')
   w.press('Delete my account')
   expect(await w.goes()).toBe('/account/sign-in?done=account-deleted')

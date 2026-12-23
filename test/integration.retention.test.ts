@@ -122,16 +122,19 @@ describe('tier 2: the short record, its history and enrolment proof', () => {
     expect(await personThere(payload, after.student!)).toBe(true) // the account has its own rule
   })
 
-  it('works where the account was deleted long ago, proof that staff added included', async () => {
+  it('works where the account was deleted long ago, proof that the student or staff added included', async () => {
     const adviser = await newStaff(payload, 'adviser')
+    const own = await newCase(payload) // its proof has no staff member: the student added it
     const c = await newCase(payload)
     await q(payload, 'UPDATE student_documents SET uploaded_by_user_id = $2 WHERE id = $1', [c.proof.id, adviser.id])
-    expect(await deletePerson(payload, c.student!)).toBe(true)
-    await q(payload, 'UPDATE applications SET closed_at = $2 WHERE id = $1', [c.id, await ago(payload, '73 months')])
-    expect((await stateOf(payload, c)).proof.file).toBe(true)
+    for (const { id, student } of [c, own]) {
+      expect(await deletePerson(payload, student!)).toBe(true)
+      await q(payload, 'UPDATE applications SET closed_at = $2 WHERE id = $1', [id, await ago(payload, '73 months')])
+    }
+    expect([(await stateOf(payload, c)).proof.file, (await stateOf(payload, own)).proof.file]).toEqual([true, true])
     await deleteOldPapers(payload, NOW)
-    expect(await deleteOldCases(payload, NOW)).toEqual({ cases: 1 })
-    expect(await stateOf(payload, c)).toEqual(AFTER_TIER_2)
+    expect(await deleteOldCases(payload, NOW)).toEqual({ cases: 2 })
+    expect([await stateOf(payload, c), await stateOf(payload, own)]).toEqual([AFTER_TIER_2, AFTER_TIER_2])
   })
 
   it('in both tiers no file is touched when the commit itself fails', async () => {

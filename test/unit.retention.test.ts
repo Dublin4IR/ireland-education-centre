@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { emails } from '../src/accounts/emails'
+import { text } from '../src/app/(frontend)/account/_lib/text'
 import { found, holdToCap, inWords, TooManyToDelete } from '../src/jobs/due'
 import { leadEmails } from '../src/leads/emails'
 import schedules from '../vercel.json'
@@ -49,4 +50,9 @@ it('no two nightly deletions start in the same minute', () => {
   const mine = nightly.filter(([name]) => ['delete-old-papers', 'delete-old-cases', 'unused-accounts', 'empty-companies'].includes(name))
   expect(mine).toHaveLength(4)
   for (const [name, { schedule }] of mine) expect(nightly.filter(([, s]) => s.schedule === schedule).map(([n]) => n), name).toEqual([name])
+})
+
+// D-254: proof of enrolment outlives the account, whoever uploaded it, so every text that says what is kept names it.
+it('every text about what is kept after a delete names the proof of enrolment', () => {
+  for (const words of [text.profile.removeKept, text.documents.rules, emails.accountDeleted('A').html, emails.unusedAccount('A', new Date()).html]) expect(words).toContain('proof of enrolment')
 })

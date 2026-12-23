@@ -192,7 +192,7 @@ describe('deleting', () => {
     }
   })
 
-  it('deleting the account takes the papers, keeps sent enrolment proof without the student, and blanks the log', async () => {
+  it('deleting the account takes the papers, keeps enrolment proof without the student, whoever uploaded it (D-254), and blanks the log', async () => {
     const s = await applicant(payload)
     const adviser = await staffBrowser(payload, 'adviser')
     const draft = await s.start()
@@ -200,17 +200,22 @@ describe('deleting', () => {
     const paper = await upload(s, sent)
     const loose = await upload(s, draft)
     const proof = await upload(adviser, sent, 'enrolment_proof')
-    const ownProof = await upload(s, sent, 'enrolment_proof') // the student's own goes with the account
-    scan(proof.key)
+    const ownProof = await upload(s, sent, 'enrolment_proof')
+    for (const { key } of [proof, ownProof]) scan(key)
     await checkScans(payload)
     expect((await open(s, proof.filename)).status).toBe(302)
     const [{ hash }] = await q('SELECT hash FROM accounts WHERE id = $1', [s.id])
     expect(await deletePerson(payload, s.id, { hash })).toBe(true)
-    expect([await row(paper.id), await row(loose.id), await row(ownProof.id)]).toEqual([undefined, undefined, undefined])
-    expect([objects.has(paper.key), objects.has(loose.key), objects.has(ownProof.key), objects.has(proof.key)]).toEqual([false, false, false, true])
-    expect(await row(proof.id)).toMatchObject({ student_id: null, application_id: sent, doc_type: 'enrolment_proof' })
+    expect([await row(paper.id), await row(loose.id)]).toEqual([undefined, undefined])
+    expect([objects.has(paper.key), objects.has(loose.key), objects.has(ownProof.key), objects.has(proof.key)]).toEqual([false, false, true, true])
+    for (const { id, filename } of [proof, ownProof]) {
+      expect(await row(id)).toMatchObject({ student_id: null, uploaded_by_account_id: null, application_id: sent, doc_type: 'enrolment_proof' })
+      expect((await open(adviser, filename)).status).toBe(302) // staff can still open it
+      expect((await open(s, filename)).status).not.toBe(302) // the student's old login cannot
+    }
     expect(await q('SELECT count(*)::int AS n FROM document_access_log WHERE student_id = $1 OR actor_account_id = $1', [s.id])).toEqual([{ n: 0 }])
-    expect(await log(proof.id)).toEqual(['upload', 'view']) // kept with the proof
+    expect(await log(proof.id)).toEqual(['upload', 'view', 'view']) // kept with the proof
+    expect(await log(ownProof.id)).toEqual(['upload', 'view'])
     expect(await log(paper.id)).toEqual(['delete'])
   })
 })

@@ -155,7 +155,7 @@ export const text = {
     downloaded: 'Your file is ready. Look in your downloads.',
     remove: 'Delete my account',
     removeIntro: 'This is final and happens at once. It cancels a consultation you have booked and withdraws every application that is still open. It deletes your account, your saved courses, your messages, the record of your sign-ins, the applications you have not sent, and any quote requests and sign-ups for news made with this email address.',
-    removeKept: 'Of each application you did send, your answers are deleted too. We keep a short record (name, email, course, dates and outcome) until the legal period ends.',
+    removeKept: 'Of each application you did send, your answers are deleted too. We keep a short record (name, email, course, dates and outcome) and any proof of enrolment until the legal period ends.',
     removeButton: 'Delete my account',
     removeAsk: 'Delete your account now? Your open applications are withdrawn. This cannot be undone.',
   },
@@ -255,7 +255,7 @@ export const text = {
   documents: {
     title: 'Documents',
     intro: 'Papers for your applications: passport photo page, transcripts and certificates, English test result, CV, personal statement, references, and proof of enrolment once you have a place. No bank statements, visa refusal letters or health papers, please.',
-    rules: 'PDF only (save a phone photo as PDF), 10 MB at most, 10 files for each application. Each file is checked for viruses before anyone can open it, and every opening is recorded. Papers are deleted 12 months after an application closes.',
+    rules: 'PDF only (save a phone photo as PDF), 10 MB at most, 10 files for each application. Each file is checked for viruses before anyone can open it, and every opening is recorded. Papers are deleted 12 months after an application closes, but proof of enrolment is kept until the legal period ends, also if you delete your account.',
     off: 'Uploading is not open yet. Please do not send papers by email: we will tell you when you can upload them here.',
     none: 'You have not uploaded any files yet.',
     list: 'Your files',

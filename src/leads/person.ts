@@ -51,14 +51,14 @@ const companiesOf = async (db: Db, id: string) =>
       WHERE m.account_id = ${id} ORDER BY c.name, c.id`)
   ).rows
 
-// `stays`: the same rule as step 6 of deletePerson, for enrolment proof that staff added to a sent application.
+// `stays`: the same rule as step 6 of deletePerson, for enrolment proof of a sent application.
 // `file`: only for one that opens; its random name is what the logged link takes.
 // ANY(ARRAY(...)), not IN: beside the OR, IN makes Postgres read the whole table.
 const papersOf = async (db: Db, email: string, id: string | null) =>
   (
     await db.execute<{ file: string | null; name: string | null; kind: string; check: string; by_staff: boolean; at: string; stays: boolean }>(sql`
       SELECT CASE WHEN d.scan_status = 'clean' THEN d.filename END AS file, d.original_name AS name, d.doc_type AS kind, d.scan_status AS check, d.uploaded_by_user_id IS NOT NULL AS by_staff,
-        d.created_at AS at, d.doc_type = 'enrolment_proof' AND d.uploaded_by_user_id IS NOT NULL AND a.submitted_at IS NOT NULL AS stays
+        d.created_at AS at, d.doc_type = 'enrolment_proof' AND a.submitted_at IS NOT NULL AS stays
       FROM student_documents d LEFT JOIN applications a ON a.id = d.application_id
       WHERE d.student_id = ${id} OR d.application_id = ANY(ARRAY(${caseIds(email)})) ORDER BY d.created_at DESC, d.id`)
   ).rows.map(({ by_staff, at, ...d }) => ({ ...d, addedBy: by_staff ? 'IEC' : 'the student', addedAt: iso(at) }))

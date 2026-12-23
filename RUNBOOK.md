@@ -151,7 +151,7 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
   Unset: nothing is sent and a warning is logged, the request is still saved. Set it in Vercel and in `.env.local`.
 - Privacy requests: Admin with 2-step opens `/admin/leads-privacy`, checks that the request came from the address, and
   finds, exports (JSON or PDF, without the papers) or deletes what is held for it. The screen says what goes and what stays.
-  Short records of sent applications, and enrolment proof that staff added, cannot be deleted there: they stay until tier 2.
+  Short records of sent applications, and their enrolment proof (whoever uploaded it), cannot be deleted there: they stay until tier 2.
   Give each request a number first, such as `REQ-014`, in IEC's own register beside the request email: an export or a delete
   needs it, and it is the only link back to the request. Every export and delete is a row in the table `privacy_log`, listed on
   the same screen (the newest 50): when, which Admin, the reference, the account id, never a name or an address. Nothing changes

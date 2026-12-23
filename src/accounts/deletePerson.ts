@@ -42,10 +42,10 @@ export const deletePerson = async (payload: Payload, id: string, { hash = null, 
     await tx.execute(sql`SELECT 1 FROM companies WHERE main_contact_account_id = ${id} ORDER BY id FOR UPDATE`)
     // Not refused for the last company admin (doc 07 7.1): Sales or Admin then invites a new one from the quote.
     await tx.execute(sql`DELETE FROM company_members WHERE account_id = ${id}`)
-    // Step 6: papers go, with their log (one `delete` row each stays). Enrolment proof that IEC staff added to an
-    // application stays to the tier-2 date (D-142). Proof the student uploaded is their paper and goes, as does proof with
-    // no application left (its draft was just deleted), which nothing would ever reach.
-    const files = await dropDocuments(tx, sql`student_id = ${id} AND (doc_type <> 'enrolment_proof' OR application_id IS NULL OR uploaded_by_user_id IS NULL)`)
+    // Step 6: papers go, with their log (one `delete` row each stays). Enrolment proof stays with its sent application to
+    // the tier-2 date, whoever uploaded it (D-142, D-254), but not with no application left (its draft was just deleted),
+    // where nothing would ever reach it.
+    const files = await dropDocuments(tx, sql`student_id = ${id} AND (doc_type <> 'enrolment_proof' OR application_id IS NULL)`)
     // Step 7: quotes and sign-ups with this address, only for a student who confirmed it, so that opening an account
     // with someone else's address cannot delete their sign-ups. Company accounts leave their quotes (D-153), and
     // so does a student for a quote that became a company someone joined.
