@@ -1,3 +1,4 @@
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +7,7 @@ import { api, fakeMail, newAccount, row, signIn } from './accounts.helpers'
 import { op, publish, uid } from './facts.helpers'
 import { objects } from './fakeS3'
 import { newStaff, payloadInstance } from './helpers'
+import { logOf } from './images.helpers'
 import { clean, newCase, newPerson, noAdapter } from './retention.helpers'
 
 const SECRET = 'fake-cron-secret-1234'
@@ -105,6 +107,25 @@ it('unconfirmed-accounts deletes only students unconfirmed for 30 days, with the
     expect(await row(payload, email)).toBeDefined()
     expect((await query('SELECT 1 FROM signin_log WHERE account_id = $1', [id])).length).toBeGreaterThan(0)
   }
+})
+
+// Payload copies the text of what a job throws, and logs the whole job beside it, earlier tries too.
+it('a job that fails twice on a query is logged without the values of the query', async () => {
+  const person = `${uid()}@test.invalid`
+  const { drizzle } = payload.db as unknown as PostgresAdapter
+  const execute = drizzle.execute.bind(drizzle)
+  const broken = vi.spyOn(drizzle, 'execute').mockImplementation((() => execute(sql`SELECT ${person}::uuid`)) as never)
+  const lines = await logOf(payload, async () => {
+    expect((await start('clear-old-logs')).status).toBe(500)
+    await query(`UPDATE payload_jobs SET wait_until = NULL WHERE task_slug = 'clear-old-logs'`)
+    await api('GET', '/payload-jobs/run', undefined, { headers: { authorization: `Bearer ${SECRET}` } })
+  })
+  broken.mockRestore()
+  await query(`DELETE FROM payload_jobs WHERE task_slug = 'clear-old-logs'`)
+  const failed = lines.filter((line) => line.includes('Error running task'))
+  expect(failed).toHaveLength(2)
+  for (const line of failed) for (const part of ['Failed query', 'clear-old-logs', 'runJobs']) expect(line).toContain(part) // still says what and where
+  expect(lines.join()).not.toContain(person)
 })
 
 // A finished job leaves no row, so this line is the only place that says how much went.

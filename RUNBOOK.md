@@ -106,6 +106,24 @@ got an error. Now and then in a rush: try again. If it keeps coming, redeploy to
 for code that asks the database without `req` inside a save (that takes a second connection). A sign-in can wait twice, 50
 seconds. Emails promised in that time are lost (`work after the answer failed`): ask the person to try again.
 
+## Error reports
+
+When a page, an API request or a scheduled job fails, the server sends one short report to the Sentry project `iec`. Nothing
+runs in the visitor's browser. A report holds the kind of error, its code, the place in the code and the page's pattern
+(`/courses/[partner]/[course]`) or the job's name. It never holds the address, the query, cookies or the error's own text, which
+can quote a person: read that in the Vercel logs at the same time.
+
+- **To switch on:** in Sentry open project `iec`, Settings, Client Keys, copy the DSN. Add it in Vercel as `SENTRY_DSN`,
+  Production only, and redeploy. Without it nothing is sent. To switch off, remove it and redeploy.
+- **Not reported:** answers that are the caller's own mistake, such as a wrong password or a page that is not there.
+- **Counts are too low on purpose:** the same error is sent once an hour from each server, because the free plan stops at
+  5,000 a month. The first one is always sent.
+- **Which line was it?** A place such as `.next/server/chunks/ssr/_1act3eokgkkp6._.js:10:82542` is built code. Check out the
+  commit named as the report's release, run `npm ci` and `npm run build`, then
+  `node scripts/place.ts .next/server/chunks/ssr/_1act3eokgkkp6._.js:10:82542`. It works for places in the Vercel logs too.
+- **After a deploy** an old error can come back as a new issue, because the built file names have changed.
+- **`error report: ...` in the Vercel logs** means a report did not get to Sentry. The site itself is not affected.
+
 ## Scheduled jobs
 
 `vercel.json` lists them, in Irish time. Vercel sends `CRON_SECRET` (random, 16 characters or more, set in the Vercel
@@ -412,5 +430,5 @@ The Part B budgets (document open, student home, slot booking) belong to their o
 
 Set up: the Vercel project, the Supabase project (Free plan, see Backups) and the image bucket with its settings (live
 since 23 December 2026, see "Images"). Not set up yet:
-- Sentry (errors and alerts).
+- Sentry: the code is there, `SENTRY_DSN` is not (see "Error reports"). The uptime check with `/api/health` is not built.
 - Resend (email: until then the confirmation and alert emails are only logged).
