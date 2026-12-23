@@ -1,8 +1,9 @@
+import { pbkdf2Sync } from 'node:crypto'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { overLimit } from '../src/db/formRate'
 import { PASSWORD, api, confirm, fakeMail, newAccount, newEmail, row, settle, signIn, signUpBody, tokenIn, waiting } from './accounts.helpers'
-import { payloadInstance } from './helpers'
+import { newStaff, payloadInstance } from './helpers'
 
 vi.mock('next/server', async (original) => ({
   ...(await original<object>()),
@@ -227,6 +228,15 @@ describe('no form says whether an email has an account', () => {
     await signUp(email, { name: 'Someone Else', password: NEW_PASSWORD })
     expect(mail).toMatchObject([{ to: email, subject: 'You already have an account' }])
     expect(await row(payload, email)).toEqual(before)
+  })
+
+  // test/setup.ts hashes lightly in most other files, so this is what holds the app to the full strength.
+  it('stores a password hashed with 600,000 rounds, for accounts and for staff', async () => {
+    const people = [await newAccount(payload), await newStaff(payload, 'editor')]
+    for (const [i, table] of ['accounts', 'users'].entries()) {
+      const { rows } = await payload.db.pool.query(`SELECT salt, hash FROM ${table} WHERE id = $1`, [people[i].id])
+      expect(rows[0].hash).toBe(`pbkdf2-sha256-v1:${pbkdf2Sync(PASSWORD, rows[0].salt, 600_000, 32, 'sha256').toString('hex')}`)
+    }
   })
 
   it('sign-in answers the same for an unknown email, a wrong password and a locked account, and hashes each time', async () => {

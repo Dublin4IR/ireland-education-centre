@@ -1,11 +1,23 @@
 import { useFakeImages } from './fakeImages'
 import { useFakeS3 } from './fakeS3'
+import { databaseOf } from './databases.global'
+import crypto from 'node:crypto'
+import { syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { expect } from 'vitest'
 
 // Local defaults; CI sets its own.
 if (!process.env.DATABASE_URL) process.loadEnvFile('.env.example')
+process.env.DATABASE_URL = databaseOf(process.env.VITEST_POOL_ID!)
+
+// Tests make and sign in hundreds of people, and the password hash was most of the work: 1,000 rounds here in place of
+// 600,000. The files that check or time the real one keep it.
+const REAL_HASH = /\/(perf\.|integration\.accounts\.)/
+const pbkdf2 = crypto.pbkdf2
+crypto.pbkdf2 = (password, salt, rounds, ...rest) => pbkdf2(password, salt, REAL_HASH.test(expect.getState().testPath!) ? rounds : 1000, ...rest)
+syncBuiltinESMExports()
 
 // Student documents go to a fake S3 on loopback (test/fakeS3.ts); test/security.documentsOff.test.ts clears this again.
 await useFakeS3()

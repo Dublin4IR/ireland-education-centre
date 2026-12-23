@@ -10,7 +10,7 @@ Planning docs live outside this repo and never go into it (D-104).
 - `npm run migrate`: apply migrations
 - `npm run dev`: local app, admin at /admin
 - `npm run lint`: ESLint (no warnings allowed) and `tsc`
-- `npm test`: all tests (needs the database)
+- `npm test`: all tests (needs the database; makes its own `iec_test_0` to `iec_test_4` there, so one run at a time)
 - `npm run build`
 - After changing collections: `npx payload migrate:create <name>`, then `npx payload generate:types` and `npx payload generate:importmap`
 
