@@ -301,6 +301,7 @@ describe('every endpoint that needs a login refuses a visitor', () => {
       'POST /signups/confirm',
       'POST /signups/subscribe',
       'POST /signups/unsubscribe',
+      'POST /users/forgot-password', // staff who cannot sign in; the hourly limit and the neutral answer are in security.staffForgot.test.ts
     ])
   })
 

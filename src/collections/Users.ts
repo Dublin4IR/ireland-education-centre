@@ -1,5 +1,6 @@
 import type { CollectionConfig, Field } from 'payload'
 import { adminOnly, adminOnlyField, adminOrSelf, denyAll, isStaff } from '../access'
+import { staffForgotPassword } from '../accounts/endpoints'
 import { signInLog } from '../signInLog'
 import { resetTotp } from '../staff/resetTotp'
 import { checkPasswordLength, guardStaffChange, onePersonAtATime, refuseDeactivated } from '../staff/rules'
@@ -26,7 +27,7 @@ export const Users: CollectionConfig = {
     beforeLogin: [refuseDeactivated],
     afterLogin: [log.afterLogin],
   },
-  endpoints: [resetTotp],
+  endpoints: [resetTotp, staffForgotPassword],
   fields: [
     { name: 'name', type: 'text', required: true },
     {

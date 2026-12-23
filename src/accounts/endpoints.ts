@@ -110,6 +110,15 @@ const resendConfirmation = publicForm('/resend-confirmation', (req, body) => {
   }
 })
 
+// At most one reset email per person per 15 seconds. Written before Payload's transaction starts, never inside it: there it
+// would need a second connection.
+const mayReset = async (payload: Payload, table: 'users' | 'accounts', email: string): Promise<boolean> => {
+  const { rowCount } = await payload.db.drizzle.execute(sql`
+    UPDATE ${sql.identifier(table)} SET reset_password_requested_at = now()
+    WHERE email = ${email} AND (reset_password_requested_at IS NULL OR reset_password_requested_at <= now() - interval '15 seconds')`)
+  return !!rowCount
+}
+
 // Same path as Payload's own route, which has no limit; the first match wins.
 const forgotPassword = publicForm('/forgot-password', (req, body) => {
   const email = cleanEmail(body.email)
@@ -118,9 +127,29 @@ const forgotPassword = publicForm('/forgot-password', (req, body) => {
     const account = await findByEmail(req.payload, email)
     if (!account) return
     if (!account._verified) return sendConfirmation(req.payload, account) // a new password would not let them in yet
+    if (!(await mayReset(req.payload, 'accounts', email))) return
     await req.payload.forgotPassword({ collection: 'accounts', data: { email }, overrideAccess: true })
   }
 })
+
+// The same for staff. Not `post()`: the admin screen sends a form, with the fields as JSON in `_payload`.
+export const staffForgotPassword: Endpoint = {
+  path: '/forgot-password',
+  method: 'post',
+  handler: async (req) => {
+    if (await overLimit(req, '/users/forgot-password')) return tooMany()
+    const isForm = req.headers.get('content-type')?.startsWith('multipart/form-data')
+    const read = async (): Promise<unknown> => (isForm ? JSON.parse(String((await req.formData?.())?.get('_payload'))) : req.json?.())
+    const body = (await read().catch(() => null)) as Body | null
+    const email = cleanEmail(body?.email)
+    invalid({ email: emailError(email, req) })
+    later(req.payload, async () => {
+      // `req` gives the link in the email its host.
+      if (await mayReset(req.payload, 'users', email)) await req.payload.forgotPassword({ collection: 'users', data: { email }, req })
+    })
+    return Response.json(SENT)
+  },
+}
 
 export const PAGE_HEADER = 'x-iec-student'
 
