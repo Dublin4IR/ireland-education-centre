@@ -13,6 +13,7 @@ import * as migration_20261218_062229_companies from './20261218_062229_companie
 import * as migration_20261218_083710_documents from './20261218_083710_documents';
 import * as migration_20261221_061100_retention from './20261221_061100_retention';
 import * as migration_20261221_084336_privacy_log from './20261221_084336_privacy_log';
+import * as migration_20261223_061425_image_storage from './20261223_061425_image_storage';
 
 export const migrations = [
   {
@@ -88,6 +89,11 @@ export const migrations = [
   {
     up: migration_20261221_084336_privacy_log.up,
     down: migration_20261221_084336_privacy_log.down,
-    name: '20261221_084336_privacy_log'
+    name: '20261221_084336_privacy_log',
+  },
+  {
+    up: migration_20261223_061425_image_storage.up,
+    down: migration_20261223_061425_image_storage.down,
+    name: '20261223_061425_image_storage'
   },
 ];
