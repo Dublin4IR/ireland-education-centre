@@ -156,6 +156,7 @@ export const openWindow = async () => {
       root = createRoot($('div'))
       root.render(seen.page)
       await vi.waitFor(() => $('h1'))
+      await new Promise((r) => setTimeout(r)) // React runs the effects (the warning on leaving) just after it draws
     },
     // The page read again in place, as `router.refresh()` does.
     redraw: async (address: string) => {

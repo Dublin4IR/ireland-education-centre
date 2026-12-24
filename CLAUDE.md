@@ -11,12 +11,14 @@ Planning docs live outside this repo and never go into it (D-104).
 - `npm run dev`: local app, admin at /admin
 - `npm run lint`: ESLint (no warnings allowed) and `tsc`
 - `npm test`: all tests (needs the database; makes its own `iec_test_0` to `iec_test_4` there, so one run at a time)
+- A test run on another database needs `PAYLOAD_SECRET` and `DATABASE_URL` set in the same command (`PAYLOAD_SECRET=x DATABASE_URL=... npm test`): a shell may not keep them for the next one. Without `DATABASE_URL` the tests use `.env.example`, the shared database on 54330, and drop and remake `iec_test_*` there.
 - `npm run build`
 - After changing collections: `npx payload migrate:create <name>`, then `npx payload generate:types` and `npx payload generate:importmap`
 
 ## Rules
 
 - Six checks on every change: lint and types, fakes for every outside service (the test setup refuses non-loopback connections), unit, integration against the real database, a measured performance budget, and security tests for every role.
+- Timed tests (`test/perf.*`) reuse a database that earlier files have filled. Rows left there change query plans, and empty space left by deletes changes page counts. A file that measures public lists of facts should start with `TRUNCATE partners CASCADE`; one that commits thousands of rows should end with `VACUUM (FULL, ANALYZE)` on those tables. A pass of the file alone proves little: run the whole suite.
 - G14: every collection sets every operation's access rule explicitly, starting from `denyAll` (`src/access.ts`). `test/security.g14.test.ts` holds the expected table; a new collection fails until it is added there.
 - Every migration that creates a table ends with `await db.execute(lockdown)` (`src/db/lockdown.ts`); `test/security.rls.test.ts` fails otherwise.
 - Staff `role`, `deactivated_at` and `totp_secret` change only through `src/staff/rules.ts`; a database trigger refuses other writes (`src/db/staffGuard.ts` says why).
@@ -36,6 +38,7 @@ Planning docs live outside this repo and never go into it (D-104).
 - A call to an outside service while a transaction is open (an upload hook, for example) needs a time limit that throws, as in `src/media/storage.ts`. All its tries together must end before the pool's `connectionTimeoutMillis` (`src/payload.config.ts`): change the two together.
 - Server errors go to Sentry through `src/errorReport.ts` only: pages from `src/instrumentation.ts`, API requests and jobs from the logger (`src/logger.ts`). An error's own text never goes, unless it matches `SAFE` there. A line of our own is sent with its words when it is `logger.error({ msg, kind })`, so `msg` must be fixed words, never a name, an address or a file name. Tests use `test/fakeSentry.ts`.
 - Payload adds routes of its own to every login collection (`node_modules/payload/dist/auth/endpoints/index.js`), with no hourly limit, and `test/security.openapi.test.ts` does not report them. For a new login collection or a Payload upgrade, go through that list: keep, close, or replace each with an endpoint of ours on the same path, as `staffForgotPassword` does.
+- A guard that judges a request reads each value as Payload finally uses it. Some Payload endpoints read `depth` from the whole address, past the query parser's 1,000 parameters, and then cut it with `parseInt`: `9e-7` becomes 9.
 - `payload-totp` stays the last plugin. Public collections opt out with `custom.totp.disableAccessWrapper` and wrap the staff branch with `totpAccess` (doc 07 G13).
 - Fake data only, locally and on preview. No secrets in the repo.
 - Required checks are strict: a PR behind `main` will not auto-merge. Run `gh pr update-branch <n>` (with the `idublinfourir-dotcom` token) and let CI rerun.
