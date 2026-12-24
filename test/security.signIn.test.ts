@@ -206,12 +206,12 @@ describe('A2 the 2-step code keeps its own 5', () => {
     expect(await browser.strategy()).toBe('totp')
   })
 
-  it('40 at once: at most 5 are checked, and the right one behind them is refused', async () => {
+  it('40 at once: at most 5 are checked, and the right one after them is refused', async () => {
     const { p, browser } = await enrolled()
-    const all = [...Array.from({ length: 40 }, () => send(browser, wrongCode())), send(browser, code())]
-    const answers = await Promise.all(all)
+    const answers = await Promise.all(Array.from({ length: 40 }, () => send(browser, wrongCode())))
     expect(answers.filter((a) => !refused(a)).length).toBeLessThanOrEqual(5)
-    expect(refused(answers[40])).toBe(true)
+    // Not sent with the 40: of requests sent together any can be counted first, and then the right code rightly gets in.
+    expect(refused(await send(browser, code()))).toBe(true)
     expect(await browser.strategy()).toBeNull()
     expect((await signIn(p)).status).toBe(401)
   })
