@@ -444,7 +444,7 @@ it('the copied name and email follow the account, by each way they can change', 
   const email = newEmail()
   await s.post('/accounts/change-email', { email, currentPassword: PASSWORD })
   await settle()
-  expect((await api('POST', '/accounts/confirm-email-change', { token: tokenIn(mail.find((m) => m.to === email)) })).status).toBe(200)
+  expect((await api('POST', '/accounts/confirm-email-change', { token: tokenIn(mail.find((m) => m.to === email)), password: PASSWORD })).status).toBe(200)
   expect(await s.read(id)).toMatchObject({ studentName: 'Changed Name', studentEmail: email })
 })
 

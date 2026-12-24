@@ -72,7 +72,7 @@ it('a form with errors, and what comes in its place, pass', async () => {
     await w.says('Wrong.')
     const [errors, title] = [await now(), w.text()]
     expect(errors).toEqual([])
-    expect(title).toContain('After 5 wrong tries')
+    expect(title).toContain('After 20 wrong tries')
     await w.open(new Browser(), '/account/forgot-password')
     w.fill({ email: 'a@test.invalid' })
     w.answerWith(async () => Response.json({ message: 'ok' }))

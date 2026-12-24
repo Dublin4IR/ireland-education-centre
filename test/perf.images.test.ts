@@ -3,8 +3,9 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { staffBrowser } from './applications.helpers'
 import { asked, imageRequests, images } from './fakeImages'
 import { payloadInstance } from './helpers'
-import { add, added, openUrl, png, pngOf, word } from './images.helpers'
+import { add, added, openUrl, png, pngOf, show, word } from './images.helpers'
 import { document, make, PartnerPage, PartnersPage, withSettings } from './public.helpers'
+import { copies } from './route.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
@@ -22,7 +23,9 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await payload.db.pool.query(`DELETE FROM media WHERE alt = 'perf-image'`)
-  await payload.db.pool.query('VACUUM ANALYZE media')
+  await payload.db.pool.query(`DELETE FROM partners WHERE slug LIKE 'perf-image-%'`)
+  await payload.db.pool.query('VACUUM (FULL, ANALYZE) media') // FULL: the space of deleted rows would change the pages read
+  await payload.db.pool.query('VACUUM (FULL, ANALYZE) partners')
   await restore()
   await payload.destroy()
 })
@@ -56,10 +59,13 @@ const measure = async (run: () => Promise<unknown>) => {
 
 it('P1 opening an image among 2,000: at most 2 requests to the bucket, no full scan, few pages', async () => {
   const doc = await added(editor, { data: await png() })
+  // Enough partners for the index on their logo to be worth it, so the pages do not depend on what other files left.
+  await copies(payload, 'partners', (await show(payload, doc.id)).id, 500, { slug: `'perf-image-' || n`, logo_id: 'NULL' })
   await payload.db.pool.query(`
     INSERT INTO media (alt, filename, url, mime_type, filesize, width, height)
     SELECT 'perf-image', 'perf-' || gen_random_uuid() || '.png', '/api/media/file/perf.png', 'image/png', 50000, 200, 100 FROM generate_series(1, 2000)`)
-  await payload.db.pool.query('VACUUM ANALYZE media')
+  await payload.db.pool.query('VACUUM (FULL, ANALYZE) media') // FULL: the space of deleted rows would change the pages read
+  await payload.db.pool.query('VACUUM (FULL, ANALYZE) partners')
   imageRequests.length = 0
   const got = await measure(async () => expect((await openUrl(doc.url)).status).toBe(200))
   expect(asked().length).toBeLessThanOrEqual(2)
@@ -89,7 +95,7 @@ it('P2 uploading a 4 MB image: one PUT, under 3 seconds', async () => {
 it('P3 building the partner pages with a logo asks the bucket nothing', async () => {
   const alt = word()
   const logo = await added(editor, { data: await png() }, { alt })
-  const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logo: logo.id })
+  const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logoPermissionOn: '2026-01-05T12:00:00.000Z', logo: logo.id })
   imageRequests.length = 0
   for (const page of [await document(PartnerPage, { params: { slug: p.slug }, searchParams: {} }), await document(PartnersPage)]) expect(page).toContain(alt)
   expect(asked()).toEqual([])

@@ -41,8 +41,9 @@ function answer(request: NextRequest, csp: string) {
   }
   // /courses/ is /courses (skipTrailingSlashRedirect in next.config.mjs).
   const url = new URL(request.url)
+  // One slash in front: a browser reads //other.example as another site when the address is sent without our host.
   if (/.\/$/.test(url.pathname)) {
-    url.pathname = url.pathname.replace(/\/+$/, '')
+    url.pathname = url.pathname.replace(/\/+$/, '').replace(/^\/+/, '/')
     return NextResponse.redirect(url, 308)
   }
   const headers = new Headers(request.headers)

@@ -179,7 +179,7 @@ describe('bodies', () => {
     await call('/messages/read', { upTo: (await api('GET', '/messages/mine', undefined, { cookie })).json.messages[0].id })
     await call('/accounts/change-password', { currentPassword: PASSWORD, newPassword: changed })
     await call('/accounts/change-email', { email: next, currentPassword: changed })
-    await call('/accounts/confirm-email-change', { token: linkTo(next) })
+    await call('/accounts/confirm-email-change', { token: linkTo(next), password: changed })
     await call('/accounts/forgot-password', { email: next })
     await call('/accounts/reset-password', { token: linkTo(next), password: PASSWORD })
     const { user } = (await api('GET', '/accounts/me', undefined, { cookie })).json

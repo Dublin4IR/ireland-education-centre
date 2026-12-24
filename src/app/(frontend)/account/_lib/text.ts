@@ -81,7 +81,7 @@ export const text = {
   signIn: {
     title: 'Sign in',
     button: 'Sign in',
-    paused: 'After 5 wrong tries, sign-in pauses for 10 minutes.',
+    paused: 'After 20 wrong tries, sign-in pauses for 10 minutes.',
     confirmed: 'Have you confirmed your email?',
     resend: 'Send the link again',
     forgot: 'Forgot your password?',
@@ -106,7 +106,7 @@ export const text = {
   },
   confirmChange: {
     title: 'Confirm your new email address',
-    intro: 'Press the button to use this email address for your account.',
+    intro: 'Type the password of the account that asked for this change, then press the button to use this email address for it.',
     button: 'Confirm',
     lost: 'Your email address may be changed all the same. Try to sign in with the new one.',
     done: 'Your email address was changed. Use the new one to sign in from now on.',

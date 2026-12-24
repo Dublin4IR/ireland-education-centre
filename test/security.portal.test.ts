@@ -145,7 +145,7 @@ it('who booked for a student reaches the slot\'s Adviser and Admins only, on Pay
   await payload.db.pool.query('UPDATE consultation_slots SET booked_by_staff_id = $2 WHERE id = $1', [slot, helper.id])
   for (const [name, call] of Object.entries(people)) {
     const found = []
-    for (const path of ['/consultation-slots?depth=0&limit=0', '/consultation-slots/free', '/consultation-slots/mine', `/consultation-slots/${slot}`, `/consultation-slots?where[bookedByStaff][equals]=${helper.id}`, '/accounts/me', '/messages/mine']) {
+    for (const path of ['/consultation-slots?depth=0&limit=100', '/consultation-slots/free', '/consultation-slots/mine', `/consultation-slots/${slot}`, `/consultation-slots?where[bookedByStaff][equals]=${helper.id}`, '/accounts/me', '/messages/mine']) {
       if (JSON.stringify((await call('GET', path)).body).includes(helper.id)) found.push(path)
     }
     expect(found.length, `${name}: ${found}`).toBe(['own adviser', 'admin'].includes(name) ? 3 : 0)
@@ -156,6 +156,8 @@ describe('the Meet link', () => {
   it('reaches nobody but the booked student, the Adviser and an Admin, on any route', async () => {
     const routes = [
       '/consultation-slots', '/consultation-slots/free', '/consultation-slots/mine', `/consultation-slots/${slot}`, '/consultation-slots?depth=5&limit=0', '/messages/mine', '/messages?depth=5&limit=0', '/accounts?depth=5', '/users?depth=5', '/accounts/me', '/saved-items?depth=5',
+      // The deepest and longest that anybody but staff may ask for; the ones above are refused for them.
+      '/consultation-slots?depth=2&limit=100', '/messages?depth=2&limit=100', '/accounts?depth=2', '/users?depth=2', '/saved-items?depth=2',
     ]
     for (const [name, call] of Object.entries(people)) {
       const found = []

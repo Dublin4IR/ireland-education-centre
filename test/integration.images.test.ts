@@ -4,10 +4,10 @@ import { createLocalReq, type Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrations } from '../src/migrations'
 import { staffBrowser } from './applications.helpers'
-import { op } from './facts.helpers'
+import { op, uid } from './facts.helpers'
 import { asked, breakImages, imageRequests, images, mendImages, stopImages, VALID_KEY } from './fakeImages'
-import { payloadInstance } from './helpers'
-import { add, added, ask, askJson, bucket, CACHE, db, form, jpeg, notCached, onDisk, open, openUrl, png, pngOf, replace, webp, word } from './images.helpers'
+import { payloadInstance, staff } from './helpers'
+import { add, added, ask, askJson, bucket, CACHE, db, form, jpeg, notCached, onDisk, open, openUrl, png, pngOf, replace, show, webp, word } from './images.helpers'
 import { document, make, PartnerPage, PartnersPage, withSettings } from './public.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -35,10 +35,10 @@ afterAll(async () => {
   rmSync(process.env.MEDIA_DIR!, { recursive: true, force: true })
 })
 
-// Every row of these opens, with bytes that are one of `allowed`.
+// Every row of these opens, with bytes that are one of `allowed`. As an Editor: who else may open an image is in security.imageAccess.test.ts.
 const allOpen = async (rows: { url: string }[], allowed: Buffer[], what = '') => {
   for (const { url } of rows) {
-    const res = await openUrl(url)
+    const res = await openUrl(url, {}, editor)
     expect(res.status, `${what}: a row without its file, ${url}`).toBe(200)
     expect(allowed.some((b) => b.equals(res.bytes)), `${what}: ${url} opens another image`).toBe(true)
   }
@@ -194,6 +194,7 @@ describe('serving', () => {
   it('C2 a visitor gets the same bytes, the type and the cache header, and no cookie', async () => {
     for (const [data, name, type] of [[await png(), 'a.png', 'image/png'], [await jpeg(), 'a.jpg', 'image/jpeg'], [await webp(), 'a.webp', 'image/webp']] as const) {
       const doc = await added(editor, { data, name, type })
+      await show(payload, doc.id)
       const res = await openUrl(doc.url)
       expect(res.status).toBe(200)
       expect(res.bytes.equals(data)).toBe(true)
@@ -208,7 +209,7 @@ describe('serving', () => {
     const data = await png()
     const alt = word()
     const logo = await added(editor, { data, name: 'Ollscoil Átha Cliath.png' }, { alt })
-    const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logo: logo.id })
+    const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logoPermissionOn: '2026-01-05T12:00:00.000Z', logo: logo.id })
     for (const page of [await document(PartnerPage, { params: { slug: p.slug }, searchParams: {} }), await document(PartnersPage)]) {
       const src = [...page.matchAll(/<img[^>]*>/g)].map((m) => m[0]).find((tag) => tag.includes(alt))?.match(/src="([^"]*)"/)?.[1]
       expect(src).toMatch(/^\/api\/media\/file\//)
@@ -221,6 +222,7 @@ describe('serving', () => {
 
   it('E4 a row whose object is missing is 404, not kept by a cache', async () => {
     const doc = await added(editor, { data: await png() })
+    await show(payload, doc.id)
     images.delete(doc.filename)
     for (const headers of [{}, { range: 'bytes=0-1' }, { 'if-none-match': '"x"' }]) {
       const res = await openUrl(doc.url, headers as Record<string, string>)
@@ -243,6 +245,7 @@ describe('serving', () => {
 
   it('E6 If-None-Match with the ETag is 304 with one request to the bucket', async () => {
     const doc = await added(editor, { data: await png() })
+    await show(payload, doc.id)
     const etag = (await openUrl(doc.url)).headers.get('etag')!
     expect(etag).toBeTruthy()
     imageRequests.length = 0
@@ -256,6 +259,7 @@ describe('serving', () => {
   it('E6 a range is 206 with those bytes; a bad range is 416, not kept by a cache', async () => {
     const data = await png()
     const doc = await added(editor, { data })
+    await show(payload, doc.id)
     const last = data.length - 1
     for (const [range, from, to] of [['bytes=2-5', 2, 5], ['bytes=0-0', 0, 0], ['bytes=10-', 10, last], ['bytes=-4', last - 3, last], ['bytes=5-999999', 5, last]] as const) {
       const res = await openUrl(doc.url, { range })
@@ -277,6 +281,7 @@ describe('replacing and deleting', () => {
   it('C4 a new file: the old object goes after the new one is in, and the new one is served', async () => {
     const [a, b] = [await png(), await jpeg()]
     const doc = await added(editor, { data: a, name: `${word()}.png` })
+    await show(payload, doc.id)
     imageRequests.length = 0
     const { status, json } = await replace(editor, doc.id, { data: b, name: 'new.jpg', type: 'image/jpeg' })
     expect(status).toBe(200)
@@ -328,7 +333,7 @@ describe('replacing and deleting', () => {
     for (const d of docs) {
       expect(images.has(d.filename)).toBe(false)
       expect(await sql.row(d.id)).toBeUndefined()
-      const gone = await openUrl(d.url)
+      const gone = await openUrl(d.url, {}, editor)
       expect(gone.status).toBe(404)
       notCached(gone)
     }
@@ -384,6 +389,7 @@ describe('storage that fails', () => {
 
   it.each(DOWN)('E3 it %s: opening an image is a 5xx, not kept by a cache', async (_, fail) => {
     const doc = await added(editor, { data: await png() })
+    await show(payload, doc.id)
     await fail()
     const res = await openUrl(doc.url)
     expect(res.status).toBeGreaterThanOrEqual(500)
@@ -392,6 +398,7 @@ describe('storage that fails', () => {
 
   it.each(FAULTS)('E3 it %s only once the image is being read: still a 5xx, not kept by a cache', async (_, fail) => {
     const doc = await added(editor, { data: await png() })
+    await show(payload, doc.id)
     await fail(['GET'])
     for (const headers of [{}, { range: 'bytes=0-1' }]) {
       const res = await openUrl(doc.url, headers as Record<string, string>)
@@ -464,7 +471,7 @@ it('C5 the migration adds its columns to a table with an image in it and keeps t
     for (const m of undone) await m.up({ db, payload, req } as never)
     expect(await columns()).toEqual(expect.arrayContaining(added))
     expect(await run(`SELECT filename, url, mime_type, filesize::int FROM media WHERE alt = '${alt}'`)).toEqual([{ filename: `${alt}.png`, url: `/api/media/file/${alt}.png`, mime_type: 'image/png', filesize: 70 }])
-    const { docs } = await payload.find({ collection: 'media', where: { alt: { equals: alt } }, req, overrideAccess: false })
+    const { docs } = await payload.find({ collection: 'media', where: { alt: { equals: alt } }, req, user: staff(uid(), 'editor') as never, overrideAccess: false })
     expect(docs[0]).toMatchObject({ alt, filename: `${alt}.png`, url: `/api/media/file/${alt}.png` }) // and the address is as before
   } finally {
     await payload.db.rollbackTransaction(transactionID)

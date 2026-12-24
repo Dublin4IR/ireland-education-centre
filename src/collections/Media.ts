@@ -1,16 +1,21 @@
 import path from 'path'
-import { APIError, type CollectionConfig } from 'payload'
-import { contentAccess, contentStaffField } from '../facts/access'
+import { APIError, type CollectionConfig, type Where } from 'payload'
+import { contentAccess, contentStaffField, livePartner } from '../facts/access'
 import { imageMode, storedName } from '../media/storage'
 
 type Handler = NonNullable<Exclude<CollectionConfig['upload'], boolean | undefined>['handlers']>[number]
 
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
-// Public images only: logos and page pictures (doc 07 4.2). Never student papers.
+// Public is only the logo of a partner the public may see that gave permission. One partner has to pass all of it: Payload
+// checks the parts on the same row of the join.
+const PUBLIC_LOGO: Where = { and: [...livePartner('logoOf.'), { 'logoOf.logoPermissionOn': { exists: true } }] }
+const rules = contentAccess(PUBLIC_LOGO)
+
+// Logos and page pictures (doc 07 4.2). Never student papers.
 export const Media: CollectionConfig = {
   slug: 'media',
-  ...contentAccess(true),
+  ...rules,
   disableDuplicate: true, // the copy would be a row without a file of its own
   upload: {
     // Only a laptop with no bucket set up writes here; everywhere else files go to Supabase Storage (src/media/storage.ts).
@@ -19,22 +24,28 @@ export const Media: CollectionConfig = {
     pasteURL: false, // the server never fetches an address a user typed
     crop: false,
     focalPoint: false,
-    // Runs before the storage plugin's handler. Everyone may read every row, so Payload looks none up, and the plugin would
-    // serve any key in the bucket.
+    // Runs before the storage plugin's handler. Payload has looked the image up by the read rule, but for Admin and Editor, who
+    // may read every row, it looks nothing up, and the plugin would serve any key in the bucket.
     handlers: [
       (async (req, { params }) => {
         if ('clientUploadContext' in params) return // not a visitor: Payload fetching a browser upload, which images do not have
-        const row = await req.payload.db.findOne({ collection: 'media', req, where: { filename: { equals: params.filename } } })
-        if (!row) return new Response(null, { status: 404 })
+        const there = async (...and: Where[]) => (await req.payload.db.count({ collection: 'media', req, where: { and: [{ filename: { equals: params.filename } }, ...and] } })).totalDocs > 0
+        const readsAll = (await rules.access!.read!({ req })) === true
+        // Each `?something` would be a new entry in Vercel's cache, filled from Supabase. /admin adds a date to its thumbnails.
+        const query = req.href!.includes('?')
+        if (query && !readsAll) return new Response(null, { status: 404 })
+        const isPublic = !readsAll || (await there(PUBLIC_LOGO))
+        if (!isPublic && !(await there())) return new Response(null, { status: 404 })
+        // Vercel's CDN keeps public images for a day, which spares Supabase's free egress. It keeps by the address alone, so what
+        // only staff may open must never get in. The route file takes the header off an error.
+        req.responseHeaders = new Headers(req.responseHeaders)
+        req.responseHeaders.set('Cache-Control', isPublic && !query ? 'public, max-age=3600, s-maxage=86400' : 'private, no-store')
       }) as Handler,
     ],
-    // Vercel's CDN keeps images for a day, which spares Supabase's free egress. A bad range (416) has no type and is not kept.
-    modifyResponseHeaders: ({ headers }) => {
-      if (headers.has('content-type')) headers.set('Cache-Control', 'public, max-age=3600, s-maxage=86400')
-      return headers
-    },
   },
   hooks: {
+    // Payload answers 403 for a file the read rule hides, which would tell that it is there.
+    afterError: [({ error, req }) => (req.routeParams?.filename && 'status' in error && error.status === 403 ? { status: 404, response: { errors: [{ message: 'Not Found' }] } } : undefined)],
     beforeOperation: [
       ({ args, operation, req }) => {
         if (operation !== 'create' && operation !== 'update' && operation !== 'delete') return
@@ -58,6 +69,8 @@ export const Media: CollectionConfig = {
   },
   fields: [
     { name: 'alt', type: 'text', required: true },
+    // For PUBLIC_LOGO only. `virtual` keeps it out of every read, so it costs nothing, and out of visitors' filters.
+    { name: 'logoOf', type: 'join', collection: 'partners', on: 'logo', virtual: true, access: { read: () => false }, admin: { hidden: true } },
     {
       name: 'uploadedBy',
       type: 'relationship',

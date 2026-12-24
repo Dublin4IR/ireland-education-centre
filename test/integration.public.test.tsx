@@ -11,6 +11,7 @@ import { payloadInstance } from './helpers'
 import { CoursePage, CoursesPage, document, make, PartnerPage, PartnersPage, routes, seed, withSettings, word, type Seed } from './public.helpers'
 
 // The site's cache is Next's; here it passes straight through.
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 
 let payload: Payload
@@ -302,7 +303,7 @@ describe('smaller things on the pages', () => {
 
   it('a logo keeps its shape: no fixed width and height on the image', async () => {
     const media = await payload.create({ collection: 'media', data: { alt: 'Logo' }, file: { data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), mimetype: 'image/png', name: `${word()}.png`, size: 70 } })
-    const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logo: media.id })
+    const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logoPermissionOn: '2026-01-05T12:00:00.000Z', logo: media.id })
     for (const page of [await document(PartnersPage), await document(PartnerPage, { params: { slug: p.slug }, searchParams: {} })]) {
       expect(page).toContain('<img ')
       expect(page).not.toMatch(/<img[^>]*(width|height)="/)

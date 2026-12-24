@@ -17,6 +17,7 @@ import PartnerPage from '../src/app/(frontend)/(site)/universities/[slug]/page'
 import PartnersPage from '../src/app/(frontend)/(site)/universities/page'
 import VisaPage from '../src/app/(frontend)/(site)/visa/page'
 import { type Doc, op, publish, rich, uid } from './facts.helpers'
+import { Browser } from './http'
 
 // A made-up word the full-text search keeps whole, so a test can look for exactly one row.
 export const word = () => 'zq' + [...crypto.randomUUID().replace(/[^a-f]/g, '')].join('').padEnd(10, 'k').slice(0, 10)
@@ -61,9 +62,10 @@ export const seed = async (payload: Payload) => {
 
 export const html = (element: ReactElement) => renderToStaticMarkup(element)
 type Props = { params?: Data; searchParams?: Data }
-// A page as the visitor gets it: the real page function, inside the real layout, as a whole document.
-export const document = async (Page: (p: never) => unknown, props: Props = {}) => {
-  const body = (await Page({ params: Promise.resolve(props.params ?? {}), searchParams: Promise.resolve(props.searchParams ?? {}) } as never)) as ReactElement
+// A page as the visitor gets it: the real page function, inside the real layout, as a whole document. The search page reads
+// the visitor's address from the request, so a file that opens it needs the next/headers mock of test/http.ts.
+export const document = async (Page: (p: never) => unknown, props: Props = {}, visitor = new Browser()) => {
+  const body = (await visitor.visit(() => Page({ params: Promise.resolve(props.params ?? {}), searchParams: Promise.resolve(props.searchParams ?? {}) } as never))) as ReactElement
   return whole(body)
 }
 // The document the visitor gets: the root layout is just html and body, the site layout adds the menu and footer.

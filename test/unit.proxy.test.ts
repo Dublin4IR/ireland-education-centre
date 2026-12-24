@@ -18,6 +18,12 @@ it.each([['/account/confirm/?token=abc', '/account/confirm?token=abc'], ['/cours
   expect(res.status).toBe(308)
   expect(res.headers.get('location')).toBe(`http://localhost${to}`)
 })
+// A browser that is sent to //evil.example goes to that site. Vercel may send the address without our host.
+it.each(['//evil.example/', '///evil.example/', '/\\evil.example/', '/\\/evil.example//', '/.//evil.example/', '/\t/evil.example/', '//evil.example/%2F/', '//'])('never sends %j to another site', (from) => {
+  const to = new URL(proxy(new NextRequest(`http://localhost${from}`)).headers.get('location')!)
+  expect(to.host).toBe('localhost')
+  expect(new URL(to.href.slice(to.origin.length), 'http://localhost').host).toBe('localhost')
+})
 it.each(['/', '/pages/privacy', '/courses/a%20b/c', '/search', '/admin'])('lets %s through', (path) => {
   expect(proxy(new NextRequest(`http://localhost${path}`)).status).toBe(200)
 })

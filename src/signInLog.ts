@@ -5,7 +5,7 @@ import { currentTx } from './db/tables'
 // Payload has no hook for a failed sign-in, so a row is written as failed before the password is checked and
 // turned into a success once the login went through. Every path counts: REST, GraphQL and the Local API.
 // "Success" means the password was accepted; the 2-step code comes after it.
-// ponytail: one row per try, no cap; add a rate limit on login if the table ever grows from attacks.
+// One row per try. The limit per visitor address (`countVisitor`) comes first, so a refused try writes none.
 
 type Login = { table: 'users' | 'accounts'; column: 'user_id' | 'account_id' }
 

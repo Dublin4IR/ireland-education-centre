@@ -111,6 +111,17 @@ describe('who may do what', () => {
   })
 })
 
+it('one person gets 60 upload links an hour, a student or an Adviser, and nobody else is held up', async () => {
+  const [s, other] = [await applicant(payload), await applicant(payload)]
+  const staff = await staffBrowser(payload, 'adviser')
+  for (const who of [s, staff]) {
+    const answers = await Promise.all(Array.from({ length: 65 }, () => askLink(who, { filename: 'Name.pdf' })))
+    expect(answers.map((a) => a.status).sort()).toEqual([...Array(60).fill(200), ...Array(5).fill(429)])
+    expect(answers.find((a) => a.status === 429)!.json).not.toHaveProperty('url')
+  }
+  expect((await askLink(other)).status).toBe(200)
+})
+
 it('GraphQL cannot create a document: the create needs a file sent through the link', async () => {
   const s = await applicant(payload)
   const application = await s.start()

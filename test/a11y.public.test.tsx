@@ -15,6 +15,7 @@ import { payloadInstance } from './helpers'
 import { document, html, LegalPage, NotFound, PillarPage, routes, seed, seedMore, whole, withSettings, type Seed } from './public.helpers'
 import { text } from '../src/site/text'
 
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 
 let payload: Payload

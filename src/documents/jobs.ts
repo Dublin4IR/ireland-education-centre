@@ -8,9 +8,10 @@ import { documentsOn, keyOf, MAX_BYTES, PREFIX, s3, settings, type FileKey } fro
 
 const BATCH = 100
 const LATE_MINUTES = 30 // doc 06 4.2: no tag after this long tells someone
+const NO_ANSWER_HOURS = 24 // no tag after this long: refused, so the student uploads it again
 const ORPHAN_HOURS = 24 // doc 07 7.1: the browser uploads before the row exists
 
-type Pending = FileKey & { id: string; filesize: string; late: boolean }
+type Pending = FileKey & { id: string; filesize: string; late: boolean; all_late: number; expired: boolean }
 type Result = 'clean' | 'infected' | 'rejected' | null
 
 const isMissing = (err: unknown) => (err as { name?: string }).name === 'NoSuchKey' || (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404
@@ -43,32 +44,44 @@ export const verdict = (tag: string | undefined, file?: { start: Buffer; size: n
 }
 
 export const checkScans = async (payload: Payload) => {
-  if (!documentsOn) return { checked: 0, late: 0 }
+  const failed: string[] = [] // the kind of each storage error, never its text, which holds the bucket and the key
+  if (!documentsOn) return { checked: 0, late: 0, failed }
   const db = payload.db.drizzle
+  // New files first, so late ones never hold them up. Within each group by chance, so the same 100 never hold up the rest.
   const { rows } = await db.execute<Pending>(sql`
-    SELECT id, prefix, _objectkey, filename, filesize, created_at < now() - make_interval(mins => ${LATE_MINUTES}) AS late
-    FROM student_documents WHERE scan_status = 'pending' ORDER BY created_at LIMIT ${BATCH}`)
-  let late = 0
+    SELECT id, prefix, _objectkey, filename, filesize, created_at < now() - make_interval(mins => ${LATE_MINUTES}) AS late,
+      count(*) FILTER (WHERE created_at < now() - make_interval(mins => ${LATE_MINUTES})) OVER ()::int AS all_late,
+      created_at < now() - make_interval(hours => ${NO_ANSWER_HOURS}) AS expired
+    FROM student_documents WHERE scan_status = 'pending' ORDER BY late, random() LIMIT ${BATCH}`)
+  let late = rows[0]?.all_late ?? 0 // also those this run does not reach
   for (const row of rows) {
-    const result = await check(row)
-    if (!result) {
-      late += row.late ? 1 : 0
+    let result: Result
+    try {
+      result = (await check(row)) ?? (row.expired ? 'rejected' : null)
+      // A file that failed is removed at once; the row stays, so the student sees "please upload again".
+      if (result && result !== 'clean') await s3().send(new DeleteObjectCommand({ Bucket: settings!.bucket, Key: keyOf(row) }))
+    } catch (err) {
+      failed.push((err as Error).name) // not "no answer": it stays pending at any age, and the next run tries again
       continue
     }
-    // A file that failed is removed at once; the row stays, so the student sees "please upload again".
-    if (result !== 'clean') await s3().send(new DeleteObjectCommand({ Bucket: settings!.bucket, Key: keyOf(row) }))
+    if (!result) continue
     await db.execute(sql`UPDATE student_documents SET scan_status = ${result}, scanned_at = now(), updated_at = now() WHERE id = ${row.id} AND scan_status = 'pending'`)
+    if (row.late) late--
   }
-  return { checked: rows.length, late }
+  return { checked: rows.length, late, failed }
 }
 
-// Every 2 minutes. Fails, so the schedule shows it, while a file waits for its scan longer than it should.
+// Every 2 minutes. Fails, so the schedule shows it, while a file waits for its scan longer than it should or storage gave an error.
 export const scanCheck: TaskConfig<'scan-check'> = {
   slug: 'scan-check',
   retries: 0, // the next run is 2 minutes away
   handler: async ({ req: { payload } }) => {
-    const { late } = await checkScans(payload)
-    if (late) throw new Error(`${late} student file(s) have had no virus scan answer for over ${LATE_MINUTES} minutes`)
+    const { late, failed } = await checkScans(payload)
+    const wrong = [
+      late && `${late} student file(s) have waited over ${LATE_MINUTES} minutes for their virus scan`,
+      failed.length && `${failed.length} could not be checked or deleted in storage (${[...new Set(failed)].join(', ')})`,
+    ].filter(Boolean)
+    if (wrong.length) throw new Error(wrong.join('; '))
     return { output: {} }
   },
 }

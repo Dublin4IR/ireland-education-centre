@@ -10,17 +10,23 @@ const HOUR = 60 * 60 * 1000
 const word = (value: unknown): string => (/^[\w$.-]{1,80}$/.test(String(value ?? '')) ? String(value) : '')
 
 // Our own code shows as built (.next/server/chunks/_1act3.js:10:82542): `node scripts/place.ts` finds the line it came from.
-const framesOf = (stack = '') =>
-  stack.split('\n').flatMap((line) => {
+// A stack starts with the error's own text, which can hold lines a visitor made up, so only what follows it is read. When the
+// text was changed later, nothing tells the two apart: then no place. (A text that was only shortened would pass: no code does that.)
+const framesOf = (stack = '', message = '') => {
+  const start = stack.indexOf(message)
+  if (start < 0) return []
+  return stack.slice(start + message.length).split('\n').flatMap((line) => {
     const [, name, filename, lineno, colno] = /^\s+at (?:(?:async )?(.*?) \()?.*?\/((?:\.next\/server|node_modules|src|test)\/.*?):(\d+):(\d+)\)?$/.exec(line) ?? []
     if (!filename) return [] // Node's own code
     return [{ filename, function: /^[\w$.<> [\]]{1,80}$/.exec(name)?.[0], lineno: Number(lineno), colno: Number(colno), in_app: !filename.startsWith('node_modules') }]
   })
+}
 
 // One report an hour for the same error from one server, so that a fault everybody meets, or somebody repeats on purpose,
 // does not use up the month's 5,000. Sentry's own count is therefore lower than the real one.
 // ponytail: each server counts for itself; a shared table if many servers run at once.
 const last = new Map<string, number>()
+const MAX_AN_HOUR = 60 // different errors, so also the most `last` ever holds
 
 // The sending, for the caller to run once the answer is out, or null when there is nothing to send. Neither throws.
 export const report = (error: unknown, { where = '', text = '', digest }: { where?: string; text?: string; digest?: unknown } = {}): (() => Promise<void>) | null => {
@@ -32,15 +38,17 @@ export const report = (error: unknown, { where = '', text = '', digest }: { wher
   const type = word(name) || 'Error'
   const codes = [code, from.code, from.table, from.constraint].map(word).filter(Boolean).join(' ')
   const value = [text || [message, from.message].find((m) => m && SAFE.test(m)) || HIDDEN, codes && `(${codes})`].filter(Boolean).join(' ')
-  const frames = framesOf(stack)
+  const frames = framesOf(stack, message)
   const at = frames.find((f) => f.in_app) ?? frames[0]
   // The page counts only when the place is not known: a database that is down is one issue, not one for each page. A job
   // always counts, because Payload wraps what a job throws and every job then fails at the same place.
   const fingerprint = [type, value, at ? `${at.filename}:${at.lineno}:${at.colno}` : where, where.startsWith('job ') ? where : '']
 
   const now = Date.now()
-  if (now - (last.get(fingerprint.join()) ?? 0) < HOUR) return null
-  last.set(fingerprint.join(), now)
+  for (const [old, sent] of last) if (now - sent >= HOUR) last.delete(old)
+  const key = fingerprint.join()
+  if (last.has(key) || last.size >= MAX_AN_HOUR) return null
+  last.set(key, now)
 
   const event = {
     event_id: crypto.randomUUID().replaceAll('-', ''),

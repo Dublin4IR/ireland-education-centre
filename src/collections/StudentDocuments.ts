@@ -15,8 +15,9 @@ import {
   type Where,
 } from 'payload'
 import { accountId, denyAll, hasRole } from '../access'
-import { post, refuseOtherPage } from '../accounts/endpoints'
+import { post, refuseOtherPage, tooMany } from '../accounts/endpoints'
 import { isAdviser } from '../consultations/endpoints'
+import { overLimit } from '../db/formRate'
 import { requireTx } from '../db/tables'
 import { MAX_BYTES, MAX_FILES } from '../documents/limits'
 import { accessLog, dropDocuments, logAccess, type Actor } from '../documents/files'
@@ -76,6 +77,7 @@ export const guardUploadLink = (endpoints: Endpoint[]) => {
     if (collectionSlug !== 'student-documents') throw new APIError('Not found.', 404)
     if (mimeType !== 'application/pdf' || typeof filename !== 'string' || !/\.pdf$/i.test(filename)) throw new APIError('Only PDF files can be uploaded.', 400)
     if (!Number.isSafeInteger(filesize) || (filesize as number) < 1 || (filesize as number) > MAX_BYTES) throw new APIError('A file can be 10 MB at most.', 413)
+    if (await overLimit(req, '/storage-s3-generate-signed-url', { who: String(req.user.id), max: 60 })) return tooMany() // each link can fill 10 MB and start a scan
     // Every stored file gets a random name: the person's own name goes in `originalName`, never into the storage key, and
     // Payload never has to rename a second "Proof.pdf" after it was uploaded under the first name (the row would then point
     // at no file). The answer carries the new name; Payload's admin upload takes it over. No `docPrefix`: the folder is ours.

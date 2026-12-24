@@ -205,7 +205,7 @@ describe('from the public site', () => {
     await w.open(new Browser(), '/account/sign-in')
     w.fill({ email: s.email, password: 'wrong-password-123' })
     w.press('Sign in')
-    await w.says('After 5 wrong tries')
+    await w.says('After 20 wrong tries')
     expect(left()).toContain('/courses') // nobody signed in
     w.fill({ password: PASSWORD })
     w.press('Sign in')
@@ -297,11 +297,22 @@ it('the sign-in error always adds both sentences', async () => {
     await w.open(new Browser(), '/account/sign-in')
     w.fill({ email: address, password })
     w.press('Sign in')
-    await w.says('After 5 wrong tries, sign-in pauses for 10 minutes.')
+    await w.says('After 20 wrong tries, sign-in pauses for 10 minutes.')
     expect(w.$('[role=alert]').textContent).toContain('Have you confirmed your email? Send the link again')
     expect(w.$('[role=alert] a').getAttribute('href')).toBe('/account/confirm')
     expect(w.$<HTMLInputElement>('[name=email]').value).toBe(address)
   }
+})
+
+it('the sign-in form says so when this address has tried too often, also with the right password', async () => {
+  const { email } = await studentBrowser(payload)
+  const visitor = new Browser()
+  for (let i = 0; i < 10; i++) expect((await visitor.send('POST', '/accounts/login', { email, password: 'wrong-password-123' })).status).toBe(401)
+  await w.open(visitor, '/account/sign-in')
+  w.fill({ email, password: PASSWORD })
+  w.press('Sign in')
+  await w.says('Too many tries. Please wait an hour and try again.')
+  expect(w.assign).not.toHaveBeenCalled()
 })
 
 it('links asked for by email say the same for everyone', async () => {

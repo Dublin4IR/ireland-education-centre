@@ -122,6 +122,7 @@ export const text = {
     label: 'Search the site',
     go: 'Search',
     tooLong: 'Please use a shorter search.',
+    tooMany: 'Too many searches. Please wait an hour and try again.',
     empty: 'Type a word to search.',
     kinds: { partners: 'University', courses: 'Course', scholarships: 'Scholarship', 'guide-pages': 'Guide' } as Record<string, string>,
   },

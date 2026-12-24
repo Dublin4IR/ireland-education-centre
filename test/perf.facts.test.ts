@@ -8,6 +8,7 @@ import { payloadInstance } from './helpers'
 let payload: Payload
 beforeAll(async () => {
   payload = await payloadInstance()
+  await payload.db.pool.query('TRUNCATE partners CASCADE') // universities that other files left change the query plans
 })
 afterAll(() => payload.destroy())
 // Rolled-back seeds leave dead rows behind, which would count as pages in the next measurement.

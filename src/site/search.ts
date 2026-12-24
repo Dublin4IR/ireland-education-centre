@@ -1,5 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
-import type { Endpoint, Payload } from 'payload'
+import type { Endpoint, Payload, PayloadRequest } from 'payload'
+import { tooMany } from '../accounts/endpoints'
+import { overLimit } from '../db/formRate'
 import { cleanQuery } from './rules'
 import type { Hit } from './views'
 
@@ -49,12 +51,16 @@ export const search = async (payload: Payload, q: string): Promise<Hit[]> => {
   return rows.flatMap((r) => hits.get(r.id) ?? []) // the SQL's order: best match first
 }
 
+// One allowance for the endpoint and the page.
+export const searchedTooMuch = (req: Pick<PayloadRequest, 'headers' | 'payload'>) => overLimit(req, 'search', { max: 120 })
+
 export const searchEndpoint: Endpoint = {
   path: '/search',
   method: 'get',
   handler: async (req) => {
     const q = cleanQuery(new URL(req.url ?? 'http://localhost').searchParams.get('q'))
     if (!q) return Response.json({ errors: [{ message: 'Send q: one to 100 characters.' }] }, { status: 400 })
+    if (await searchedTooMuch(req)) return tooMany()
     return Response.json({ hits: await search(req.payload, q) }, { headers: { 'Cache-Control': 'no-store' } })
   },
 }

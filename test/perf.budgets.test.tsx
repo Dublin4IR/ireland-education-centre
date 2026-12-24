@@ -7,6 +7,7 @@ import { overdueFacts } from '../src/jobs/overdueFacts'
 import { payloadInstance } from './helpers'
 import { document, LegalPage, PillarPage, routes, seed, seedMore, withSettings, type Seed } from './public.helpers'
 
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 
 // M5 performance budgets for Part A (doc 06 section 10, doc 08 M5). One test for every page type and for the weekly
@@ -25,6 +26,7 @@ let restore: () => Promise<void>
 const startedAt = new Date()
 beforeAll(async () => {
   payload = await payloadInstance()
+  await payload.db.pool.query('TRUNCATE partners CASCADE') // universities that other files left change the query plans: 170 of them add 300 pages to /courses
   restore = await withSettings(payload)
   s = await seed(payload)
   more = await seedMore(payload)
@@ -61,8 +63,12 @@ const record = async (client: Client, run: () => Promise<unknown>): Promise<Sql[
 }
 
 // /scholarships reads about 3 pages for each one it lists, and many test files leave theirs behind: here it lists these 25 only.
+// The same for a logo on /universities: here 10 have one, as many as IEC has partners.
 const SEED = `
+  UPDATE partners SET logo_id = NULL;
   INSERT INTO partners (id, name, slug, _status) SELECT gen_random_uuid(), 'perf university ' || g, 'perf-' || g, 'published' FROM generate_series(1, 51) g;
+  INSERT INTO media (id, alt, filename, url, mime_type) SELECT gen_random_uuid(), 'perf logo ' || g, 'perf-' || g || '.png', '/api/media/file/perf-' || g || '.png', 'image/png' FROM generate_series(1, 10) g;
+  UPDATE partners p SET logo_id = m.id, logo_permission_on = now() FROM media m WHERE m.filename = p.slug || '.png' AND p.slug LIKE 'perf-%';
   INSERT INTO campuses (partner_id, name, _status) SELECT p.id, 'perf', 'published' FROM partners p WHERE p.slug LIKE 'perf-%';
   INSERT INTO courses (partner_id, title, slug, level, subject, _status, review_due)
     SELECT p.id, 'Perf course ' || g, 'perf-' || g, (ARRAY['bachelor', 'master', 'diploma', 'short'])[1 + g % 4]::enum_courses_level, 'Subject ' || (g % 30), 'published',
@@ -77,13 +83,14 @@ const SEED = `
 
 // `scan`: why this call may read all of `courses` or `offerings`. Without it, any Seq Scan of either table fails the test,
 // because on this seed a full scan reads only 164 and 205 pages, which hides inside most page budgets below.
-type Budget = { pages: number; ms: number; scan?: string }
+// `counts`: the page counts the visit for an hourly limit (src/db/formRate.ts), the one write a page may send.
+type Budget = { pages: number; ms: number; scan?: string; counts?: boolean }
 const seqScans = (plan: { 'Node Type'?: string; 'Relation Name'?: string; Plans?: unknown[] }): string[] => [
   ...(plan['Node Type'] === 'Seq Scan' && ['courses', 'offerings'].includes(plan['Relation Name'] ?? '') ? [plan['Relation Name']!] : []),
   ...(plan.Plans ?? []).flatMap((p) => seqScans(p as typeof plan)),
 ]
 // Runs `run` over the seed and checks pages read, database time and full scans, summed over every statement it sent.
-const measure = async (name: string, run: () => Promise<unknown>, { pages, ms, scan }: Budget) => {
+const measure = async (name: string, run: () => Promise<unknown>, { pages, ms, scan, counts }: Budget) => {
   const c = await payload.db.pool.connect()
   try {
     await c.query('BEGIN')
@@ -96,7 +103,7 @@ const measure = async (name: string, run: () => Promise<unknown>, { pages, ms, s
     const detail: string[] = []
     for (const { text, values } of seen) {
       // A page only reads. EXPLAIN ANALYZE runs the statement, so anything else would change the data.
-      expect(text, `${name}: a page sent a statement that is not a read`).toMatch(/^\s*(select|with)\b/i)
+      if (!(counts && /^\s*INSERT INTO form_rate \(/.test(text))) expect(text, `${name}: a page sent a statement that is not a read`).toMatch(/^\s*(select|with)\b/i)
       const { Plan, 'Execution Time': took } = (await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, values)).rows[0]['QUERY PLAN'][0]
       totalPages += Plan['Shared Hit Blocks'] + Plan['Shared Read Blocks']
       time += took
@@ -115,7 +122,7 @@ const measure = async (name: string, run: () => Promise<unknown>, { pages, ms, s
 }
 
 // Page budgets are 2 to 4 times what each page read in a full run on a freshly migrated database (home 35 pages, university
-// page 103, essentials 14, overdue list 199; the course filter 1,410 as in perf.public.test.tsx), a little more for the
+// page 103, essentials 14, overdue list 199; the course filter 1,130, near the 1,170 in perf.public.test.tsx), a little more for the
 // smallest pages, which read about 10. A page that scanned the 6,000 courses would read about 12,000 (164 for one scan of
 // courses, 205 of offerings on this seed: those are caught by the plan check in `measure`, not by these numbers).
 // The test database keeps the rows of every other test, and the menu and footer list every legal page and every
@@ -130,7 +137,7 @@ it('the plan check fires: a plain read of all courses is a full scan and fails t
 it.each([
   ['/', 170],
   ['/universities', 80],
-  ['/courses', 1700],
+  ['/courses', 1400],
   ['/scholarships', 90],
   ['/essentials', 250],
   ['/visa', 40],
@@ -143,7 +150,9 @@ it.each([
   expect(route, `${path} is a public route`).toBeTruthy()
   const [, Page, props] = route!
   // The course list is the filter: it may scan courses, as the same call in perf.public.test.tsx may (a filter by level only).
-  await measure(path, () => document(Page, props), { pages, ms: MS, ...(path === '/courses' ? { scan: 'the filter by level reads courses by their level, which is not selective enough for an index' } : {}) })
+  let page = ''
+  await measure(path, async () => (page = await document(Page, props)), { pages, ms: MS, ...(path === '/courses' ? { scan: 'the filter by level reads courses by their level, which is not selective enough for an index' } : {}) })
+  if (path === '/universities') expect(page.match(/<img[^>]+\/api\/media\/file\/perf-/g), 'the logos are on the page that was measured').toHaveLength(10)
 })
 
 it('the page of one university, one course, a legal page, a pillar page, search results and the two lead forms', async () => {
@@ -160,7 +169,7 @@ it('the page of one university, one course, a legal page, a pillar page, search 
     ['quote form', () => document(QuotePage, { searchParams: {} }), 70],
     ['notify-me form', () => document(NotifyPage, { params: { pillar: '2' }, searchParams: {} }), 70],
   ]
-  for (const [name, run, pages] of cases) await measure(name, run, { pages, ms: MS })
+  for (const [name, run, pages] of cases) await measure(name, run, { pages, ms: MS, counts: name === 'search results' })
 })
 
 // Doc 06 section 10: "Overdue list and weekly email: one query on the reviewDue index; under 100 ms". One query per

@@ -32,10 +32,10 @@ export const emails = {
       'If you did not sign up, ignore this email and do not use the link.',
     ),
   }),
-  alreadyRegistered: (name: string | null) => ({
+  alreadyRegistered: (name: string) => ({
     subject: 'You already have an account',
     html: page(
-      name ? hello(name) : 'Hello,',
+      hello(name),
       'Someone asked to use this email address for an account, but it already has one.',
       `If it was you, sign in: ${link('sign-in')}, or choose a new password: ${link('forgot-password')}`,
       'If it was not you, you can ignore this email. Nothing has changed.',

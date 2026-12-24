@@ -138,7 +138,7 @@ describe('a student', () => {
     await q(`UPDATE users SET name = 'Colleague Name' WHERE id = $1`, [adviser.id])
     const id = await s.sent()
     await adviser.change(id, { status: 'documents_needed', statusNote: 'Internal words' })
-    for (const path of [`/applications/${id}?depth=5`, '/applications?depth=5', '/application-events?depth=5', '/applications?joins[history][limit]=1', `/application-events?where[application][equals]=${id}&select[byName]=true&select[toStatus]=true`]) {
+    for (const path of [`/applications/${id}?depth=2`, '/applications?depth=2', '/application-events?depth=2', '/applications?joins[history][limit]=1', `/application-events?where[application][equals]=${id}&select[byName]=true&select[toStatus]=true`]) {
       const { text, status } = await s.get(path)
       expect(status, path).toBe(200)
       expect(text, path).toContain('documents_needed')

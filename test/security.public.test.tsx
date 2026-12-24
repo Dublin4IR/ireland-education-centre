@@ -1,12 +1,14 @@
 import config from '@payload-config'
 import { handleEndpoints, type Payload } from 'payload'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import spec from '../openapi.json'
 import { search } from '../src/site/search'
 import { makeRow, op, publish, rich } from './facts.helpers'
 import { payloadInstance } from './helpers'
+import { Browser } from './http'
 import { document, routes, seed, seedMore, withSettings, word, LegalPage, type Seed } from './public.helpers'
 
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 
 let payload: Payload
@@ -18,6 +20,7 @@ beforeAll(async () => {
   restore = await withSettings(payload)
   s = await seed(payload)
 })
+afterEach(() => void vi.unstubAllEnvs())
 afterAll(async () => {
   await restore()
   await payload.destroy()
@@ -73,11 +76,24 @@ describe('/go/<slug>', () => {
   it('stores a page only if it is a fixed page or the link\'s own course or partner page: invented pages make no rows', async () => {
     const l = await link({ course: s.ids.course, partner: s.ids.partner })
     const own = `/universities/s-${s.live.partner}`
+    vi.stubEnv('VERCEL', '1') // 60 visitors: one of them counts 20 times at most
     await visit(`/go/${l.slug}?from=/courses/john-smith/born-1999-${word()}`)
     await visit(`/go/${l.slug}?from=/courses/s-${s.live.partner}/s-${s.live.guide}`) // a real partner, a course that is not this link's
     await visit(`/go/${l.slug}?from=${own}`)
-    await Promise.all(Array.from({ length: 60 }, (_, i) => visit(`/go/${l.slug}?from=/courses/invented-${i}/page-${i}`)))
+    await Promise.all(Array.from({ length: 60 }, (_, i) => visit(`/go/${l.slug}?from=/courses/invented-${i}/page-${i}`, { 'x-vercel-forwarded-for': `10.7.0.${i}` })))
     expect(await clicks(l.id)).toEqual([{ page_path: '', count: 62 }, { page_path: own, count: 1 }])
+  })
+
+  it('counts 20 clicks an hour from one visitor on one link, and forwards every one', async () => {
+    vi.stubEnv('VERCEL', '1')
+    const [l, l2] = [await link(), await link()]
+    const from = (address: string) => ({ 'x-vercel-forwarded-for': address })
+    const flood = await Promise.all(Array.from({ length: 50 }, () => visit(`/go/${l.slug}?from=/essentials`, from('10.8.0.1'))))
+    expect(new Set(flood.map((r) => r.location))).toEqual(new Set(['https://uni.test.invalid/course?id=7&utm_source=iec&utm_medium=web']))
+    expect(await clicks(l.id)).toEqual([{ page_path: '/essentials', count: 20 }])
+    await visit(`/go/${l.slug}?from=/essentials`, from('10.8.0.2'))
+    await visit(`/go/${l2.slug}?from=/essentials`, from('10.8.0.1'))
+    expect([await clicks(l.id), await clicks(l2.id)]).toEqual([[{ page_path: '/essentials', count: 21 }], [{ page_path: '/essentials', count: 1 }]])
   })
 
   it('sends a link home, uncounted, once the Essentials item it belongs to is unpublished', async () => {
@@ -170,6 +186,28 @@ describe('/api/search', () => {
     const hostile = await visit(`/search?q=${encodeURIComponent("%'; DROP TABLE courses;--")}`)
     expect(hostile.status).toBe(200)
   })
+  it('one visitor searches 120 times an hour, on the page and through the endpoint together; then 429 and a clear text', async () => {
+    vi.stubEnv('VERCEL', '1')
+    const visitor = (address: string) => {
+      const b = new Browser()
+      b.headers = () => new Headers({ 'x-vercel-forwarded-for': address })
+      return b
+    }
+    const [address, SearchPage] = ['10.9.0.1', routes(s)[routes(s).length - 1][1]]
+    const page = (who: string) => document(SearchPage, { searchParams: { q: s.live.course } }, visitor(who))
+    const link = `/courses/s-${s.live.partner}/s-${s.live.course}`
+    const ask = () => visitor(address).fetch('GET', `/search?q=${s.live.course}`, undefined, { 'x-vercel-forwarded-for': address })
+    for (let i = 0; i < 6; i++) expect((await Promise.all(Array.from({ length: 19 }, ask))).every((r) => r.status === 200)).toBe(true)
+    for (let i = 0; i < 6; i++) expect(await page(address)).toContain(link)
+    const over = await ask()
+    expect([over.status, over.headers.get('retry-after')]).toEqual([429, '3600'])
+    const refused = await page(address)
+    expect(refused).toContain('Too many searches')
+    expect(refused).not.toContain(link)
+    expect(refused).not.toContain('Nothing found')
+    expect(await page('10.9.0.2')).toContain(link)
+  })
+
   it('never answers a hidden row, even by its exact word', async () => {
     for (const w of Object.values(s.hidden)) expect(JSON.parse((await visit(`/search?q=${w}`)).text).hits, w).toEqual([])
   })
@@ -227,4 +265,15 @@ describe('hostile content is shown as text', () => {
     await payload.db.pool.query("UPDATE courses SET official_url = 'https://uni.test.invalid/course', source_url = 'https://source.test.invalid/fact' WHERE id = $1", [s.ids.course])
   })
 
+})
+
+it('/api/og draws no picture', async () => {
+  const res = await handleEndpoints({ config, request: new Request('http://localhost:3000/api/og?title=anything') })
+  const { REST_GET } = await import('@payloadcms/next/routes')
+  const real = await REST_GET(config)(new Request('http://localhost:3000/api/og?title=anything'), { params: Promise.resolve({ slug: ['og'] }) })
+  for (const { status, headers } of [res, real]) {
+    expect(status).toBeGreaterThanOrEqual(400)
+    expect(headers.get('content-type')).not.toContain('image')
+  }
+  expect(real.status).toBe(400)
 })

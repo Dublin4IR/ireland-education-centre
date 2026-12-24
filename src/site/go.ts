@@ -1,5 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { Endpoint, PayloadRequest } from 'payload'
+import { overLimit } from '../db/formRate'
 import { clickPage, isSlug } from './rules'
 
 // /go/<slug> (C4, T1-10, doc 06 4.1): count one click for the day, then forward to the stored address plus IEC's tag.
@@ -46,10 +47,12 @@ export const go = async (req: PayloadRequest): Promise<Response> => {
   if (!BOT.test(req.headers.get('user-agent') ?? '')) {
     const page = clickPage(new URL(req.url ?? 'http://localhost').searchParams.get('from'), own)
     try {
-      await payload.db.drizzle.execute(sql`
-        INSERT INTO click_daily (short_link_id, page_path, day, count)
-        VALUES (${link.id}, ${page}, (now() AT TIME ZONE 'Europe/Dublin')::date, 1)
-        ON CONFLICT (short_link_id, page_path, day) DO UPDATE SET count = click_daily.count + 1`)
+      // More than 20 an hour from one visitor on one link are not real clicks: forwarded, not counted.
+      if (!(await overLimit(req, `go:${link.id}`, { max: 20 })))
+        await payload.db.drizzle.execute(sql`
+          INSERT INTO click_daily (short_link_id, page_path, day, count)
+          VALUES (${link.id}, ${page}, (now() AT TIME ZONE 'Europe/Dublin')::date, 1)
+          ON CONFLICT (short_link_id, page_path, day) DO UPDATE SET count = click_daily.count + 1`)
     } catch {
       payload.logger.error('go: could not count a click') // never the values: the visitor still gets where they asked to go
     }

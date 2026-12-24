@@ -100,6 +100,9 @@ export interface Config {
     'payload-migrations': PayloadMigration;
   };
   collectionsJoins: {
+    media: {
+      logoOf: 'partners';
+    };
     applications: {
       history: 'application-events';
     };
@@ -339,6 +342,11 @@ export interface Partner {
 export interface Media {
   id: string;
   alt: string;
+  logoOf?: {
+    docs?: (string | Partner)[];
+    hasNextPage?: boolean;
+    totalDocs?: number;
+  };
   uploadedBy?: (string | null) | User;
   prefix?: string | null;
   _objectKey?: string | null;
@@ -1346,6 +1354,7 @@ export interface VisaStepsSelect<T extends boolean = true> {
  */
 export interface MediaSelect<T extends boolean = true> {
   alt?: T;
+  logoOf?: T;
   uploadedBy?: T;
   prefix?: T;
   _objectKey?: T;

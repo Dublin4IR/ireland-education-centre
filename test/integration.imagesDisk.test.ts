@@ -13,7 +13,7 @@ vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 const { staffBrowser } = await import('./applications.helpers')
 const { asked } = await import('./fakeImages')
 const { payloadInstance } = await import('./helpers')
-const { added, ask, CACHE, notCached, onDisk, openUrl, png, replace, word } = await import('./images.helpers')
+const { added, ask, CACHE, notCached, onDisk, openUrl, png, replace, show, word } = await import('./images.helpers')
 
 let payload: Payload
 beforeAll(async () => {
@@ -31,6 +31,7 @@ it('S4 disk: an upload is kept in the folder under a safe name, served, replaced
   const doc = await added(editor, { data: a, name: `${w} Átha লোগো.png` })
   expect(doc.filename).toMatch(/^[A-Za-z0-9._-]+-[0-9a-f]{8}\.png$/)
   expect(readFileSync(path.join(process.env.MEDIA_DIR!, doc.filename)).equals(a)).toBe(true)
+  await show(payload, doc.id)
   const res = await openUrl(doc.url)
   expect([res.status, res.bytes.equals(a), res.headers.get('cache-control')]).toEqual([200, true, CACHE])
   const { json } = await replace(editor, doc.id, { data: b })
@@ -45,6 +46,7 @@ it('S4 disk: an upload is kept in the folder under a safe name, served, replaced
 
 it('E6 disk: a bad range is 416, not kept by a cache', async () => {
   const doc = await added(await staffBrowser(payload, 'editor'), { data: await png() })
+  await show(payload, doc.id)
   expect((await openUrl(doc.url, { range: 'bytes=0-3' })).status).toBe(206)
   const res = await openUrl(doc.url, { range: 'bytes=999999-' })
   expect(res.status).toBe(416)

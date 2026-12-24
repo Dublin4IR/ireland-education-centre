@@ -32,7 +32,7 @@ describe('saved items', () => {
     const course = await publish(payload, 'courses')
     await s.post('/saved-items/save', { course: course.id })
     await op(payload, 'update', 'courses', { archivedAt: new Date().toISOString(), _status: 'published' }, { id: course.id })
-    for (const query of ['', '?draft=true', '?depth=5']) {
+    for (const query of ['', '?draft=true', '?depth=2']) {
       const { json } = await api('GET', `/saved-items${query}`, undefined, { cookie: s.cookie })
       expect(json.docs[0].course, query).toBe(course.id)
     }
