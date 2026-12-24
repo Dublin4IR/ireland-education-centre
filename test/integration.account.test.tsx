@@ -87,7 +87,7 @@ it('a whole visit: sign up, confirm, sign in, save, apply, send, book, message, 
   await w.says('the application is not sent')
   const open = w.$('[name=payment]')
   expect(open.getAttribute('aria-invalid')).toBe('true')
-  expect(w.window.document.activeElement).toBe(open)
+  await vi.waitFor(() => expect(w.window.document.activeElement).toBe(open)) // the page moves it just after the text
   expect(w.$<HTMLInputElement>('[name=nationality]').value).toBe(ANSWERS.nationality)
   w.fill({ payment })
   w.press('Save and send to IEC')
@@ -265,7 +265,7 @@ it('sign-up says the same for an address that has an account', async () => {
     says.push(w.text())
   }
   expect(says[0]).toBe(says[1])
-  expect(w.window.document.activeElement!.textContent).toContain('Check your email') // read out
+  await vi.waitFor(() => expect(w.window.document.activeElement!.textContent).toContain('Check your email')) // read out
 })
 
 it('an error is tied to its field; what was typed stays, the password does not', async () => {
@@ -534,7 +534,7 @@ it('a test name or score without "Yes" is asked about, not dropped', async () =>
     w.fill({ englishTest, ...more })
     w.press('Save')
     await w.says('You gave the name or score of a test.')
-    expect(w.window.document.activeElement).toBe(w.$('[name=englishTest]'))
+    await vi.waitFor(() => expect(w.window.document.activeElement).toBe(w.$('[name=englishTest]')))
     expect(w.sent).toEqual([])
   }
   w.fill({ englishTest: 'taken' })

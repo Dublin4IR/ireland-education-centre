@@ -1,5 +1,6 @@
 import net from 'node:net'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import makeDatabases from './databases.global'
 
 // The guard in test/setup.ts is what keeps every test on fakes. If it stops working, this fails.
 const refused = (socket: net.Socket) =>
@@ -12,4 +13,12 @@ it('refuses any connection that is not loopback', async () => {
 
 it('refuses fetch to the outside too', async () => {
   await expect(fetch('https://example.com')).rejects.toThrow()
+})
+
+it('never drops or makes a database on another computer', async () => {
+  for (const url of ['postgres://u:p@db.remote.invalid:5432/postgres', 'postgres://u:p@localhost/postgres?host=db.remote.invalid']) {
+    vi.stubEnv('DATABASE_URL', url)
+    await expect(makeDatabases()).rejects.toThrow(/not on this computer/)
+  }
+  vi.unstubAllEnvs()
 })

@@ -40,8 +40,9 @@ it('the company home, the member list and the invite page stay within 100 ms and
       SELECT $1, 'waiting-' || g || '@test.invalid', 'member', md5(g::text), now() + interval '7 days' FROM generate_series(1, 20) g`, [big])
     await c.query(`
       INSERT INTO quote_requests (company_name, contact_name, email, topic, company_id, company_note, created_at)
-      SELECT 'Q', 'Sam', 'q-' || g || '@test.invalid', 'Other', CASE WHEN g % 2 = 0 THEN (SELECT id FROM companies ORDER BY name OFFSET (g % 2000) LIMIT 1) END,
-        repeat('n', 500), now() - g * interval '1 hour' FROM generate_series(1, 50000) g`)
+      SELECT 'Q', 'Sam', 'q-' || g || '@test.invalid', 'Other', CASE WHEN g % 2 = 0 THEN co.ids[1 + g % 2000] END,
+        repeat('n', 500), now() - g * interval '1 hour'
+      FROM generate_series(1, 50000) g, (SELECT array_agg(id ORDER BY name) AS ids FROM companies) co`)
     // One invite per company whose link ended 8 days ago, for the daily job.
     await c.query(`
       INSERT INTO company_members (company_id, invite_email, member_role, invite_token_hash, invite_expires_at)
