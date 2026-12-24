@@ -1,5 +1,5 @@
 import type { Payload } from 'payload'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fakeMail, newAccount, newEmail, PASSWORD, settle, tokenIn, waiting } from './accounts.helpers'
 import { staffBrowser } from './applications.helpers'
 import { atOnce } from './connections.helpers'
@@ -214,6 +214,34 @@ describe('A2 the 2-step code keeps its own 5', () => {
     expect(refused(await send(browser, code()))).toBe(true)
     expect(await browser.strategy()).toBeNull()
     expect((await signIn(p)).status).toBe(401)
+  })
+
+  // Here the right code is one of the crowd: it has seen no lock, and is held back until 5 others are counted.
+  it.each(['before', 'after'] as const)('a right code among 40 wrong ones, counted just %s the lock, is refused', async (when) => {
+    const { browser } = await enrolled()
+    const real = payload.db.updateOne
+    const [waiting, five, counted] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let first = true
+    const spy = vi.spyOn(payload.db, 'updateOne').mockImplementation(async (write) => {
+      if (write.collection !== 'totp-attempts') return real.call(payload.db, write)
+      if (first) {
+        first = false
+        waiting.resolve()
+        await five.promise
+        return real.call(payload.db, write).finally(counted.resolve)
+      }
+      if (when === 'before' && write.data.lockUntil) await counted.promise
+      const row = await real.call(payload.db, write)
+      if (when === 'before' ? row?.attempts === 5 : write.data.lockUntil) five.resolve()
+      return row
+    })
+    onTestFinished(() => spy.mockRestore())
+    const right = send(browser, code())
+    await waiting.promise
+    await Promise.all(Array.from({ length: 40 }, () => send(browser, wrongCode())))
+    five.resolve() // never counted to 5, or never locked: fail below, not wait for ever
+    expect(refused(await right)).toBe(true)
+    expect(await browser.strategy()).toBeNull()
   })
 
   it('a right password does not give new codes, and wrong passwords use none up', async () => {
