@@ -1,13 +1,14 @@
-import config from '@payload-config'
 import { existsSync, readdirSync } from 'node:fs'
-import { handleEndpoints, type Payload } from 'payload'
+import type { Payload } from 'payload'
 import sharp from 'sharp'
 import { expect, vi } from 'vitest'
+import * as route from '../src/app/(payload)/api/[...slug]/route'
 import { BUCKET, imageHost, imageRequests, images, KEY_ID, SECRET_KEY } from './fakeImages'
+import { publish } from './facts.helpers'
 import { Browser } from './http'
 import { checkAnswer } from './openapi'
 
-// Uploads and reads images as the admin panel and a visitor do, through the real REST handler. A file using this fakes
+// Uploads and reads images as the admin panel and a visitor do, through the route file of /api. A file using this fakes
 // next/headers (test/http.ts).
 export const CACHE = 'public, max-age=3600, s-maxage=86400'
 
@@ -31,10 +32,13 @@ export const pngOf = async (size: number) => {
 export type Upload = { data: Buffer; name?: string; type?: string }
 export const word = () => `t${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
 
-// Any request. `body` as given; the answer whole.
+// What Next gives the handler beside the request: the parts of the address, decoded.
+export const slugOf = ({ url }: Request) => ({ params: Promise.resolve({ slug: new URL(url).pathname.replace('/api/', '').split('/').map(decodeURIComponent) }) })
+// Any request, through the handlers Next itself calls. `body` as given; the answer whole.
 export const ask = async (who: Browser | null, method: string, path: string, body?: BodyInit, more: Record<string, string> = {}, origin = 'http://localhost:3000') => {
   const browser = who ?? new Browser() // a visitor
-  const res = await browser.visit(() => handleEndpoints({ config, request: new Request(`${origin}/api${path}`, { method, headers: browser.headers(more), body }) }))
+  const request = new Request(`${origin}/api${path}`, { method, headers: browser.headers(more), body })
+  const res = await browser.visit(() => route[method as 'GET'](request, slugOf(request)))
   const bytes = Buffer.from(await res.arrayBuffer())
   const isJson = res.headers.get('content-type')?.startsWith('application/json')
   const json = isJson ? JSON.parse(bytes.toString()) : null
@@ -60,6 +64,9 @@ export const added = async (who: Browser, file: Upload, fields: object = {}) => 
   if (status !== 201) throw new Error(`upload: ${status} ${text}`)
   return json.doc as { id: string; filename: string; url: string; mimeType: string; filesize: number }
 }
+
+// Puts an image on the public site: the logo of a published partner that gave permission. Without this only Admin and Editor see it.
+export const show = (payload: Payload, image: string, extra: object = {}) => publish(payload, 'partners', { logo: image, logoPermissionOn: '2026-01-05T12:00:00.000Z', ...extra })
 
 // The address as a browser reads it: a stray `#` or `?` in it would cut it short here too.
 export const openUrl = (url: string, more: Record<string, string> = {}, who: Browser | null = null) => {

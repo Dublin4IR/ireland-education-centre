@@ -75,7 +75,7 @@ const CLOSED = { create: { default: 'none' }, update: { default: 'none' }, delet
 EXPECTED['student-documents'] = { ...CLOSED, create: { ...CASE_STAFF, student: 'all' }, read: { ...CASE_STAFF, student: 'own' } }
 EXPECTED['consultation-slots'] = { ...CLOSED, read: { default: 'none', admin: 'all', adviser: 'own' } }
 EXPECTED.messages = { ...CLOSED, read: { default: 'none', admin: 'all', adviser: 'all' } }
-EXPECTED.media = content('all')
+EXPECTED.media = content('own') // the logos of public partners that gave permission: security.imageAccess.test.ts
 EXPECTED['short-links'] = content('none')
 // G13: the only operations open without signing in. Checked against the config below.
 const PUBLIC_OPS = [...PUBLISHED_ONLY, 'media'].map((slug) => `${slug}.read`)

@@ -1,4 +1,4 @@
-import { APIError, type CollectionBeforeOperationHook } from 'payload'
+import { APIError, parseParams, type CollectionBeforeOperationHook } from 'payload'
 import { isStaff } from '../access'
 
 // Payload 3.96 checks a filter that crosses two links or more ("course.partner.x") in a promise nobody
@@ -18,4 +18,46 @@ export const shallowQueries: CollectionBeforeOperationHook = ({ args, overrideAc
   const query = args as Query & { joins?: Record<string, Query> | false }
   // Each join field takes a filter and a sort of its own.
   if ([query, ...Object.values(query.joins || {})].some(deep)) throw new APIError('Filters can follow one link at most.', 400, undefined, true)
+}
+
+// How much one request from outside may ask of the database: 1,500 sort keys kept it busy for seconds, and a filter of 60,000
+// words for more than half a minute (24 Dec 2026). Judged from the address by the route file, so Payload's own searches inside
+// a request and the pages (src/site/data.ts) are never counted.
+const MAX = { conditions: 20, characters: 200, values: 100, sortKeys: 5, rows: 100, depth: 2 }
+const LISTS = ['in', 'not_in', 'all'] // Payload splits their text at each comma
+
+// Every condition (one field with one operator) as the list of its values. A value can hold a filter of its own ("contains").
+const conditions = (where: unknown): unknown[][] =>
+  Object.entries(where ?? {}).flatMap(([key, value]) =>
+    /^(and|or)$/i.test(key)
+      ? Object.values(value ?? {}).flatMap(conditions)
+      : Object.entries(value ?? {}).flatMap(([operator, given]) => {
+          const values: unknown[] = LISTS.includes(operator) && typeof given === 'string' ? given.split(',') : [given].flat()
+          return [values, ...values.filter((v) => v && typeof v === 'object').flatMap(conditions)]
+        }),
+  )
+const sortKeys = (sort: unknown) => [sort ?? []].flat().flatMap((s) => String(s).split(','))
+const badLimit = (limit: unknown) => !Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX.rows
+
+type Part = { where?: unknown; sort?: unknown; limit?: unknown }
+// What is too much in a query as it came in the address, or null.
+export const tooMuch = (raw: Record<string, unknown>): string | null => {
+  try {
+    const query = parseParams({ ...raw })
+    const joins = Object.values(query.joins || {}) as (Part | false)[]
+    const parts = [query as Part, ...joins.filter((join) => join !== false)]
+    const asked = parts.flatMap(({ where }) => conditions(where))
+    if (asked.length > MAX.conditions) return `A request can have ${MAX.conditions} filters at most.`
+    if (asked.some((values) => values.length > MAX.values)) return `A filter can list ${MAX.values} values at most.`
+    if (asked.flat().some((value) => String(value).length > MAX.characters)) return `A filter value can have ${MAX.characters} characters at most.`
+    if (parts.some(({ sort }) => sortKeys(sort).length > MAX.sortKeys)) return `A list can be sorted by ${MAX.sortKeys} fields at most.`
+    // Without pages and without a limit Payload sends every row. What is not a whole number is refused too.
+    const everyRow = query.limit === undefined && query.pagination === false
+    if (everyRow || parts.some(({ limit }) => limit !== undefined && badLimit(limit))) return `\`limit\` can be 1 to ${MAX.rows}.`
+    // Whole numbers only: Payload reads 9e-7 as 9.
+    if (query.depth !== undefined && !(Number.isInteger(query.depth) && (query.depth as number) <= MAX.depth)) return `\`depth\` can be ${MAX.depth} at most.`
+    return null
+  } catch {
+    return 'The query cannot be read.'
+  }
 }

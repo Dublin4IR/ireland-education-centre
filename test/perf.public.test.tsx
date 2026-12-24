@@ -19,6 +19,7 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTa
 let payload: Payload
 beforeAll(async () => {
   payload = await payloadInstance()
+  await payload.db.pool.query('TRUNCATE partners CASCADE') // universities that other files left change the query plans
 })
 afterAll(() => payload.destroy())
 // Rolled-back seeds leave dead rows behind, which would count as pages in the next measurement.
@@ -95,7 +96,7 @@ const measure = async (name: string, run: () => Promise<unknown>, { pages, ms, u
 
 const LIST = { level: undefined, partner: undefined, campus: undefined, page: 1 }
 const cases = [
-  ['course filter, all universities, one level', () => listCourses({ ...LIST, level: 'master' }), { pages: 1700, ms: 100 }],
+  ['course filter, all universities, one level', () => listCourses({ ...LIST, level: 'master' }), { pages: 1400, ms: 100 }],
   ['course filter by university and level', () => listCourses({ ...LIST, partner: 'perf-1', level: 'master' }), { pages: 1300, ms: 100, uses: [['partner_level_idx', 'courses_partner_idx']] }],
   ['course filter by campus with 2,000 offerings, university and level', () => listCourses({ ...LIST, partner: 'perf-1', campus: CAMPUS, level: 'master' }), { pages: 2900, ms: 100, uses: [['offerings_campus_idx']] }],
   ['a late page of the filter', () => listCourses({ ...LIST, page: 100 }), { pages: 2100, ms: 100 }],

@@ -1,5 +1,5 @@
 import { sql } from '@payloadcms/db-postgres'
-import { APIError, ValidationError, type GlobalAfterChangeHook, type GlobalBeforeOperationHook, type GlobalConfig, type NumberField, type PayloadRequest } from 'payload'
+import { APIError, Forbidden, ValidationError, type GlobalAfterChangeHook, type GlobalBeforeOperationHook, type GlobalConfig, type NumberField, type PayloadRequest } from 'payload'
 import { adminOnly } from '../access'
 import { requireTx } from '../db/tables'
 import { countDue, RULES, type Kind, type Periods } from '../jobs/due'
@@ -48,8 +48,9 @@ const stored = async (req: PayloadRequest) => {
 // Two Admins saving at once would each compare with the same old periods. The lock makes the second wait and read the new
 // ones; reading goes on. On the table, not the row: before the first save there is no row.
 const before = new WeakMap<PayloadRequest, Periods>() // for the hook after the write; Payload replaces `req.context` on the way
-const oneAtATime: GlobalBeforeOperationHook = async ({ args, operation, req }) => {
+const oneAtATime: GlobalBeforeOperationHook = async ({ args, global, operation, overrideAccess, req }) => {
   if (operation === 'update' || operation === 'restoreVersion') {
+    if (!overrideAccess && !(await global.access.update({ req }))) throw new Forbidden(req.t) // before the lock, as in SiteSettings.ts
     await (await requireTx(req)).execute(sql`LOCK TABLE retention_settings IN SHARE ROW EXCLUSIVE MODE`)
     before.set(req, await stored(req))
   }

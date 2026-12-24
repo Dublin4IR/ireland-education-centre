@@ -99,6 +99,26 @@ Advisers and Admins work at `/admin/collections/consultation-slots` and `/admin/
   (the Admins if there is none), at most once per student per clock hour while messages wait.
 - **Limits:** 5 booking tries and 30 messages an hour per student (cancelling is never refused), 5,000 characters a message.
 
+## Limits per hour
+
+By clock hour, counted in the table `form_rate` (a keyed hash, never the address). Over a limit the answer is 429, except for `/go/`.
+
+| What | Limit |
+|---|---|
+| Upload links for student documents | 60 per person |
+| Search, the page and `/api/search` together | 120 per visitor |
+| `/go/` clicks that are counted | 20 per visitor and link; after that it still forwards, uncounted |
+| Wrong sign-ins (students, company people and staff together) | 10 on one account and 50 in all, per visitor |
+
+Apart from the hour, an account locks for 10 minutes after 20 wrong tries, from wherever they come (2-step codes: after 5).
+
+- **If the visitor's address header is missing, everybody shares one allowance:** 50 wrong sign-ins by anybody then stop all
+  sign-ins, staff too, until the hour ends.
+- **To see it:** the log says `form limit: no visitor address` (see "Student accounts" for the setting that causes it), and
+  `SELECT * FROM form_rate WHERE hour = date_trunc('hour', now()) ORDER BY count DESC LIMIT 10;` shows the highest counts.
+- **To clear it:** `DELETE FROM form_rate;` in the Supabase SQL editor. It sets every limit in the table back to 0, and does
+  not unlock an account.
+
 ## No free connection
 
 `timeout exceeded when trying to connect` in the log: all 10 database connections were busy for 25 seconds, so that request
@@ -157,9 +177,12 @@ deployment. On preview branches schedules are off until someone turns them on.
   shows the new number.
 - **Making a period shorter** in the retention settings: the first save is refused and says how many rows the next run would
   delete; type that number under "Rows to delete" and save again. An older version with a shorter period cannot be restored.
-- `scan-check`, every 2 minutes: reads GuardDuty's tag on each new student document. Clean (and really a PDF of the size
-  sent): it can be opened. Infected, not readable or not a PDF: the file is deleted and the student sees "please upload
-  again". The run fails (so Vercel shows it) while any file has waited more than 30 minutes for its scan.
+- `scan-check`, every 2 minutes: reads GuardDuty's tag on up to 100 waiting student documents, new ones first. Clean (and
+  really a PDF of the size sent): it can be opened. Infected, not readable, not a PDF, or still without an answer 24 hours
+  after the upload: the file is deleted and the student sees "please upload again". When storage gives an error on a file,
+  that file waits for the next run, however old it is, and the others go on. The run fails (so Vercel shows it) while any
+  file has waited more than 30 minutes for its scan, or when storage gave an error; the message has the counts and the kind
+  of error, no names. If the scanner is down, mend it within 24 hours, or the waiting files are deleted.
 - `orphan-files`, daily 04:30: deletes files under `docs/` older than a day that no row points to (an upload that was
   refused or given up, or a delete whose storage call failed).
 - `run-queued-jobs`, every 5 minutes: tries failed jobs again, up to 2 more times.
@@ -239,6 +262,8 @@ To switch on, once, in this order:
 Then check it:
 
 1. In `/admin` (Editor or Admin with 2-step), upload a test logo. The file shows in the bucket in the Supabase dashboard.
+   For step 2 it has to be the logo of a published partner with "Logo Permission On" set: signed out, any other image
+   answers 404.
 2. Signed out, ask for its address twice: `curl -s -D - -o /dev/null https://<site>/api/media/file/<name>`. Both answer
    200; the second should say `x-vercel-cache: HIT` (vercel.com/docs/headers/response-headers).
 3. Redeploy and ask again: still 200. A new deployment starts with an empty cache for these, so this one comes from the
@@ -254,6 +279,12 @@ in `/admin` first, then the settings, the key and the bucket.
 the old key in Supabase. If a key has leaked, delete it first: images stop working until the new one is deployed.
 
 What to know:
+- **Who can open an image.** Everybody: only the logo of a partner that is published, not archived and has "Logo Permission
+  On" set. If several partners use one image, one that passes all three is enough. Admin and Editor with 2-step: every image.
+  For anybody else, other staff included, any other image is a 404 and is in no list. So "the logo does not show" mostly
+  means that the date is missing.
+- **When a logo stops being public** (permission taken back, partner archived or unpublished) the partner pages change at
+  once, but its address can still open for up to a day, from the cache. If it must go now, do as for a replaced image, below.
 - **The key opens every bucket of that project and skips row access rules**
   (supabase.com/docs/guides/storage/s3/authentication). It is for the server only: never on Preview, never on a laptop,
   never in the repository. So previews show no uploaded images and refuse uploads.
@@ -276,13 +307,12 @@ What to know:
   (supabase.com/docs/guides/platform/billing-faq); over the storage size, uploads and downloads then answer 402
   (supabase.com/docs/guides/platform/manage-your-usage/storage-size). A free project that is paused serves no images
   from the bucket.
-- **Someone can use up that egress on purpose.** Every different `?something` after an image address is a new cache entry
-  on Vercel (query strings are ignored for static files only, vercel.com/docs/caching/cdn-cache/purge), so each such
-  request reaches Supabase: about 1,280 requests for a 4 MB image are 5 GB, a month's free egress. The database shares
-  that quota, and going over it can restrict the whole organization (supabase.com/docs/guides/platform/billing-faq). A rate
-  limiting rule in Vercel's firewall on `/api/media/file/` limits this with no code: it is on all plans, counts per source
-  and per region, and Pro bills it by use at a regional price
-  (vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting). **That rule is NOT set up yet.**
+- **`?something` after an image address** answers 404 to everybody but Admin and Editor (the thumbnails of `/admin` add a
+  date), without asking Supabase. Each one is a new cache entry on Vercel (query strings are ignored for static files only,
+  vercel.com/docs/caching/cdn-cache/purge), so before this about 1,280 such requests for a 4 MB image used up a month's
+  free egress, which the database shares. Each still costs a run of our function. A rate limiting rule in Vercel's
+  firewall on `/api/media/file/` would stop that too: it is on all plans, counts per source and per region, and Pro bills it
+  by use at a regional price (vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting). **That rule is NOT set up yet.**
 
 ## First data load
 

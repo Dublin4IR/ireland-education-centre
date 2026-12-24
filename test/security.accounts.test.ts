@@ -93,7 +93,7 @@ describe.each(['student', 'company'])('a signed-in %s', (kind) => {
     const other = await newAccount(payload)
     const before = await row(payload, other.email)
     expect((await api('GET', `/accounts/${other.id}`, undefined, session)).status).toBe(404)
-    expect((await api('GET', '/accounts?limit=0', undefined, session)).json.docs.map((d: { id: string }) => d.id)).toEqual([me.id])
+    expect((await api('GET', '/accounts?limit=100', undefined, session)).json.docs.map((d: { id: string }) => d.id)).toEqual([me.id])
     expect((await api('GET', '/accounts/count', undefined, session)).json.totalDocs).toBe(1)
     expect((await api('PATCH', `/accounts/${other.id}`, { name: 'x' }, session)).status).toBe(403)
     expect((await api('PATCH', `/accounts?where[id][equals]=${other.id}`, { name: 'x' }, session)).json.docs).toEqual([])

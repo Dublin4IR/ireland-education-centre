@@ -103,7 +103,7 @@ export const ConfirmEmailForm = ({ token }: { token: string }) => (
     open
     lost={text.confirmChange.lost}
     button={text.confirmChange.button}
-    run={() => call('/accounts/confirm-email-change', { token })}
+    run={(d) => call('/accounts/confirm-email-change', { token, password: d.get('password') })}
     after={
       <>
         <p>{text.confirmChange.done}</p>
@@ -112,7 +112,9 @@ export const ConfirmEmailForm = ({ token }: { token: string }) => (
         </p>
       </>
     }
-  />
+  >
+    <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
+  </Form>
 )
 
 // The server gives one answer for a wrong password, an unknown address, a locked account and one not confirmed, so the

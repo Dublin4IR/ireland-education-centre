@@ -10,7 +10,7 @@ vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 // Budgets in statements sent to the database, BEGIN and COMMIT included, measured on 23 Dec 2026 before `hasTotp` got its own
 // read hook. That hook runs once for every staff row read, so one statement more in it is 20 more in the list.
 const LIST_OF_20 = 24
-const SIGN_IN = 15
+const SIGN_IN = 19 // was 15: a sign-in now also counts the try for the person and for the visitor's address, before the password is checked, and Payload's own reset runs at every sign-in
 
 let payload: Payload
 beforeAll(async () => {

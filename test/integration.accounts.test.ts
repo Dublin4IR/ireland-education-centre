@@ -172,10 +172,10 @@ describe('confirming asks for the password', () => {
     expect(await row(payload, email)).toMatchObject({ _verified: false })
   })
 
-  it('five wrong passwords lock it, and a right one after fewer clears the count', async () => {
+  it('20 wrong passwords lock it, and a right one after fewer clears the count', async () => {
     const locked = newEmail()
     await signUp(locked)
-    for (let i = 0; i < 5; i++) expect((await confirm(tokenIn(mail[0]), NEW_PASSWORD)).status).toBe(400)
+    for (const { status } of await Promise.all(Array.from({ length: 20 }, () => confirm(tokenIn(mail[0]), NEW_PASSWORD)))) expect(status).toBe(400)
     expect((await confirm(tokenIn(mail[0]))).status).toBe(400)
     expect(await row(payload, locked)).toMatchObject({ _verified: false })
 
@@ -300,7 +300,7 @@ describe('forgot and reset password', () => {
     expect((await api('GET', '/accounts/me', undefined, old)).json.user).toBeNull()
     expect((await signIn(email)).status).toBe(401)
     expect((await signIn(email, NEW_PASSWORD)).status).toBe(200)
-    expect((await api('POST', '/accounts/confirm-email-change', { token: changeToken })).status).toBe(400)
+    expect((await api('POST', '/accounts/confirm-email-change', { token: changeToken, password: NEW_PASSWORD })).status).toBe(400)
     expect(await row(payload, email)).toMatchObject({ pending_email: null, pending_email_token_hash: null })
   })
 
@@ -321,9 +321,9 @@ describe('forgot and reset password', () => {
   })
 })
 
-it('locks after 5 wrong passwords for 10 minutes, even for the right password', async () => {
+it('locks after 20 wrong passwords for 10 minutes, even for the right password', async () => {
   const { email } = await newAccount(payload)
-  for (let i = 0; i < 5; i++) expect((await signIn(email, 'wrong-password-123')).status).toBe(401)
+  for (const { status } of await Promise.all(Array.from({ length: 20 }, () => signIn(email, 'wrong-password-123')))) expect(status).toBe(401)
   expect((await signIn(email)).status).toBe(401)
   const left = ((await row(payload, email))!.lock_until as Date).getTime() - Date.now()
   expect(left).toBeGreaterThan(9 * 60_000)
@@ -358,7 +358,7 @@ describe('change password', () => {
     expect(await sessions()).toBe(1)
     await api('POST', '/accounts/change-email', { email: newEmail(), currentPassword: PASSWORD }, me)
     expect(await sessions()).toBe(1)
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 20; i++) {
       await api('POST', '/accounts/change-password', { currentPassword: 'wrong-password-123', newPassword: NEW_PASSWORD }, me)
     }
     const right = await api('POST', '/accounts/change-password', { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }, me)
@@ -372,7 +372,7 @@ describe('change email', () => {
     await settle()
     return res
   }
-  const confirm = (token: string) => api('POST', '/accounts/confirm-email-change', { token })
+  const confirm = (token: string) => api('POST', '/accounts/confirm-email-change', { token, password: PASSWORD })
 
   it('moves only after the link sent to the new address is used, once, and tells the old address', async () => {
     const { email: old } = await newAccount(payload)

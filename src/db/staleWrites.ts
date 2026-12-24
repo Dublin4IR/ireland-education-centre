@@ -1,5 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import { APIError, AuthenticationError, commitTransaction, initTransaction, killTransaction, type CollectionSlug, type PayloadRequest } from 'payload'
+import { seePastOwnLock } from '../accounts/tries'
 import { requireTx } from './tables'
 
 // Payload's login, refresh, logout, lock-out, reset and update read a whole login row and later write all of it
@@ -63,6 +64,7 @@ export const guardStaleWrites = (adapter: Adapter): Adapter => ({
 
     db.findOne = async (query) => {
       const row = await original.findOne.call(db, query)
+      if (row && isLogin(query.collection)) seePastOwnLock(query.req, row as Row)
       if (row && !query.select && isLogin(query.collection)) remember(query.req, row)
       return row as never
     }
@@ -75,6 +77,8 @@ export const guardStaleWrites = (adapter: Adapter): Adapter => ({
     db.updateOne = async (write) => {
       const { collection, id } = write
       const wanted = write.data as Row
+      // Payload counting a wrong password, which `countTry` has done already. The answer keeps it from setting its own lock.
+      if (isLogin(collection) && wanted.loginAttempts && typeof wanted.loginAttempts === 'object') return { loginAttempts: 1, lockUntil: null } as never
       // Writes of a few named columns are safe as they are.
       if (!id || !('sessions' in wanted) || !isLogin(collection)) return original.updateOne.call(db, write)
       const read = write.req && reads.get(write.req)?.get(String(id).toLowerCase()) // a uuid from a URL may be in capitals
@@ -89,7 +93,8 @@ export const guardStaleWrites = (adapter: Adapter): Adapter => ({
         const now = await row()
         if (!now) throw new APIError('Not found.', 404)
 
-        // Without a `req` it is the lock-out ending sessions. What it read is not known, so it can only end sessions.
+        // Without a `req` it is Payload's lock-out ending sessions (`countTry` keeps it from running now). What it read is not
+        // known, so it can only end sessions.
         const { columns, sessions, lateSignIn, lateEdit } = read
           ? mergeWrite(read, wanted, now)
           : mergeWrite({ ...wanted, sessions: now.sessions }, { ...wanted, sessions: wanted.sessions?.filter((s) => find(now.sessions ?? [], s)) }, now)

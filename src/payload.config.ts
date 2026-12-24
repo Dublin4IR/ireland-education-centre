@@ -51,6 +51,7 @@ const config = buildConfig({
   admin: {
     user: 'users',
     avatar: 'default', // the other choice sends a hash of each staff email to gravatar.com
+    meta: { defaultOGImageType: 'off' }, // or /api/og draws a picture with any visitor's text
     importMap: { baseDir: dirname },
     components: {
       views: {

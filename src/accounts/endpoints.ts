@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { APIError, AuthenticationError, generateExpiredPayloadCookie, LockedAuth, UnauthorizedError, UnverifiedEmail, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { email as checkEmail } from 'payload/shared'
 import { accountId } from '../access'
-import { overLimit } from '../db/formRate'
+import { overLimit, TOO_MANY } from '../db/formRate'
 import { later } from '../later'
 import type { Account } from '../payload-types'
 import { deletePerson } from './deletePerson'
@@ -11,6 +11,7 @@ import { emails } from './emails'
 import { fileAnswer } from './exportPdf'
 import { exportPerson } from './exportPerson'
 import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
+import { giveBackTry, jsonOnly, MAX_TRIES } from './tries'
 
 type Body = Record<string, unknown>
 
@@ -33,7 +34,7 @@ export const post = (path: string, handler: (req: PayloadRequest, body: Body) =>
   path,
   method: 'post',
   handler: async (req) => {
-    if (req.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new APIError('Send JSON.', 415)
+    jsonOnly(req)
     const body: unknown = await req.json?.().catch(() => null)
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new APIError('Invalid JSON.', 400)
     return handler(req, body as Body)
@@ -41,7 +42,7 @@ export const post = (path: string, handler: (req: PayloadRequest, body: Body) =>
 })
 
 export const tooMany = () =>
-  Response.json({ errors: [{ message: 'Too many tries. Please wait an hour and try again.' }] }, { status: 429, headers: { 'Retry-After': '3600' } })
+  Response.json({ errors: [{ message: TOO_MANY }] }, { status: 429, headers: { 'Retry-After': '3600' } })
 
 // A public form: limit, checks (which throw), trap field, then the real work after the answer.
 // `website` is the trap: hidden on the page, so only a bot fills it, and it is told all went well.
@@ -184,7 +185,10 @@ const passwordIsRight = async (payload: Payload, email: string, password: unknow
     })
   } catch (err) {
     // Payload says "not confirmed" only after the password was right.
-    if (err instanceof PasswordIsRight || err instanceof UnverifiedEmail) return true
+    if (err instanceof PasswordIsRight || err instanceof UnverifiedEmail) {
+      await giveBackTry(payload, 'accounts', email)
+      return true
+    }
     if (!(err instanceof AuthenticationError || err instanceof LockedAuth || err instanceof ValidationError)) throw err
   }
   return false
@@ -210,7 +214,7 @@ const confirm = post('/confirm', async ({ payload }, body) => {
   const account = await payload.db.findOne<Account>({ collection: 'accounts', where: { _verificationToken: { equals: token } } })
   if (!account || account._verified) throw badLink
   if (!(await passwordIsRight(payload, account.email, body.password))) {
-    invalid({ password: 'This is not the password from the newest sign-up. After 5 wrong tries, wait 10 minutes. If you forgot it, sign up again.' })
+    invalid({ password: `This is not the password from the newest sign-up. After ${MAX_TRIES} wrong tries, wait 10 minutes. If you forgot it, sign up again.` })
   }
   // A sign-up since the check above has changed the token with the password, so this then finds nothing.
   const { rowCount } = await payload.db.drizzle.execute(sql`
@@ -258,37 +262,52 @@ const changeEmail = post('/change-email', async (req, body) => {
     const taken = await findByEmail(payload, email)
     await payload.sendEmail({
       to: email,
-      ...(taken ? emails.alreadyRegistered(taken._verified ? taken.name : null) : emails.confirmNewEmail(token)),
+      ...(taken?._verified ? emails.alreadyRegistered(taken.name) : emails.confirmNewEmail(token)),
     })
   })
   return Response.json(SENT)
 })
 
-// No sign-in needed: the link may be opened on another device, and the token proves the new address.
+// No sign-in needed: the link may be opened on another device. The token proves the new address, the password that it is
+// the person who asked: a mistyped address would otherwise hand the account to whoever reads that mailbox.
 const confirmEmailChange = post('/confirm-email-change', async ({ payload }, body) => {
   const hash = hashToken(typeof body.token === 'string' ? body.token : '')
   const badLink = new APIError('This link does not work any more. Please ask for a new one.', 400)
+  const account = await payload.db.findOne<Account>({
+    collection: 'accounts',
+    where: { pendingEmailTokenHash: { equals: hash }, pendingEmailExpiresAt: { greater_than: new Date().toISOString() } },
+  })
+  if (!account) throw badLink
+  if (!(await passwordIsRight(payload, account.email, body.password))) {
+    invalid({ password: `This is not the password of the account that asked for this change. After ${MAX_TRIES} wrong tries, wait 10 minutes.` })
+  }
   let moved: { name: string; old_email: string } | undefined
   try {
-    // One statement, so a link works once even when used twice at the same moment. Reset links sent to the old
-    // address stop working too.
-    const { rows } = await payload.db.drizzle.execute<{ name: string; old_email: string }>(sql`
-      WITH waiting AS (
-        SELECT id, email AS old_email FROM accounts
-        WHERE pending_email_token_hash = ${hash} AND pending_email_expires_at > now() FOR UPDATE
-      )
-      UPDATE accounts SET email = pending_email, pending_email = NULL, pending_email_token_hash = NULL,
-        pending_email_expires_at = NULL, reset_password_token = NULL, updated_at = now()
-      FROM waiting WHERE accounts.id = waiting.id
-      RETURNING accounts.name, waiting.old_email`)
-    moved = rows[0]
+    moved = await payload.db.drizzle.transaction(async (tx) => {
+      // The lock makes a link work once even when used twice at the same moment. The same password hash as was checked:
+      // a password reset since then stops the move.
+      const { rows } = await tx.execute<{ name: string; old_email: string; new_email: string }>(sql`
+        SELECT name, email AS old_email, pending_email AS new_email FROM accounts
+        WHERE id = ${account.id} AND hash = ${account.hash} AND pending_email_token_hash = ${hash} AND pending_email_expires_at > now() FOR UPDATE`)
+      if (!rows[0]) return
+      // A sign-up nobody confirmed goes, as when a company invite is accepted: the link proves the address.
+      await tx.execute(sql`
+        WITH gone AS (DELETE FROM accounts WHERE email = ${rows[0].new_email} AND _verified IS NOT TRUE RETURNING id)
+        DELETE FROM signin_log WHERE account_id IN (SELECT id FROM gone)`)
+      // Reset links sent to the old address stop working too.
+      await tx.execute(sql`
+        UPDATE accounts SET email = pending_email, pending_email = NULL, pending_email_token_hash = NULL,
+          pending_email_expires_at = NULL, reset_password_token = NULL, updated_at = now()
+        WHERE id = ${account.id}`)
+      return rows[0]
+    })
   } catch (err) {
-    // 23505: someone else took the address in the meantime.
+    // 23505: someone else took the address in the meantime. Only a confirmed account ends the link.
     const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code
     if (code !== '23505') throw new APIError('Something went wrong.', 500)
     await payload.db.drizzle.execute(sql`
       UPDATE accounts SET pending_email = NULL, pending_email_token_hash = NULL, pending_email_expires_at = NULL
-      WHERE pending_email_token_hash = ${hash}`)
+      WHERE pending_email_token_hash = ${hash} AND EXISTS (SELECT 1 FROM accounts t WHERE t.email = accounts.pending_email AND t._verified)`)
   }
   if (!moved) throw badLink
   const { name, old_email: to } = moved

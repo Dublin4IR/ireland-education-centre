@@ -1,6 +1,7 @@
 import type { CollectionConfig, Field } from 'payload'
 import { adminOnly, adminOnlyField, adminOrSelf, denyAll, isStaff } from '../access'
 import { staffForgotPassword } from '../accounts/endpoints'
+import { countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 import { resetTotp } from '../staff/resetTotp'
 import { checkPasswordLength, guardStaffChange, onePersonAtATime, refuseDeactivated } from '../staff/rules'
@@ -10,7 +11,8 @@ const log = signInLog({ table: 'users', column: 'user_id' })
 // Staff login (doc 07 4.1). 2-step is forced for every staff member (D-130).
 export const Users: CollectionConfig = {
   slug: 'users',
-  auth: { maxLoginAttempts: 5, lockTime: 10 * 60 * 1000 }, // 10 minutes; the 2-step codes use the same limits
+  // The 5 is for the 2-step codes only: payload-totp reads it here. Passwords get MAX_TRIES (src/accounts/tries.ts).
+  auth: { maxLoginAttempts: 5, lockTime: LOCK_TIME },
   admin: { useAsTitle: 'email' },
   access: {
     create: adminOnly,
@@ -22,10 +24,10 @@ export const Users: CollectionConfig = {
     admin: ({ req }) => isStaff(req.user),
   },
   hooks: {
-    beforeOperation: [checkPasswordLength, onePersonAtATime, log.beforeOperation],
+    beforeOperation: [refuseOtherSites, checkPasswordLength, onePersonAtATime, countVisitor, log.beforeOperation, countTry],
     beforeChange: [guardStaffChange],
     beforeLogin: [refuseDeactivated],
-    afterLogin: [log.afterLogin],
+    afterLogin: [log.afterLogin, giveBackVisit],
   },
   endpoints: [resetTotp, staffForgotPassword],
   fields: [

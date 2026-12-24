@@ -10,6 +10,7 @@ import { run } from './a11y.wcag22.helpers'
 import { payloadInstance } from './helpers'
 import { document, LegalPage, make, NotFound, PartnerPage, CoursePage, CoursesPage, PillarPage, routes, seed, seedMore, whole, withSettings, word, type Seed } from './public.helpers'
 
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
 
 // M5 accessibility sweep (L1-22, T1-14): axe-core with the WCAG 2.0, 2.1 and 2.2 rules of levels A and AA, plus its

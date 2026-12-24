@@ -495,7 +495,7 @@ describe("Payload's own routes", () => {
   it('only Sales and Admin with 2-step read companies and members; the invite hash is never shown', async () => {
     for (const who of Object.keys(people) as Who[]) {
       for (const path of ['/companies', '/company-members', '/quote-requests']) {
-        const res = await people[who].send('GET', `${path}?limit=500`)
+        const res = await people[who].send('GET', `${path}?limit=100`)
         const allowed = who === 'sales' || who === 'admin'
         expect(res.status === 200 && res.body.docs.length > 0, `${path} as ${who}`).toBe(allowed)
       }

@@ -54,3 +54,21 @@ it('never throws: anything thrown, a refusal, a wrong DSN', async () => {
   vi.unstubAllEnvs()
   expect(lines.mock.calls.flat()).toEqual(['error report: Sentry answered 429', 'error report: not sent (TypeError)'])
 })
+
+it('takes no place from a text that was changed after the error was made, as nothing tells the two apart', async () => {
+  const changed = new Error('x\n    at f (/src/forged.ts:1:1)')
+  expect(changed.stack).toContain('forged') // written on the first read, with the text of that moment
+  changed.message = 'another text'
+  await report(changed, { where: 'changed text' })!()
+  expect(value().stacktrace).toBeUndefined()
+})
+
+// Last in this file: it moves the clock on, and fills the hour.
+it('sends 60 reports an hour at most, and again in the next hour', () => {
+  const clock = vi.spyOn(Date, 'now')
+  const sent = () => Array.from({ length: 200 }, (_, i) => report(Object.assign(new Error('x'), { code: `E${i}` }))).filter(Boolean).length
+  clock.mockReturnValue(2_000_000_000_000)
+  expect([sent(), sent()]).toEqual([60, 0])
+  clock.mockReturnValue(2_000_000_000_000 + 60 * 60 * 1000)
+  expect(sent()).toBe(60)
+})

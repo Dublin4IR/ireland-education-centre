@@ -1,5 +1,3 @@
-import { pbkdf2 } from 'node:crypto'
-import { promisify } from 'node:util'
 import {
   APIError,
   Forbidden,
@@ -15,7 +13,8 @@ import {
 import { adminOrOwnAccount, denyAll, ownAccount } from '../access'
 import { emails } from '../accounts/emails'
 import { accountEndpoints, PasswordIsRight, refuseOtherPage } from '../accounts/endpoints'
-import { birthDateError, cleanEmail, nameError, passwordError } from '../accounts/rules'
+import { birthDateError, nameError, passwordError } from '../accounts/rules'
+import { countTry, countVisitor, giveBackTry, giveBackVisit, LOCK_TIME, MAX_TRIES, refuseOtherSites } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 import { siteUrl } from '../siteUrl'
 
@@ -26,7 +25,7 @@ const never: FieldAccess = () => false
 const system = { create: never, update: never }
 
 // These rules sit on the operation, not on a route, so REST, GraphQL and server code all pass through them.
-const guard: CollectionBeforeOperationHook = async ({ args, operation, overrideAccess, req }) => {
+const guard: CollectionBeforeOperationHook = ({ args, operation, overrideAccess, req }) => {
   const data = (args as { data?: Record<string, unknown> }).data ?? {}
 
   if (operation === 'update' && !overrideAccess) refuseOtherPage(req) // PATCH /accounts/:id: the profile form
@@ -39,19 +38,6 @@ const guard: CollectionBeforeOperationHook = async ({ args, operation, overrideA
   if (operation === 'create' || operation === 'resetPassword' || (operation === 'update' && data.password !== undefined)) {
     const message = passwordError(data.password)
     if (message) throw new ValidationError({ collection: 'accounts', errors: [{ message, path: 'password' }] })
-  }
-
-  // Payload answers at once for an unknown or locked email and hashes only for the rest. Hash here too, so the
-  // time taken does not tell who has an account.
-  if (operation === 'login') {
-    const found = await req.payload.db.findOne<{ id: string; lockUntil?: string | null }>({
-      collection: 'accounts',
-      req,
-      where: { email: { equals: cleanEmail(data.email) } },
-    })
-    if (!found || (found.lockUntil && new Date(found.lockUntil) > new Date())) {
-      await promisify(pbkdf2)(String(data.password), 'no-account', req.payload.config.auth.passwordHashIterations, 32, 'sha256')
-    }
   }
 }
 
@@ -77,8 +63,8 @@ const recordSignIn: CollectionAfterLoginHook = async ({ req, user }) => {
 export const Accounts: CollectionConfig = {
   slug: 'accounts',
   auth: {
-    maxLoginAttempts: 5,
-    lockTime: 10 * 60 * 1000,
+    maxLoginAttempts: MAX_TRIES,
+    lockTime: LOCK_TIME,
     removeTokenFromResponses: true, // the session lives in the HttpOnly cookie only
     cookies: { sameSite: 'Lax', secure: siteUrl.startsWith('https://') },
     verify: {
@@ -103,14 +89,14 @@ export const Accounts: CollectionConfig = {
   },
   endpoints: accountEndpoints,
   hooks: {
-    beforeOperation: [guard, log.beforeOperation],
+    beforeOperation: [refuseOtherSites, guard, countVisitor, log.beforeOperation, countTry],
     beforeChange: [stampConsent],
     beforeLogin: [
       ({ context }) => {
         if (context.passwordCheckOnly) throw new PasswordIsRight()
       },
     ],
-    afterLogin: [recordSignIn, log.afterLogin],
+    afterLogin: [recordSignIn, log.afterLogin, giveBackVisit],
     afterOperation: [
       // A new password cancels a waiting email change: whoever asked for it may be why the password was reset.
       async ({ operation, req, result }) => {
@@ -130,10 +116,12 @@ export const Accounts: CollectionConfig = {
     afterError: [
       // "Locked" says that the email has an account. So does "not confirmed": sign up with someone's address and your
       // own password, then sign in, and only an address with a confirmed account would say "wrong password".
-      ({ error, req }) =>
-        error instanceof LockedAuth || error instanceof UnverifiedEmail
+      async ({ error, req }) => {
+        if (error instanceof UnverifiedEmail) await giveBackTry(req.payload, 'accounts', req.data?.email) // the password was right
+        return error instanceof LockedAuth || error instanceof UnverifiedEmail
           ? { response: { errors: [{ message: req.t('error:emailOrPasswordIncorrect') }] }, status: 401 }
-          : undefined,
+          : undefined
+      },
     ],
   },
   fields: [

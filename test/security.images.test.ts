@@ -10,7 +10,7 @@ import { asked, breakImages, imageHost, imageRequests, images, mendImages, stopI
 import { objects, seen } from './fakeS3'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
-import { add, added, ask, askJson, bucket, db, EDITS, form, logOf, notCached, onDisk, open, openUrl, png, PRIVATE, replace, word, writes } from './images.helpers'
+import { add, added, ask, askJson, bucket, db, EDITS, form, logOf, notCached, onDisk, open, openUrl, png, PRIVATE, replace, show, word, writes } from './images.helpers'
 import { document, make, PartnerPage, withSettings } from './public.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -97,6 +97,7 @@ describe('the file address', () => {
   it('S2 no spelling of it reaches another object, a student document or a file on disk', async () => {
     const secret = await png() // everything a trick could reach has these bytes
     const doc = await added(editor, { data: await png(), name: `${word()}.png` })
+    await show(payload, doc.id)
     const own = images.get(doc.filename)!.body
     const at = new Date()
     for (const key of ['evil/secret.png', 'secret.png', `evil/${doc.filename}`, `docs/${doc.filename}`]) images.set(key, { body: secret, type: 'image/png', modified: at })
@@ -195,7 +196,7 @@ it('S5 no key, secret, bucket name or storage address in any answer, page or log
       ['nobody there', stopImages],
     ] as [string, () => unknown][]) {
       const doc = await added(editor, { data: await png() })
-      const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logo: doc.id })
+      const p = await make(payload, 'partners', { name: `Logo ${word()}`, slug: `l-${word()}`, website: 'https://l.test.invalid', logoPermissionOn: '2026-01-05T12:00:00.000Z', logo: doc.id })
       await fail()
       keep(`${name}: open`, await openUrl(doc.url))
       keep(`${name}: range`, await openUrl(doc.url, { range: 'bytes=999999-' }))
@@ -226,7 +227,7 @@ it.each([
   const [doc, file] = [await added(editor, { data: await png() }), await png()]
   await fail()
   const actions: [string, () => Promise<unknown>][] = [
-    ['open', () => openUrl(doc.url)],
+    ['open', () => openUrl(doc.url, {}, editor)],
     ['upload', () => add(editor, { data: file })],
     ['replace', () => replace(editor, doc.id, { data: file })],
     ['delete', () => ask(admin, 'DELETE', `/media/${doc.id}`)],
@@ -288,9 +289,9 @@ describe('S7 the caller does not choose where a file goes', () => {
     expect([row.prefix || null, row._objectkey || null], what).toEqual([null, null])
     expect(row.url, what).toBe(`/api/media/file/${row.filename}`)
     expect(images.get(row.filename)?.body.equals(data), what).toBe(true)
-    const shown = (await ask(null, 'GET', `/media/${id}`)).json
+    const shown = (await ask(editor, 'GET', `/media/${id}`)).json
     expect(shown.url, what).toBe(row.url)
-    expect((await openUrl(shown.url)).bytes.equals(data), what).toBe(true)
+    expect((await openUrl(shown.url, {}, editor)).bytes.equals(data), what).toBe(true)
     return row.filename
   }
 
@@ -339,6 +340,7 @@ describe('S7 the caller does not choose where a file goes', () => {
     try {
       for (const query of EDITS) {
         const doc = await added(editor, { data })
+        await show(payload, doc.id) // the site fetches it as a visitor
         const alt = word()
         for (const [fields, address] of [[{ alt }, query], [{ alt, focalX: 10, focalY: 90 }, query], [{ alt, focalX: 10, focalY: 90 }, '']] as const) {
           const [kept, row] = [bucket(), await sql.row(doc.id)]

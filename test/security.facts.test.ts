@@ -51,12 +51,12 @@ describe.each(CONTENT)('%s: published rows only', (slug) => {
 
   it('over REST', async () => {
     expect((await rest('GET', `${slug}/${pub.id}`)).status).toBe(200)
-    for (const q of ['', '?draft=true', '?depth=3&draft=true']) expect((await rest('GET', `${slug}/${draft.id}${q}`)).status, q).toBe(404)
+    for (const q of ['', '?draft=true', '?depth=2&draft=true']) expect((await rest('GET', `${slug}/${draft.id}${q}`)).status, q).toBe(404)
     for (const q of [
       `where[id][equals]=${draft.id}`,
       `draft=true&where[id][equals]=${draft.id}`,
       'where[_status][equals]=draft',
-      `where[or][0][_status][equals]=draft&where[or][1][id][equals]=${draft.id}&draft=true&limit=0`,
+      `where[or][0][_status][equals]=draft&where[or][1][id][equals]=${draft.id}&draft=true&limit=100`,
     ]) {
       const res = await rest('GET', `${slug}?depth=0&${q}`)
       expect(res.text, q).not.toContain(draft.id)
@@ -149,7 +149,7 @@ describe('internal fields', () => {
       expect(deep).toContain('"website"') // the partner really was populated
       expect(deep).not.toMatch(SECRET)
     }
-    for (const path of [`offerings/${o.id}?depth=5&draft=true`, `courses/${course.id}?populate[partners][agreementNote]=true`, `partners/${course.partner}?select[agreementNote]=true&showHiddenFields=true`]) {
+    for (const path of [`offerings/${o.id}?depth=2&draft=true`, `courses/${course.id}?populate[partners][agreementNote]=true`, `partners/${course.partner}?select[agreementNote]=true&showHiddenFields=true`]) {
       const res = await rest('GET', path)
       expect(res.status, path).toBe(200)
       expect(res.text, path).not.toMatch(SECRET)
@@ -207,7 +207,7 @@ describe('internal fields', () => {
     const shared = await op(payload, 'create', 'campuses', { ...(await makeRow(payload, 'campuses')), name: 'HiddenCampus' }, { draft: true })
     const o = await publish(payload, 'offerings', { campus: shared.id })
     expect((await rest('GET', `offerings?where[id][equals]=${o.id}&where[campus.name][equals]=HiddenCampus`)).text).not.toContain(o.id)
-    const res = await rest('GET', `offerings/${o.id}?depth=3&draft=true`)
+    const res = await rest('GET', `offerings/${o.id}?depth=2&draft=true`)
     expect(res.status).toBe(200)
     expect(res.text).not.toContain('HiddenCampus')
   })
@@ -218,7 +218,7 @@ it('short links are for Admin and Editor only', async () => {
   const e = await publish(payload, 'essentials', { shortLink: link.id })
   for (const user of [...outsiders(), ...noCode()]) await expect(find('short-links', user)).rejects.toThrow(/not allowed/)
   expect((await rest('GET', 'short-links')).status).toBe(403)
-  expect((await rest('GET', `essentials/${e.id}?depth=3`)).text).not.toContain('target.test.invalid')
+  expect((await rest('GET', `essentials/${e.id}?depth=2`)).text).not.toContain('target.test.invalid')
   expect((await rest('GET', 'essentials?where[shortLink.targetUrl][exists]=true')).status).toBe(400)
 })
 
@@ -229,10 +229,12 @@ describe('media', () => {
   // On the disk and in the bucket: images go to the bucket (test/fakeImages.ts), and nothing may be left on the disk.
   const stored = () => (existsSync(process.env.MEDIA_DIR!) ? readdirSync(process.env.MEDIA_DIR!).length : 0) + images.size
 
-  it('an uploaded image is public, its uploader is not', async () => {
+  it('an uploaded image is public once it is the logo of a public partner, its uploader is not', async () => {
     const me = await newStaff(payload, 'editor')
     const m = await upload(await png(), 'logo.png', 'image/png', staff(me.id, 'editor'), { uploadedBy: uid() })
     expect(m.uploadedBy).toBe(me.id) // from the session, not the request
+    expect((await rest('GET', `media/file/${m.filename}`)).status).toBe(404)
+    await publish(payload, 'partners', { logo: m.id })
     const file = await rest('GET', `media/file/${m.filename}`)
     expect(file.status).toBe(200)
     const res = await rest('GET', `media/${m.id}?depth=2`)

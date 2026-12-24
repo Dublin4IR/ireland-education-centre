@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { staffBrowser } from './applications.helpers'
 import { asked, delayImages, imageRequests, mendImages } from './fakeImages'
 import { payloadInstance } from './helpers'
-import { add, added, ask, askJson, bucket, CACHE, db, logOf, notCached, openUrl, png, pngOf, PRIVATE, replace, word } from './images.helpers'
+import { add, added, ask, askJson, bucket, CACHE, db, logOf, notCached, openUrl, png, pngOf, PRIVATE, replace, show, word } from './images.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 
@@ -63,6 +63,7 @@ beforeAll(async () => {
     old: await added(editor, { data: images.old, name: name('oldonly') }),
     slow: await added(editor, { data: images.slow, name: name('slow') }),
   }
+  for (const { id } of [docs.head, docs.get, docs.slow]) await show(payload, id) // opened below by a visitor
   const file = { data: await png() }
   const large = { data: await pngOf(3 * 1024 * 1024) } // large enough for the client to ask first whether to send it
   delayImages(
@@ -107,10 +108,10 @@ it('E9 an upload fails within 25 seconds and leaves no row and no file, a large 
 it('E9 a replace fails within 25 seconds and the old image stays, also when only the removal of the old file hangs', async () => {
   failed(got.replace)
   expect((await sql.row(docs.replace.id)).filename).toBe(docs.replace.filename)
-  expect((await openUrl(docs.replace.url)).status).toBe(200)
+  expect((await openUrl(docs.replace.url, {}, editor)).status).toBe(200)
   expect(got.old.res, 'no answer').not.toBeNull()
   const row = await sql.row(docs.old.id)
-  const { status, bytes } = await openUrl(row.url)
+  const { status, bytes } = await openUrl(row.url, {}, editor)
   expect(status).toBe(200)
   expect([images.old, images.next].some((b) => b.equals(bytes))).toBe(true)
 })
@@ -147,7 +148,7 @@ it('E9 a healthy storage that needs 4 seconds for each answer still works', asyn
   expect(got.slowOpen.ms, 'really slow').toBeGreaterThan(7_500)
   expect(got.slowOpen.res!.bytes.equals(images.slow)).toBe(true)
   expect(got.slowOpen.res!.headers.get('cache-control')).toBe(CACHE)
-  for (const doc of [got.slowUpload.res!.json.doc, got.slowReplace.res!.json.doc]) expect((await openUrl(doc.url)).bytes.equals(images.next)).toBe(true)
+  for (const doc of [got.slowUpload.res!.json.doc, got.slowReplace.res!.json.doc]) expect((await openUrl(doc.url, {}, editor)).bytes.equals(images.next)).toBe(true)
   for (const doc of [got.slowUpload.res!.json.doc, docs.slow]) expect(requests.filter((r) => r === `PUT ${doc.filename}`).length, 'not sent twice').toBeLessThanOrEqual(1)
 })
 

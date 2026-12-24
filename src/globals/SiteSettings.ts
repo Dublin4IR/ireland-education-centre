@@ -1,4 +1,4 @@
-import { APIError, type GlobalAfterChangeHook, type GlobalBeforeOperationHook, type GlobalConfig, type PayloadRequest } from 'payload'
+import { APIError, Forbidden, type GlobalAfterChangeHook, type GlobalBeforeOperationHook, type GlobalConfig, type PayloadRequest } from 'payload'
 import { sql } from '@payloadcms/db-postgres'
 import { adminOnly, adminOnlyField, verifiedStaffField } from '../access'
 import { FIXED_STATUSES } from '../db/applications'
@@ -13,8 +13,10 @@ const stored = async (req: PayloadRequest) => (await (await requireTx(req)).exec
 const before = new WeakMap<PayloadRequest, Status[]>() // for the hook after the write
 // The locks make a second Admin who saves at the same moment wait, and then compare with what the first one stored. The table one
 // works before the first save too, when there is no row; the row one makes a change of status wait (Applications.ts).
-const noteStatuses: GlobalBeforeOperationHook = async ({ args, operation, req }) => {
+// Payload asks the access rule only after this hook, so it is asked here first: a refused request must not wait for the lock or hold it.
+const noteStatuses: GlobalBeforeOperationHook = async ({ args, global, operation, overrideAccess, req }) => {
   if (operation === 'update' || operation === 'restoreVersion') {
+    if (!overrideAccess && !(await global.access.update({ req }))) throw new Forbidden(req.t)
     const tx = await requireTx(req)
     await tx.execute(sql`LOCK TABLE site_settings IN SHARE ROW EXCLUSIVE MODE`)
     await tx.execute(sql`SELECT 1 FROM site_settings FOR UPDATE`)

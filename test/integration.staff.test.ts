@@ -35,6 +35,7 @@ const off = (id: string, by = boss) => by.send('PATCH', `/users/${id}`, { deacti
 
 beforeAll(async () => {
   payload = await payloadInstance()
+  vi.stubEnv('VERCEL', '1') // each browser has its own address, so the sign-in limit of one address stays out of the way
   // Admins from other tests or a local setup would count as the two that must remain: parked, and put back at the end.
   parked = (await guarded(`UPDATE users SET deactivated_at = now() WHERE role = 'admin' AND deactivated_at IS NULL RETURNING id`, [])).map((r) => r.id)
 })
@@ -92,9 +93,9 @@ describe('passwords', () => {
     expect((await attempt(PASSWORD)).user.role).toBe('admin')
   })
 
-  it('locks the login for 10 minutes after 5 wrong passwords, even for the right one', async () => {
+  it('locks the login for 10 minutes after 20 wrong passwords, even for the right one', async () => {
     const u = await newStaff(payload, 'sales')
-    for (let i = 0; i < 5; i++) expect((await new Browser().login(u.email, 'wrong-password-9')).status).toBe(401)
+    for (let i = 0; i < 20; i++) expect((await new Browser().login(u.email, 'wrong-password-9')).status).toBe(401)
     expect((await new Browser().login(u.email)).status).toBe(401)
     const [{ minutes }] = await q(`SELECT extract(epoch FROM lock_until - now()) / 60 AS minutes FROM users WHERE id = $1`, [u.id])
     expect(Number(minutes)).toBeGreaterThan(9)

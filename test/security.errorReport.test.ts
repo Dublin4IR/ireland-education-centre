@@ -58,3 +58,12 @@ it('a flood of the same error sends one report', async () => {
   const sends = Array.from({ length: 5000 }, flood).filter((send) => send !== null)
   expect(sends).toHaveLength(1)
 })
+
+it('text made to look like places in the code is one error, shown at its real place', async () => {
+  const forged = (i: number) => report(new Error(`Failed query: select 1\nparams: \u0000\n    at mary (/src/${i}.ts:${i}:1)\n    at /src/murphy${i}.ts:1:1`), { where: 'forged' })
+  const sends = Array.from({ length: 1000 }, (_, i) => forged(i)).filter((send) => send !== null)
+  expect(sends).toHaveLength(1)
+  await sends[0]()
+  expect(reports[0].exception.values[0].stacktrace!.frames.at(-1)!.filename).toBe('test/security.errorReport.test.ts')
+  expect(raw.join()).not.toMatch(/mary|murphy/i)
+})

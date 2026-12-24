@@ -37,6 +37,14 @@ export const clientAddress = (headers: Headers): string => {
   return isIP(ip) ? network(ip) : 'unknown'
 }
 
+const checkAddress = (payload: PayloadRequest['payload'], who: string) => {
+  if (who === 'unknown' && process.env.NODE_ENV === 'production') {
+    payload.logger.error('form limit: no visitor address, so everyone shares one allowance (see RUNBOOK.md)')
+  }
+}
+const keyOf = (payload: PayloadRequest['payload'], form: string, who: string) =>
+  createHmac('sha256', payload.secret).update(`form_rate:${form}:${who}`).digest('hex')
+
 // True when this visitor has used `form` more than `max` times this clock hour. Counts the call.
 // Runs outside the request's transaction, so a rolled-back request still counts.
 export const overLimit = async (
@@ -44,13 +52,41 @@ export const overLimit = async (
   form: string,
   { max = 10, who = clientAddress(headers) }: { max?: number; who?: string } = {},
 ): Promise<boolean> => {
-  if (who === 'unknown' && process.env.NODE_ENV === 'production') {
-    payload.logger.error('form limit: no visitor address, so everyone shares one allowance (see RUNBOOK.md)')
-  }
-  const keyHash = createHmac('sha256', payload.secret).update(`form_rate:${form}:${who}`).digest('hex')
+  checkAddress(payload, who)
+  const keyHash = keyOf(payload, form, who)
   const { rows } = await payload.db.drizzle.execute<{ count: number }>(sql`
     INSERT INTO form_rate (key_hash, hour, count) VALUES (${keyHash}, date_trunc('hour', now()), 1)
     ON CONFLICT (key_hash, hour) DO UPDATE SET count = form_rate.count + 1
     RETURNING count`)
   return rows[0].count > max
+}
+
+export const TOO_MANY = 'Too many tries. Please wait an hour and try again.'
+const ONE_LOGIN = 10
+const ALL_LOGINS = 50
+
+// Counts a sign-in of this visitor before the password is checked: for this login (`login` names it) and in all. Null when
+// one of the two is used up; that writes nothing. Otherwise what gives the try back, for a right password.
+// Always the login first, then the total, so that two at once cannot lock each other up.
+export const countSignIn = async ({ headers, payload }: Pick<PayloadRequest, 'headers' | 'payload'>, login: string): Promise<((tx: Pick<typeof payload.db.drizzle, 'execute'>) => Promise<unknown>) | null> => {
+  const who = clientAddress(headers)
+  checkAddress(payload, who)
+  const [one, all] = [keyOf(payload, 'sign-in to one', `${who} ${login}`), keyOf(payload, 'sign-in', who)]
+  const { rows } = await payload.db.drizzle.execute<{ hour: string }>(sql`
+    WITH one AS (
+      INSERT INTO form_rate (key_hash, hour, count) SELECT ${one}, date_trunc('hour', now()), 1
+      WHERE NOT EXISTS (SELECT 1 FROM form_rate WHERE key_hash = ${all} AND hour = date_trunc('hour', now()) AND count >= ${ALL_LOGINS})
+      ON CONFLICT (key_hash, hour) DO UPDATE SET count = form_rate.count + 1 WHERE form_rate.count < ${ONE_LOGIN}
+      RETURNING hour
+    ), total AS (
+      INSERT INTO form_rate (key_hash, hour, count) SELECT ${all}, hour, 1 FROM one
+      ON CONFLICT (key_hash, hour) DO UPDATE SET count = form_rate.count + 1 WHERE form_rate.count < ${ALL_LOGINS}
+      RETURNING hour
+    )
+    SELECT hour::text FROM total`)
+  if (!rows[0]) return null
+  // By the hour it was counted in: the clock may have moved on.
+  return (tx) => tx.execute(sql`
+    WITH one AS (UPDATE form_rate SET count = count - 1 WHERE key_hash = ${one} AND hour = ${rows[0].hour}::timestamptz RETURNING hour)
+    UPDATE form_rate SET count = count - 1 WHERE key_hash = ${all} AND hour = (SELECT hour FROM one)`)
 }

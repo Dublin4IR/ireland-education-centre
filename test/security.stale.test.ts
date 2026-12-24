@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { newAccount } from './accounts.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser, code, PASSWORD, SECRET } from './http'
+import { during, watchHash } from './signIn.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 
@@ -14,8 +15,12 @@ let payload: Payload
 beforeAll(async () => {
   payload = await payloadInstance()
   payload.logger.level = 'silent'
+  vi.stubEnv('VERCEL', '1') // each browser has its own address, so the sign-in limit of one address stays out of the way
 })
-afterAll(() => payload.destroy())
+afterAll(async () => {
+  vi.unstubAllEnvs()
+  await payload.destroy()
+})
 afterEach(() => vi.restoreAllMocks())
 
 const NEW_PASSWORD = 'another-fake-password-2'
@@ -25,7 +30,6 @@ type Write = Parameters<Payload['db']['updateOne']>[0]
 type Step = { at: (write: Write) => boolean; run: () => Promise<unknown> }
 
 const wholeRow = ({ data }: Write) => 'hash' in data && 'sessions' in data
-const countsWrongPassword = ({ data }: Write) => typeof data.loginAttempts === 'object'
 
 // Runs `request`; each step runs once, just before the first write it matches.
 const interrupted = async <T>(request: () => Promise<T>, ...steps: Step[]): Promise<T> => {
@@ -69,7 +73,7 @@ const refresh = (slug: Slug, b: Browser) => b.send('POST', `/${slug}/refresh-tok
 const logout = (slug: Slug, b: Browser, all = false) => b.send('POST', `/${slug}/logout${all ? '?allSessions=true' : ''}`)
 
 describe.each(['users', 'accounts'] as const)('%s', (slug) => {
-  it.each(['login', 'refresh', 'logout', 'profile save', 'bulk profile save', 'fifth wrong password'])(
+  it.each(['login', 'refresh', 'logout', 'profile save', 'bulk profile save', 'last wrong password'])(
     'a %s that started before a password reset cannot undo it',
     async (what) => {
       const p = await newPerson(slug)
@@ -92,15 +96,17 @@ describe.each(['users', 'accounts'] as const)('%s', (slug) => {
         logout: () => logout(slug, old),
         'profile save': () => old.send('PATCH', `/${slug}/${p.id}`, { name: 'Renamed' }),
         'bulk profile save': () => old.send('PATCH', `/${slug}?where[id][equals]=${p.id}`, { name: 'Renamed' }),
-        'fifth wrong password': () => p.login(WRONG),
+        // Two that cross, the 19th and the 20th: this is when the lock is set. The reset lands while one is being checked.
+        'last wrong password': async () => {
+          const race = during(String((await stored(slug, p.id)).salt), reset.run)
+          const [answer] = await Promise.all([p.login(WRONG), p.login(WRONG)])
+          watchHash(undefined)
+          expect(race.ran, 'the race did not happen').toBe(true)
+          return answer
+        },
       }
-      let steps = [reset]
-      if (what === 'fifth wrong password') {
-        // Payload writes the row here only when two wrong tries cross: both read 3, the second one to count makes 5.
-        await q(`UPDATE ${slug} SET login_attempts = 3 WHERE id = $1`, [p.id])
-        steps = [{ at: countsWrongPassword, run: () => p.login(WRONG) }, reset]
-      }
-      const { status } = await interrupted(requests[what], ...steps)
+      if (what === 'last wrong password') for (let i = 0; i < 18; i++) await p.login(WRONG)
+      const { status } = await interrupted(requests[what], ...(what === 'last wrong password' ? [] : [reset]))
 
       expect(await stored(slug, p.id)).toEqual(after)
       // A logout from the only session it knew of ends every session, so also the new one: never too few.
@@ -108,9 +114,9 @@ describe.each(['users', 'accounts'] as const)('%s', (slug) => {
       expect(alive).toHaveLength(1) // the one the reset itself opened
       expect(await p.me(old)).toBeNull()
       expect((await p.login()).status).toBe(401)
-      if (what === 'fifth wrong password') await q(`UPDATE ${slug} SET lock_until = NULL, login_attempts = 0 WHERE id = $1`, [p.id])
+      if (what === 'last wrong password') await q(`UPDATE ${slug} SET lock_until = NULL, login_attempts = 0 WHERE id = $1`, [p.id])
       expect((await p.login(NEW_PASSWORD)).status).toBe(200)
-      if (what === 'login' || what === 'fifth wrong password') expect(status).toBe(401)
+      if (what === 'login' || what === 'last wrong password') expect(status).toBe(401)
     },
   )
 
@@ -203,13 +209,15 @@ describe.each(['users', 'accounts'] as const)('%s', (slug) => {
   it('a refresh cannot lift a lock or lower the count of wrong passwords', async () => {
     const p = await newPerson(slug)
     const b = await p.signedIn()
-    const guess = async () => {
-      for (let i = 0; i < 5; i++) await p.login(WRONG)
+    const guess = (n: number) => async () => {
+      for (let i = 0; i < n; i++) await p.login(WRONG)
     }
-    expect((await interrupted(() => refresh(slug, b), { at: wholeRow, run: guess })).status).toBe(200)
+    expect((await interrupted(() => refresh(slug, b), { at: wholeRow, run: guess(19) })).status).toBe(200)
+    const locked = async () => (await q(`SELECT lock_until > now() AS locked FROM ${slug} WHERE id = $1`, [p.id]))[0].locked
+    expect(await locked()).not.toBe(true)
+    expect((await interrupted(() => refresh(slug, b), { at: wholeRow, run: guess(1) })).status).toBe(200)
     expect((await p.login()).status).toBe(401)
-    const [row] = await q(`SELECT login_attempts::int AS tries, lock_until > now() AS locked FROM ${slug} WHERE id = $1`, [p.id])
-    expect(row).toEqual({ tries: 5, locked: true })
+    expect(await locked()).toBe(true)
   })
 
   it('login, refresh, logout and logout of all sessions work, and refresh makes the session longer', async () => {
@@ -234,7 +242,7 @@ describe('accounts: email change and profile', () => {
       `UPDATE accounts SET pending_email = $2, pending_email_token_hash = $3, pending_email_expires_at = now() + interval '1 hour' WHERE id = $1`,
       [id, next, hash(token)],
     )
-    return { next, confirm: () => new Browser().send('POST', '/accounts/confirm-email-change', { token }) }
+    return { next, confirm: () => new Browser().send('POST', '/accounts/confirm-email-change', { token, password: PASSWORD }) }
   }
   const late = {
     login: (p: Awaited<ReturnType<typeof newPerson>>) => p.login(),

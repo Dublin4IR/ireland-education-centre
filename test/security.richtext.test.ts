@@ -36,7 +36,7 @@ it('a link to a page shows visitors the published one and never the draft', asyn
   const live = await publish(payload, 'pages', { title: 'LIVE-TITLE' })
   const to = (id: string) => link({ linkType: 'internal', doc: { relationTo: 'pages', value: id } })
   const guide = await publish(payload, 'guide-pages', { body: rich(to(draft.id), to(live.id)) })
-  for (const q of ['', '?depth=5', '?depth=5&draft=true']) {
+  for (const q of ['', '?depth=2', '?depth=2&draft=true']) {
     const res = await rest('GET', `guide-pages/${guide.id}${q}`)
     expect(res.status).toBe(200)
     expect(res.text, q).toContain('LIVE-TITLE')
