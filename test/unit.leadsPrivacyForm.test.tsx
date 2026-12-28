@@ -212,6 +212,12 @@ const problems = async () => (await run(`<!DOCTYPE html><html lang="en"><body><m
 
 const reference = () => box.querySelector('#privacy-reference') as HTMLInputElement
 
+it('says that a consultation to come is cancelled and its time withdrawn, not free again', async () => {
+  await show(EVERYTHING)
+  expect(text()).toContain('1 consultation(s) still to come: the time is withdrawn and the Adviser is told.')
+  expect(text()).not.toContain('free again')
+})
+
 describe('the request reference', () => {
   it('goes with every export and delete, and each that worked brings the list below up to date', async () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')

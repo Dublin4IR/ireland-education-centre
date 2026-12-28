@@ -1,6 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import { createHash, randomBytes } from 'node:crypto'
-import { APIError, AuthenticationError, generateExpiredPayloadCookie, LockedAuth, UnauthorizedError, UnverifiedEmail, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
+import { APIError, generateExpiredPayloadCookie, UnauthorizedError, ValidationError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { email as checkEmail } from 'payload/shared'
 import { accountId } from '../access'
 import { overLimit, TOO_MANY } from '../db/formRate'
@@ -11,12 +11,9 @@ import { emails } from './emails'
 import { fileAnswer } from './exportPdf'
 import { exportPerson } from './exportPerson'
 import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
-import { giveBackTry, jsonOnly, MAX_TRIES } from './tries'
+import { checkPresent, jsonOnly, MAX_TRIES } from './tries'
 
 type Body = Record<string, unknown>
-
-// Thrown by the collection's beforeLogin hook to stop a login that was only a password check.
-export class PasswordIsRight extends Error {}
 
 // One answer for every form that takes an email, whether or not it has an account.
 const SENT = { message: 'If everything is right, an email is on its way. Please check your inbox.' }
@@ -174,34 +171,10 @@ export const signedInStudent = (req: PayloadRequest): Account => {
   return account
 }
 
-// Goes through Payload's login, so wrong guesses count towards the same lock-out. `beforeLogin` stops it before a
-// session is made.
-const passwordIsRight = async (payload: Payload, email: string, password: unknown): Promise<boolean> => {
-  try {
-    await payload.login({
-      collection: 'accounts',
-      data: { email, password: typeof password === 'string' && password ? password : ' ' },
-      context: { passwordCheckOnly: true },
-    })
-  } catch (err) {
-    // Payload says "not confirmed" only after the password was right.
-    if (err instanceof PasswordIsRight || err instanceof UnverifiedEmail) {
-      await giveBackTry(payload, 'accounts', email)
-      return true
-    }
-    if (!(err instanceof AuthenticationError || err instanceof LockedAuth || err instanceof ValidationError)) throw err
-  }
-  return false
-}
-
-// Returns the stored hash the password was checked against. The write that follows must ask for that same hash, or a
-// password reset landing in between is undone by someone who knows only the old password.
-const checkPassword = async (payload: Payload, { id, email }: Account, password: unknown): Promise<string> => {
-  const before = await payload.db.findOne<Account>({ collection: 'accounts', where: { id: { equals: id } } }) // read first: a later change fails the check or the write
-  if (!before?.hash || !(await passwordIsRight(payload, email, password))) {
-    throw new ValidationError({ collection: 'accounts', errors: [{ path: 'currentPassword', message: 'The current password is not right.' }] })
-  }
-  return before.hash
+const checkPassword = async (payload: Payload, { id }: Account, password: unknown): Promise<string> => {
+  const hash = await checkPresent(payload, 'accounts', id, password)
+  if (!hash) throw new ValidationError({ collection: 'accounts', errors: [{ path: 'currentPassword', message: 'The current password is not right.' }] })
+  return hash
 }
 const changedMeanwhile = () => new APIError('Your account was changed just now. Sign in again and retry.', 409)
 
@@ -213,7 +186,7 @@ const confirm = post('/confirm', async ({ payload }, body) => {
   if (!token) throw badLink
   const account = await payload.db.findOne<Account>({ collection: 'accounts', where: { _verificationToken: { equals: token } } })
   if (!account || account._verified) throw badLink
-  if (!(await passwordIsRight(payload, account.email, body.password))) {
+  if (!(await checkPresent(payload, 'accounts', account.id, body.password))) {
     invalid({ password: `This is not the password from the newest sign-up. After ${MAX_TRIES} wrong tries, wait 10 minutes. If you forgot it, sign up again.` })
   }
   // A sign-up since the check above has changed the token with the password, so this then finds nothing.
@@ -278,7 +251,7 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
     where: { pendingEmailTokenHash: { equals: hash }, pendingEmailExpiresAt: { greater_than: new Date().toISOString() } },
   })
   if (!account) throw badLink
-  if (!(await passwordIsRight(payload, account.email, body.password))) {
+  if (!(await checkPresent(payload, 'accounts', account.id, body.password))) {
     invalid({ password: `This is not the password of the account that asked for this change. After ${MAX_TRIES} wrong tries, wait 10 minutes.` })
   }
   let moved: { name: string; old_email: string } | undefined

@@ -123,9 +123,9 @@ describe('deactivation', () => {
     expect(refused).toEqual(wrong) // gives nothing away
     expect((await new Browser().send('POST', '/users/reset-password', { token, password: PASSWORD })).status).toBe(403)
 
-    expect((await boss.send('PATCH', `/users/${u.id}`, { deactivatedAt: null })).status).toBe(200)
+    expect((await boss.send('PATCH', `/users/${u.id}`, { deactivatedAt: null, password: 'a-new-fake-password-2' })).status).toBe(200)
     expect(await theirs.strategy()).toBeNull() // old sessions do not come back
-    expect((await new Browser().login(u.email)).status).toBe(200)
+    expect((await new Browser().login(u.email, 'a-new-fake-password-2')).status).toBe(200)
   })
 
   it('only an Admin with 2-step passed can set or clear it', async () => {
@@ -191,7 +191,7 @@ describe('at least two active Admins', () => {
     expect((await boss.send('PATCH', `/users/${admins[1].id}`, { role: 'editor' })).status).toBe(400)
     expect((await boss.send('PATCH', `/users/${admins[0].id}`, { role: 'editor' })).status).toBe(400) // not even themselves
     // With a third Admin back, it works, and a deactivated Admin does not count.
-    expect((await boss.send('PATCH', `/users/${admins[2].id}`, { deactivatedAt: null })).status).toBe(200)
+    expect((await boss.send('PATCH', `/users/${admins[2].id}`, { deactivatedAt: null, password: 'a-new-fake-password-2' })).status).toBe(200)
     expect((await boss.send('PATCH', `/users/${admins[1].id}`, { role: 'editor' })).status).toBe(200)
   })
 
@@ -224,21 +224,24 @@ describe('reset 2-step', () => {
     await theirs.enrol(u.email)
     const oldCookie = theirs.jar.get('payload-totp')!
 
-    expect(await reset(boss, u.id)).toEqual({ status: 200, body: { message: '2-step login reset.' } })
+    const { status, body } = await reset(boss, u.id)
+    expect({ status, body }).toEqual({ status: 200, body: { message: '2-step login reset.', password: expect.any(String) } })
     expect(await row(u.id)).toMatchObject({ totp_secret: null, sessions: 0, deactivated_at: null })
-    expect(await logged(u.id)).toEqual([{ user_id: u.id, reset_by: admins[0].id, at: expect.any(Date) }])
+    const entry = { user_id: u.id, reset_by: admins[0].id, at: expect.any(Date) }
+    expect(await logged(u.id)).toEqual([entry, entry]) // the code and the password
     expect(await theirs.strategy()).toBeNull()
 
     // The old browser still holds payload-totp's 2-hour cookie. With the password it must not count as 2-step.
     await new Promise((r) => setTimeout(r, 1100)) // the cookie's time is in whole seconds
-    expect((await theirs.login(u.email)).status).toBe(200)
+    expect((await theirs.login(u.email, body.password)).status).toBe(200)
     expect(theirs.jar.get('payload-totp')).toBe(oldCookie)
     expect(await theirs.strategy()).toBe('local-jwt')
     await theirs.send('POST', '/users/refresh-token') // nor be made fresh again
     expect(await theirs.strategy()).toBe('local-jwt')
 
     const fresh = new Browser()
-    expect((await fresh.enrol(u.email)).body).toEqual({ ok: true })
+    await fresh.login(u.email, body.password)
+    expect((await fresh.send('POST', '/setup-totp', { secret: SECRET, token: code() })).body).toEqual({ ok: true })
     expect(await fresh.strategy()).toBe('totp')
     expect((await fresh.send('POST', '/users/refresh-token')).status).toBe(200)
     expect(await fresh.strategy()).toBe('totp') // a normal refresh keeps 2-step

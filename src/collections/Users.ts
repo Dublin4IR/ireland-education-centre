@@ -1,10 +1,10 @@
 import type { CollectionConfig, Field } from 'payload'
 import { adminOnly, adminOnlyField, adminOrSelf, denyAll, isStaff } from '../access'
 import { staffForgotPassword } from '../accounts/endpoints'
-import { countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites } from '../accounts/tries'
+import { COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites, sameAnswer } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 import { resetTotp } from '../staff/resetTotp'
-import { checkPasswordLength, guardStaffChange, onePersonAtATime, refuseDeactivated } from '../staff/rules'
+import { checkPasswordLength, guardStaffChange, onePersonAtATime, refuseDeactivated, refuseOwnUnlock } from '../staff/rules'
 
 const log = signInLog({ table: 'users', column: 'user_id' })
 
@@ -12,7 +12,8 @@ const log = signInLog({ table: 'users', column: 'user_id' })
 export const Users: CollectionConfig = {
   slug: 'users',
   // The 5 is for the 2-step codes only: payload-totp reads it here. Passwords get MAX_TRIES (src/accounts/tries.ts).
-  auth: { maxLoginAttempts: 5, lockTime: LOCK_TIME },
+  auth: { maxLoginAttempts: 5, lockTime: LOCK_TIME, cookies: COOKIES }, // the 2-step cookie takes the same setting
+  lockDocuments: false, // an edit lock could keep an Admin from switching somebody off
   admin: { useAsTitle: 'email' },
   access: {
     create: adminOnly,
@@ -24,14 +25,30 @@ export const Users: CollectionConfig = {
     admin: ({ req }) => isStaff(req.user),
   },
   hooks: {
-    beforeOperation: [refuseOtherSites, checkPasswordLength, onePersonAtATime, countVisitor, log.beforeOperation, countTry],
+    beforeOperation: [refuseOtherSites, refuseOwnUnlock, checkPasswordLength, onePersonAtATime, countVisitor, log.beforeOperation, countTry],
     beforeChange: [guardStaffChange],
     beforeLogin: [refuseDeactivated],
     afterLogin: [log.afterLogin, giveBackVisit],
+    afterError: [sameAnswer],
   },
   endpoints: [resetTotp, staffForgotPassword],
   fields: [
     { name: 'name', type: 'text', required: true },
+    // For a new password or email of one's own. guardStaffChange checks it and takes it out: no column, in no answer.
+    {
+      name: 'currentPassword',
+      type: 'text',
+      virtual: true,
+      admin: {
+        condition: (data, _, { user }) => !!data.id && data.id === user?.id,
+        components: { Field: '/components/CurrentPassword#CurrentPassword' },
+        disableListColumn: true,
+        disableListFilter: true,
+        disableBulkEdit: true,
+      },
+    },
+    // On every page: one's own and a colleague's.
+    { name: 'forgetPassword', type: 'ui', admin: { components: { Field: '/components/ForgetPassword#ForgetPassword' }, disableListColumn: true } },
     {
       name: 'role',
       type: 'select',
@@ -46,7 +63,7 @@ export const Users: CollectionConfig = {
       access: { create: adminOnlyField, update: adminOnlyField },
       admin: {
         position: 'sidebar',
-        description: 'Set any date when a person leaves: access stops at once and the time of saving is stored. Clear it to let them back in.',
+        description: 'Set any date when a person leaves: access stops at once and the time of saving is stored. To let them back in, clear it and set a new password ("Change Password") in the same save.',
       },
     },
     {

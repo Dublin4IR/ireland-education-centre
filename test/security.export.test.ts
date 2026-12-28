@@ -6,6 +6,7 @@ import { ANSWERS, applicant } from './applications.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
 import { newSlot } from './portal.helpers'
+import { during, watchHash } from './signIn.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({
@@ -53,19 +54,14 @@ describe('download my data', () => {
     expect((await s.post('/accounts/export', ask)).status).toBe(429)
   })
 
-  it('an old password gets nothing when a reset lands right after the check', async () => {
+  it('an old password gets nothing when a reset lands during the check', async () => {
     const s = await signedIn(payload)
     const token = await payload.forgotPassword({ collection: 'accounts', data: { email: s.email }, disableEmail: true })
-    const real = payload.login
-    const spy = vi.spyOn(payload, 'login').mockImplementation((async (args: Parameters<typeof real>[0]) => {
-      try {
-        return await real.call(payload, args)
-      } finally {
-        await api('POST', '/accounts/reset-password', { token, password: 'another-fake-password-2' })
-      }
-    }) as typeof real)
-    expect((await s.post('/accounts/export', ask)).status).toBe(409)
-    spy.mockRestore()
+    const [{ salt }] = await q('SELECT salt FROM accounts WHERE id = $1', [s.id])
+    const race = during(salt, () => api('POST', '/accounts/reset-password', { token, password: 'another-fake-password-2' }))
+    expect([400, 409]).toContain((await s.post('/accounts/export', ask)).status)
+    watchHash(undefined)
+    expect(race.ran, 'the race did not happen').toBe(true)
   })
 
   it('holds no secret: not the hash, salt, tokens or session ids', async () => {

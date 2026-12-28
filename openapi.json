@@ -2374,8 +2374,8 @@
         "tags": [
           "Staff"
         ],
-        "summary": "Reset the 2-step login of a staff member who lost their phone",
-        "description": "No body. The person sets up 2-step again at the next sign-in.",
+        "summary": "Reset the 2-step login and the password of a staff member who lost their phone",
+        "description": "No body. The person signs in with the password of this answer and sets up 2-step again.",
         "security": [
           {
             "login": [],
@@ -2396,11 +2396,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The 2-step secret and every login of that person are gone, and the reset is logged.",
+            "description": "The 2-step secret, the old password, a reset link and every login of that person are gone, and the reset is logged. The new password is in this answer only (`Cache-Control: no-store`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Message"
+                  "$ref": "#/components/schemas/StaffReset"
                 }
               }
             }
@@ -2953,7 +2953,7 @@
         },
         "responses": {
           "200": {
-            "description": "Cancelled. Others can book the time again.",
+            "description": "Cancelled. The time is withdrawn: nobody can book it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3072,7 +3072,7 @@
             }
           },
           "400": {
-            "description": "The date, start or end is not real, is in the past, or leaves less than 30 minutes; or the link is not a Google Meet link.",
+            "description": "The date, start or end is not real, is in the past, or leaves less than 30 minutes; or the link is not a Google Meet link, or a student had it for a booking that was cancelled or changed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3352,7 +3352,7 @@
           "Staff"
         ],
         "summary": "Cancel a booking for a student",
-        "description": "Until the start, in any Adviser's time. The time is free again; `withdraw` takes it away instead.",
+        "description": "Until the start, in any Adviser's time. The time is withdrawn too, because the student has had its link.",
         "security": [
           {
             "login": [],
@@ -3491,7 +3491,7 @@
                   },
                   "meetLink": {
                     "type": "string",
-                    "description": "A new Google Meet link. Left out or empty: the present one stays.",
+                    "description": "A new Google Meet link. Needed for another Adviser. For the same one, left out or empty: the present one stays.",
                     "examples": [
                       "https://meet.google.com/abc-defg-hij"
                     ]
@@ -3503,7 +3503,7 @@
         },
         "responses": {
           "200": {
-            "description": "Changed. The new Adviser gets an email if it is booked.",
+            "description": "Changed. If it is booked, a new Adviser gets an email, and so does the student when the Adviser or the link is another one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3513,7 +3513,7 @@
             }
           },
           "400": {
-            "description": "An id is not an id, the person is not an active Adviser or Admin, or the link is not a Google Meet link.",
+            "description": "An id is not an id, the person is not an active Adviser or Admin, or the link is not a Google Meet link, is missing or the present one for another Adviser, or was had by a student for a booking that was cancelled or changed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6057,6 +6057,24 @@
           "message": {
             "type": "string",
             "description": "Text for the person."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StaffReset": {
+        "type": "object",
+        "required": [
+          "message",
+          "password"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Text for the person."
+          },
+          "password": {
+            "type": "string",
+            "description": "The new password, 16 characters. Shown once: pass it on safely, not by email."
           }
         },
         "additionalProperties": false

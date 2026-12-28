@@ -13,7 +13,7 @@ const PERIODS: Period[] = [
   { name: 'tier2Months', defaultValue: 72, min: 24, description: 'Months after a case closes until the thin record and enrolment proof are deleted.', kinds: ['cases'] },
   { name: 'leadsMonths', defaultValue: 12, min: 3, description: 'Months until a lead nobody acted on is deleted.', kinds: ['quoteRequests', 'signups'] },
   { name: 'unconfirmedAccountDays', defaultValue: 30, min: 7, description: 'Days until an account with no confirmed email is deleted.', kinds: ['unconfirmed'] },
-  { name: 'signinLogMonths', defaultValue: 12, min: 3, description: 'Months the sign-in log is kept.', kinds: ['signinLog', 'fileLog'] },
+  { name: 'signinLogMonths', defaultValue: 12, min: 3, description: 'Months the sign-in log is kept, and after a student file is deleted, the log of what staff did with it.', kinds: ['signinLog', 'fileLog'] },
   { name: 'dormantAccountMonths', defaultValue: 24, min: 12, description: 'Months without sign-in until an account is deleted.', kinds: ['unusedAccounts'] },
   { name: 'dormantWarningDays', defaultValue: 30, min: 7, description: 'Days between the warning email and that deletion. People already warned keep the date in their email.', kinds: ['unusedAccounts'] },
   { name: 'emptyCompanyMonths', defaultValue: 12, min: 3, description: 'Months a company account stays after the last person has left it and no invite is open. Its quote requests follow the leads period.', kinds: ['companies'] },

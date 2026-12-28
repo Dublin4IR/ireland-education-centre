@@ -4,6 +4,7 @@ import { deletePerson } from '../src/accounts/deletePerson'
 import { checkScans, removeOrphans } from '../src/documents/jobs'
 import { readLog } from '../src/documents/log'
 import { PREFIX } from '../src/documents/storage'
+import { countDue, listDue, type Periods } from '../src/jobs/due'
 import { PASSWORD, waiting } from './accounts.helpers'
 import { applicant, staffBrowser } from './applications.helpers'
 import { askLink, keyFor, open, PDF, put, record, removeDoc, scan, upload } from './documents.helpers'
@@ -180,6 +181,28 @@ describe('deleting', () => {
     expect((await readLog(payload, { student: s.id }))[0]).toMatchObject({ action: 'delete', original_name: null, by_student: true })
   })
 
+  it('what staff did with a file stays after it is gone, and the student leaves those lines with the account', async () => {
+    const s = await applicant(payload)
+    const adviser = await staffBrowser(payload, 'adviser')
+    const sent = await s.sent()
+    const [paper, theirs] = [await upload(s, sent), await upload(adviser, sent, 'cv')]
+    for (const { key } of [paper, theirs]) scan(key)
+    await checkScans(payload)
+    for (const who of [s, adviser]) expect((await open(who, paper.filename)).status).toBe(302)
+    expect((await removeDoc(adviser, paper.id)).status).toBe(200)
+    const lines = (id: string) => q('SELECT action, actor_user_id AS staff, actor_account_id AS account, student_id AS student FROM document_access_log WHERE document_id = $1 ORDER BY id', [id])
+    const by = { staff: adviser.id, account: null, student: s.id }
+    expect(await lines(paper.id)).toEqual([{ action: 'view', ...by }, { action: 'delete', ...by }])
+    expect((await readLog(payload, { staff: adviser.id })).filter((r) => r.original_name === null)).toMatchObject([
+      { action: 'delete', staff_name: 'adviser', student_email: s.email, doc_type: null },
+      { action: 'view', staff_name: 'adviser', student_email: s.email, doc_type: null },
+    ])
+    const [{ hash }] = await q('SELECT hash FROM accounts WHERE id = $1', [s.id])
+    expect(await deletePerson(payload, s.id, { hash })).toBe(true)
+    expect(await lines(paper.id)).toEqual([{ action: 'view', ...by, student: null }, { action: 'delete', ...by, student: null }])
+    expect(await lines(theirs.id)).toEqual([{ action: 'upload', ...by, student: null }, { action: 'delete', staff: null, account: null, student: null }])
+  })
+
   it('deleting an unsent application takes its files', async () => {
     const s = await applicant(payload)
     const application = await s.start()
@@ -231,15 +254,25 @@ describe('the data download', () => {
   })
 })
 
-it('clear-old-logs removes the kept delete lines after the sign-in period, and nothing else', async () => {
-  const doc = crypto.randomUUID()
-  await q(`INSERT INTO document_access_log (document_id, action, at) VALUES ($1, 'delete', now() - interval '13 months'), ($1, 'delete', now() - interval '11 months'), ($1, 'view', now() - interval '13 months')`, [doc])
-  const res = await payload.jobs.queue({ task: 'clear-old-logs', input: {} })
+it('clear-old-logs ends the lines of a deleted file together, a year after the delete, and never those of a file that is there', async () => {
+  const s = await applicant(payload)
+  const there = (await upload(s, await s.start())).id
+  const [longGone, justGone] = [crypto.randomUUID(), crypto.randomUUID()]
+  await q(`UPDATE document_access_log SET at = now() - interval '9 years' WHERE document_id = $1`, [there])
+  await q(`INSERT INTO document_access_log (document_id, action, actor_user_id, at) VALUES
+    ($1, 'view', gen_random_uuid(), now() - interval '14 months'), ($1, 'view', gen_random_uuid(), now() - interval '11 months'), ($1, 'delete', NULL, now() - interval '13 months'),
+    ($2, 'view', gen_random_uuid(), now() - interval '9 years'), ($2, 'delete', NULL, now() - interval '11 months')`, [longGone, justGone])
+  const periods = (await payload.findGlobal({ slug: 'retention-settings' })) as Periods
+  const due = () => countDue(payload.db.drizzle, 'fileLog', new Date(), periods)
+  const n = await due() // the number an Admin is shown; other test files may have left some
+  expect(n).toBeGreaterThanOrEqual(3)
+  const listed = await listDue(payload.db.drizzle, 'fileLog', new Date(), periods)
+  expect([listed.ids.length, listed.counts.fileLog?.found]).toEqual([n, n])
+  await payload.jobs.queue({ task: 'clear-old-logs', input: {} })
   await payload.jobs.run()
-  expect(res.id).toBeTruthy()
-  expect((await q('SELECT action, at > now() - interval \'1 year\' AS recent FROM document_access_log WHERE document_id = $1 ORDER BY id', [doc]))).toEqual([
-    { action: 'delete', recent: true },
-    { action: 'view', recent: false },
-  ])
-  await q('DELETE FROM document_access_log WHERE document_id = $1', [doc])
+  expect(await due()).toBe(0)
+  expect(await log(longGone)).toEqual([])
+  expect(await log(justGone)).toEqual(['view', 'delete'])
+  expect(await log(there)).toEqual(['upload'])
+  await q('DELETE FROM document_access_log WHERE document_id = ANY($1)', [[justGone, there]])
 })

@@ -25,8 +25,7 @@ const write = async (req: PayloadRequest, query: ReturnType<typeof sql>): Promis
 
 export const signInLog = ({ table, column }: Login) => {
   const beforeOperation: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
-    // Asking a signed-in person for their password again is not a sign-in (src/accounts/endpoints.ts).
-    if (operation !== 'login' || req.context.passwordCheckOnly) return args
+    if (operation !== 'login') return args
     const { email } = (args as { data: { email?: unknown } }).data
     const known = typeof email === 'string' ? email.toLowerCase().trim() : null
     const [row] = await write(

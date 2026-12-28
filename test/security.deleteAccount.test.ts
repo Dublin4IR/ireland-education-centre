@@ -6,6 +6,7 @@ import { applicant, offering, whileHeld } from './applications.helpers'
 import { publish } from './facts.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { newSlot } from './portal.helpers'
+import { during, watchHash } from './signIn.helpers'
 // After the helpers: they load the app's config first.
 import { deletePerson } from '../src/accounts/deletePerson'
 
@@ -76,19 +77,14 @@ describe('delete my account', () => {
     expect(await payload.db.pool.query('SELECT 1 FROM accounts WHERE id = $1', [company.id]).then((r) => r.rowCount)).toBe(0)
   })
 
-  it('an old password cannot delete the account when a reset lands right after the check', async () => {
+  it('an old password cannot delete the account when a reset lands during the check', async () => {
     const s = await signedIn(payload)
     const token = await payload.forgotPassword({ collection: 'accounts', data: { email: s.email }, disableEmail: true })
-    const real = payload.login
-    const spy = vi.spyOn(payload, 'login').mockImplementation((async (args: Parameters<typeof real>[0]) => {
-      try {
-        return await real.call(payload, args)
-      } finally {
-        await api('POST', '/accounts/reset-password', { token, password: NEW_PASSWORD })
-      }
-    }) as typeof real)
-    expect((await s.post('/accounts/delete', { currentPassword: PASSWORD })).status).toBe(409)
-    spy.mockRestore()
+    const [{ salt }] = await q('SELECT salt FROM accounts WHERE id = $1', [s.id])
+    const race = during(salt, () => api('POST', '/accounts/reset-password', { token, password: NEW_PASSWORD }))
+    expect([400, 409]).toContain((await s.post('/accounts/delete', { currentPassword: PASSWORD })).status)
+    watchHash(undefined)
+    expect(race.ran, 'the race did not happen').toBe(true)
     expect((await signIn(s.email, NEW_PASSWORD)).status).toBe(200)
   })
 
@@ -119,17 +115,17 @@ describe('delete my account', () => {
       mail.length = 0
       const state = async () => ({
         applications: await q('SELECT id, outcome, student_id FROM applications WHERE id = ANY($1)', [[sent, draft]]),
-        slot: (await q('SELECT booked_by_id, booked_at IS NOT NULL AS booked FROM consultation_slots WHERE id = $1', [slot]))[0],
+        slot: (await q('SELECT booked_by_id, booked_at IS NOT NULL AS booked, cancelled_at IS NOT NULL AS withdrawn FROM consultation_slots WHERE id = $1', [slot]))[0],
         messages: await q('SELECT 1 FROM messages WHERE body = $1', [`Private words of ${s.id}`]),
       })
       return { s, adviser, sent, draft, slot, state }
     }
 
-    it('closes the one, frees the other, and tells each person once', async () => {
+    it('closes the one, withdraws the other, and tells each person once', async () => {
       const { s, adviser, sent, state } = await everything()
       expect((await s.post('/accounts/delete', { currentPassword: PASSWORD })).status).toBe(200)
       await settle()
-      expect(await state()).toEqual({ applications: [{ id: sent, outcome: 'withdrawn', student_id: null }], slot: { booked_by_id: null, booked: false }, messages: [] })
+      expect(await state()).toEqual({ applications: [{ id: sent, outcome: 'withdrawn', student_id: null }], slot: { booked_by_id: null, booked: true, withdrawn: true }, messages: [] })
       expect(mail.map((m) => [m.to, m.subject]).sort()).toEqual([[adviser.email, 'Consultation cancelled'], [s.email, 'Your account was deleted']].sort())
       const { html } = mail.find((m) => m.to === s.email)!
       for (const part of ['bookings and messages', 'applications you had not sent', 'we keep a short record']) expect(html).toContain(part)
@@ -138,7 +134,7 @@ describe('delete my account', () => {
     it('is all or nothing: when the last step fails, all of it is still there and nobody is told', async () => {
       const { s, state } = await everything()
       const before = await state()
-      expect(before).toMatchObject({ applications: [{ student_id: s.id }, { student_id: s.id }], slot: { booked_by_id: s.id, booked: true }, messages: [{}] })
+      expect(before).toMatchObject({ applications: [{ student_id: s.id }, { student_id: s.id }], slot: { booked_by_id: s.id, booked: true, withdrawn: false }, messages: [{}] })
       const { drizzle } = payload.db
       const real = drizzle.transaction.bind(drizzle)
       const spy = vi.spyOn(drizzle, 'transaction').mockImplementationOnce(((work: (tx: unknown) => Promise<unknown>) =>
@@ -175,7 +171,7 @@ describe('delete my account', () => {
         expect(deleted).toBe(true)
         expect(others.map((r) => r.status).filter((code) => code >= 500)).toEqual([])
         expect(await q('SELECT 1 FROM applications WHERE student_email = $1 AND closed_at IS NULL', [s.email])).toEqual([])
-        expect(await q('SELECT booked_by_id, booked_at FROM consultation_slots WHERE adviser_id = $1 AND booked_at IS NOT NULL', [adviser.id])).toEqual([])
+        expect(await q('SELECT booked_by_id, booked_at FROM consultation_slots WHERE adviser_id = $1 AND (booked_by_id IS NOT NULL OR (booked_at IS NOT NULL AND cancelled_at IS NULL))', [adviser.id])).toEqual([])
       }
     })
   })

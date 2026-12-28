@@ -3,13 +3,13 @@ import type { Payload } from 'payload'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { signedIn } from './accountItems.helpers'
-import { api, fakeMail, newAccount, settle, waiting } from './accounts.helpers'
+import { api, PASSWORD, fakeMail, newAccount, settle, waiting } from './accounts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
 import { MEET, newSlot, staffMember, students } from './portal.helpers'
 // After the helpers: they load the app's config, which the mock of next/headers below needs first.
 import { deletePerson } from '../src/accounts/deletePerson'
 import { ConsultationsView } from '../src/components/ConsultationsView'
-import { bookSlot, cancelBooking } from '../src/consultations/slots'
+import { bookSlot, cancelBooking, giveSlot } from '../src/consultations/slots'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
@@ -40,8 +40,11 @@ beforeEach(async () => {
 })
 const q = async (text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows
 const slotRow = async (id: string) => (await q('SELECT * FROM consultation_slots WHERE id = $1', [id]))[0]
+const WITHDRAWN = { booked_by_id: null, booked_by_staff_id: null, booked_at: expect.any(Date), cancelled_at: expect.any(Date) }
 const sent = () => mail.map((m) => [m.to, m.subject]).sort()
-const BLOCK = { date: '2035-03-25', start: '10:00', end: '11:40', meetLink: `${MEET}?authuser=1` } // the day the clocks change
+const OWN = 'https://meet.google.com/own-bloc-kxy' // never on a time that was booked and cancelled
+const NEW = () => `https://meet.google.com/new-${crypto.randomUUID()}`
+const BLOCK = { date: '2035-03-25', start: '10:00', end: '11:40', meetLink: `${OWN}?authuser=1` } // the day the clocks change
 
 describe('opening a block', () => {
   it('makes one slot per 30 minutes for the signed-in Adviser, whatever else the body says', async () => {
@@ -49,7 +52,7 @@ describe('opening a block', () => {
     expect(res).toEqual({ status: 200, body: { message: '3 times opened.' } })
     const rows = await q('SELECT starts_at, length_minutes::int, meet_link, booked_by_id, booked_by_staff_id, cancelled_at FROM consultation_slots WHERE adviser_id = $1 ORDER BY starts_at', [adviser.id])
     expect(rows.map((r) => r.starts_at.toISOString())).toEqual(['2035-03-25T09:00:00.000Z', '2035-03-25T09:30:00.000Z', '2035-03-25T10:00:00.000Z'])
-    expect(rows[0]).toMatchObject({ length_minutes: 30, meet_link: MEET, booked_by_id: null, booked_by_staff_id: null, cancelled_at: null })
+    expect(rows[0]).toMatchObject({ length_minutes: 30, meet_link: OWN, booked_by_id: null, booked_by_staff_id: null, cancelled_at: null })
     expect(await q('SELECT 1 FROM consultation_slots WHERE adviser_id = $1', [admin.id])).toEqual([])
   })
 
@@ -71,7 +74,7 @@ describe('opening a block', () => {
     expect(await q('SELECT 1 FROM consultation_slots WHERE adviser_id = $1', [adviser.id])).toHaveLength(3)
   })
 
-  it('a withdrawn time can be opened again', async () => {
+  it('a withdrawn time that nobody had booked can be opened again with the same link', async () => {
     await adviser.post('/consultation-slots/open', BLOCK)
     for (const { id } of await q('SELECT id FROM consultation_slots WHERE adviser_id = $1', [adviser.id])) expect((await adviser.post('/consultation-slots/withdraw', { slot: id })).status).toBe(200)
     expect((await adviser.post('/consultation-slots/open', BLOCK)).status).toBe(200)
@@ -79,7 +82,7 @@ describe('opening a block', () => {
 })
 
 describe('booking and cancelling', () => {
-  it('books, shows the link to the student, emails both the time without the link, and cancelling frees the slot', async () => {
+  it('books, shows the link to the student, emails both the time without the link, and cancelling withdraws the time', async () => {
     const [s, next] = await students(payload, 2)
     const slot = await newSlot(payload, adviser.id)
     const mine = async (who = s) => (await api('GET', '/consultation-slots/mine', undefined, { cookie: who.cookie })).json.bookings
@@ -103,11 +106,16 @@ describe('booking and cancelling', () => {
     expect((await next.post('/consultation-slots/cancel', { slot })).status).toBe(409) // not theirs
     expect((await s.post('/consultation-slots/cancel', { slot })).status).toBe(200)
     expect((await s.post('/consultation-slots/cancel', { slot })).status).toBe(409)
-    expect(await slotRow(slot)).toMatchObject({ booked_by_id: null, booked_at: null, cancelled_at: null })
+    expect(await slotRow(slot)).toMatchObject(WITHDRAWN)
     await settle()
     expect(sent()).toEqual([[adviser.email, 'Consultation cancelled'], [s.email, 'Consultation cancelled']].sort())
+    const told = mail.find((m) => m.to === adviser.email)!.html
+    expect(told).toContain('open it again with a new Google Meet link')
+    expect(told).not.toMatch(/free again|meet\.google\.com/)
     expect(await mine()).toEqual([])
-    expect((await next.post('/consultation-slots/book', { slot })).status).toBe(200)
+    expect(await free()).toBe(false)
+    for (const who of [next, s]) expect((await who.post('/consultation-slots/book', { slot })).status).toBe(409)
+    expect((await adviser.post('/consultation-slots/book-for', { slot, email: next.email })).status).toBe(409)
   })
 
   it('20 students on one slot at once: exactly one wins', async () => {
@@ -180,12 +188,15 @@ describe('booking and cancelling', () => {
 
   it('stops after 5 bookings an hour, at most 20 emails, and never refuses to cancel a real booking', async () => {
     const [s] = await students(payload, 1)
-    const slot = await newSlot(payload, adviser.id)
+    let slot = await newSlot(payload, adviser.id)
     const status = async (action: 'book' | 'cancel') => (await s.post(`/consultation-slots/${action}`, { slot })).status
     for (let i = 0; i < 5; i++) {
       for (let j = 0; j < 10 && i === 4; j++) expect(await status('cancel')).toBe(409) // nothing to cancel: these must not count either
       expect(await status('book')).toBe(200)
-      if (i < 4) expect(await status('cancel')).toBe(200)
+      if (i < 4) {
+        expect(await status('cancel')).toBe(200)
+        slot = await newSlot(payload, adviser.id)
+      }
     }
     expect(await status('book')).toBe(429)
     expect(await status('cancel')).toBe(200)
@@ -199,8 +210,8 @@ describe('staff book and cancel for a student', () => {
   it('by email or by id, in any Adviser\'s time: both get an email that fits, and the student has it like their own', async () => {
     const [s] = await students(payload, 1)
     const helper = await staffMember(payload, 'adviser')
-    const slot = await newSlot(payload, adviser.id)
     for (const [by, whom] of [[helper, { email: ` ${s.email.toUpperCase()} ` }], [admin, { student: s.id }]] as const) {
+      const slot = await newSlot(payload, adviser.id)
       mail.length = 0
       expect((await by.post('/consultation-slots/book-for', { slot, ...whom })).status).toBe(200)
       expect((await slotRow(slot)).booked_by_id).toBe(s.id)
@@ -213,19 +224,19 @@ describe('staff book and cancel for a student', () => {
 
       mail.length = 0
       expect((await by.post('/consultation-slots/cancel-for', { slot, student: s.id })).status).toBe(200)
-      expect(await slotRow(slot)).toMatchObject({ booked_by_id: null, booked_at: null, cancelled_at: null })
+      expect(await slotRow(slot)).toMatchObject(WITHDRAWN)
       await settle()
       expect(sent()).toEqual([[adviser.email, 'Consultation cancelled'], [s.email, 'Consultation cancelled']].sort())
       expect(mail.find((m) => m.to === s.email)!.html).toContain('We cancelled your consultation')
       expect(mail.map((m) => m.html).join()).not.toMatch(/You cancelled|The student cancelled|meet\.google/)
     }
-    expect((await s.post('/consultation-slots/book', { slot })).status).toBe(200) // free again, and staff did not use up the student's tries
+    expect((await s.post('/consultation-slots/book', { slot: await newSlot(payload, adviser.id) })).status).toBe(200) // staff did not use up the student's tries
   })
 
-  it('records which staff member booked, and forgets it when the time is free again (D-208)', async () => {
+  it('records which staff member booked, and forgets it when the booking is cancelled (D-208)', async () => {
     const [s] = await students(payload, 1)
     const helper = await staffMember(payload, 'adviser')
-    const slot = await newSlot(payload, adviser.id)
+    let slot = await newSlot(payload, adviser.id)
     const by = async () => (await slotRow(slot)).booked_by_staff_id
     const forge = { bookedByStaff: admin.id, booked_by_staff_id: admin.id, staff: admin.id }
     const bookFor = () => helper.post('/consultation-slots/book-for', { slot, student: s.id, ...forge })
@@ -236,18 +247,21 @@ describe('staff book and cancel for a student', () => {
     for (const { text } of own) expect(text).not.toMatch(new RegExp(`${helper.id}|[sS]taff`))
 
     const other = await newStaff(payload, 'adviser')
-    expect((await admin.post('/consultation-slots/reassign', { slot, adviser: other.id })).status).toBe(200)
+    expect((await admin.post('/consultation-slots/reassign', { slot, adviser: other.id, meetLink: NEW() })).status).toBe(200)
     expect(await by()).toBe(helper.id)
 
     expect((await s.post('/consultation-slots/cancel', { slot })).status).toBe(200)
     expect(await by()).toBeNull()
+    slot = await newSlot(payload, other.id)
     expect((await s.post('/consultation-slots/book', { slot, ...forge })).status).toBe(200)
     expect(await by()).toBeNull() // the student did it
 
     expect((await helper.post('/consultation-slots/cancel-for', { slot, student: s.id })).status).toBe(200)
+    slot = await newSlot(payload, other.id)
     expect((await bookFor()).status).toBe(200)
     expect((await helper.post('/consultation-slots/cancel-for', { slot, student: s.id })).status).toBe(200)
     expect(await by()).toBeNull()
+    slot = await newSlot(payload, other.id)
     expect((await bookFor()).status).toBe(200)
     const past = await newSlot(payload, adviser.id, `now() - interval '10 minutes'`, s.id) // still running
     await q('UPDATE consultation_slots SET booked_by_staff_id = $2 WHERE id = $1', [past, helper.id])
@@ -346,6 +360,7 @@ describe('withdrawing and giving to another Adviser', () => {
     expect((await admin.post('/consultation-slots/withdraw', { slot })).status).toBe(200)
     await settle()
     expect(sent()).toEqual([[adviser.email, 'Consultation cancelled by us'], [s.email, 'Consultation cancelled by us']].sort())
+    for (const m of mail) expect(String(m.html).includes('with a new Google Meet link'), String(m.to)).toBe(m.to === adviser.email)
     const started = await newSlot(payload, adviser.id, `now() - interval '1 minute'`)
     expect((await adviser.post('/consultation-slots/withdraw', { slot: started })).status).toBe(409)
   })
@@ -381,14 +396,294 @@ describe('withdrawing and giving to another Adviser', () => {
     expect(await give({ adviser: crypto.randomUUID() })).toBe(400)
     expect(await give({ adviser: other.id, meetLink: 'https://evil.test.invalid' })).toBe(400)
     const clash = await newSlot(payload, other.id, `'2035-05-02T11:45:00Z'`)
-    expect(await give({ adviser: other.id })).toBe(409)
+    expect(await give({ adviser: other.id, meetLink: NEW() })).toBe(409)
     await q('DELETE FROM consultation_slots WHERE id = $1', [clash])
     expect(await give({ adviser: other.id, meetLink: 'https://meet.google.com/new-link-xyz' })).toBe(200)
     expect(await slotRow(slot)).toMatchObject({ adviser_id: other.id, booked_by_id: s.id, meet_link: 'https://meet.google.com/new-link-xyz' })
     await settle()
-    expect(sent()).toEqual([[other.email, 'Consultation booked']])
+    expect(sent()).toEqual([[other.email, 'Consultation booked'], [s.email, 'Your consultation has changed']].sort())
     expect(await give({ adviser: other.id, meetLink: '' })).toBe(200) // an empty field keeps the link
     expect((await slotRow(slot)).meet_link).toBe('https://meet.google.com/new-link-xyz')
+  })
+})
+
+describe('a Meet link that a student has had (M2, M3, M6)', () => {
+  const day = (n: number) => `now() + interval '${n} days'`
+  const cancelled = async (link: string, by = adviser) => {
+    const [s] = await students(payload, 1)
+    const slot = await newSlot(payload, by.id, undefined, s.id, link)
+    expect((await s.post('/consultation-slots/cancel', { slot })).status).toBe(200)
+  }
+  const message = (res: { body: { errors?: { message: string }[] } }) => res.body.errors?.[0].message
+
+  it('is not opened again, whoever cancelled, whosever time it was, and however the link is typed', async () => {
+    const [byStudent, byStaff, byAdviser, byDelete] = [1, 2, 3, 4].map((n) => `https://meet.google.com/abc-${n}efg-${crypto.randomUUID().slice(0, 8)}`)
+    await cancelled(byStudent)
+    const [a, b, c] = await students(payload, 3)
+    const slots = [await newSlot(payload, adviser.id, day(2), a.id, byStaff), await newSlot(payload, adviser.id, day(3), b.id, byAdviser), await newSlot(payload, adviser.id, day(4), c.id, byDelete)]
+    expect((await admin.post('/consultation-slots/cancel-for', { slot: slots[0], student: a.id })).status).toBe(200)
+    expect((await adviser.post('/consultation-slots/withdraw', { slot: slots[1] })).status).toBe(200)
+    expect(await deletePerson(payload, c.id)).toBe(true)
+    for (const by of [adviser, admin]) {
+      for (const link of [byStudent, byStaff, byAdviser, byDelete, `${byStudent}?authuser=1#x`, ` ${byStudent.replace('abc-', 'ABC-')} `, `https://meet.google.com/${byStudent.slice(24).replaceAll('-', '')}`]) {
+        const res = await by.post('/consultation-slots/open', { ...BLOCK, meetLink: link })
+        expect(res.status, link).toBe(400)
+        expect(message(res)).toContain('new Google Meet link')
+      }
+      expect(await q('SELECT 1 FROM consultation_slots WHERE adviser_id = $1 AND cancelled_at IS NULL', [by.id])).toEqual([])
+      expect((await by.post('/consultation-slots/open', { ...BLOCK, meetLink: NEW() })).status).toBe(200)
+    }
+  })
+
+  it('stays refused after its Adviser has left', async () => {
+    const link = NEW()
+    await cancelled(link)
+    expect((await admin.browser.send('PATCH', `/users/${adviser.id}`, { deactivatedAt: '2001-01-01T00:00:00.000Z' })).status).toBe(200)
+    expect((await admin.post('/consultation-slots/open', { ...BLOCK, meetLink: link })).status).toBe(400)
+  })
+
+  it('the same moment can be opened again with a new link', async () => {
+    const [s] = await students(payload, 1)
+    expect((await adviser.post('/consultation-slots/open', BLOCK)).status).toBe(200)
+    const [{ id: slot }] = await q('SELECT id FROM consultation_slots WHERE adviser_id = $1 ORDER BY starts_at LIMIT 1', [adviser.id])
+    await s.post('/consultation-slots/book', { slot })
+    await s.post('/consultation-slots/cancel', { slot })
+    expect((await adviser.post('/consultation-slots/open', { ...BLOCK, end: '10:30', meetLink: NEW() })).status).toBe(200)
+    await q('DELETE FROM consultation_slots WHERE adviser_id = $1', [adviser.id]) // OWN stays unused for the other tests
+  })
+
+  it('another Adviser needs a new one: none, the present one or a used one changes nothing and tells nobody', async () => {
+    const [s] = await students(payload, 1)
+    const other = await newStaff(payload, 'adviser')
+    const [present, used] = [NEW(), NEW()]
+    await cancelled(used)
+    await settle()
+    mail.length = 0
+    const slot = await newSlot(payload, adviser.id, day(2), s.id, present)
+    const before = await slotRow(slot)
+    const give = (body: object) => admin.post('/consultation-slots/reassign', { slot, adviser: other.id, ...body })
+    for (const body of [{}, { meetLink: '' }, { meetLink: null }, { meetLink: present }, { meetLink: `${present}?a=1` }, { meetLink: present.replace('/new', '/NEW') }, { meetLink: used }, { meetLink: [NEW()] }]) {
+      expect((await give(body)).status, JSON.stringify(body)).toBe(400)
+    }
+    expect(await slotRow(slot)).toEqual(before)
+    await settle()
+    expect(mail).toEqual([])
+    expect((await give({ adviser: adviser.id, meetLink: used })).status).toBe(400) // not for the same Adviser either
+    expect(await slotRow(slot)).toEqual(before)
+  })
+
+  it('the student is told when the Adviser or the link changes, and only then, without the link or a name (M4)', async () => {
+    const [s] = await students(payload, 1)
+    const name = `Other ${crypto.randomUUID().slice(0, 8)}`
+    const other = await newStaff(payload, 'adviser')
+    await q('UPDATE users SET name = $2 WHERE id = $1', [other.id, name])
+    const slot = await newSlot(payload, adviser.id, day(2), s.id, NEW())
+    const link = NEW()
+    const give = async (body: object, id = slot) => {
+      mail.length = 0
+      expect((await admin.post('/consultation-slots/reassign', { slot: id, ...body })).status).toBe(200)
+      expect(mail).toEqual([]) // only once the answer is out
+      await settle()
+      return sent()
+    }
+    const toStudent = [s.email, 'Your consultation has changed']
+    expect(await give({ adviser: adviser.id, meetLink: link })).toEqual([toStudent])
+    expect(mail[0].html).toMatch(/\(the time in Dublin\)/)
+    expect(mail[0].html).toContain('/account/sign-in')
+    expect(await give({ adviser: adviser.id })).toEqual([])
+    expect(await give({ adviser: adviser.id, meetLink: link })).toEqual([])
+    expect(await give({ adviser: other.id, meetLink: NEW() })).toEqual([toStudent, [other.email, 'Consultation booked']].sort())
+    expect(mail.map((m) => m.html).join()).not.toContain('meet.google')
+    expect(mail.find((m) => m.to === s.email)!.html).not.toMatch(new RegExp(`${name}|${other.email}|${adviser.email}`))
+    expect(await give({ adviser: other.id, meetLink: NEW() }, await newSlot(payload, adviser.id, day(5)))).toEqual([]) // nobody booked it
+  })
+
+  it('two Admins giving one time away with one link at once: the second is refused', async () => {
+    const boss = await staffMember(payload, 'admin')
+    for (let i = 0; i < 4; i++) {
+      const [slot, link] = [await newSlot(payload, adviser.id, day(2 + i)), NEW()]
+      const targets = [await newStaff(payload, 'adviser'), await newStaff(payload, 'adviser')]
+      const answers = await Promise.all([admin, boss].map((by, n) => by.post('/consultation-slots/reassign', { slot, adviser: targets[n].id, meetLink: link })))
+      expect(answers.map((a) => a.status).sort()).toEqual([200, 400])
+      expect(await slotRow(slot)).toMatchObject({ adviser_id: targets[answers.findIndex((a) => a.status === 200)].id, meet_link: link })
+    }
+  })
+
+  it('a cancellation and an opening with its link at once: both end cleanly, and from then on the link is refused', async () => {
+    for (let i = 0; i < 4; i++) {
+      const [s] = await students(payload, 1)
+      const link = NEW()
+      const slot = await newSlot(payload, adviser.id, day(2), s.id, link)
+      const open = (start: string, end: string) => admin.post('/consultation-slots/open', { date: `2035-04-1${i}`, start, end, meetLink: link })
+      const [cancel, opened] = await Promise.all([s.post('/consultation-slots/cancel', { slot }), open('10:00', '10:30')])
+      expect(cancel.status).toBe(200)
+      expect([200, 400]).toContain(opened.status)
+      expect((await open('12:00', '12:30')).status).toBe(400)
+    }
+  })
+
+  const closed = (link: string) => q('SELECT * FROM consultation_slots WHERE meet_link = $1 AND cancelled_at IS NOT NULL', [link])
+  const give = async (slot: string, to: string, meetLink: string) => (await admin.post('/consultation-slots/reassign', { slot, adviser: to, meetLink })).status
+  const openWith = async (by: typeof adviser, meetLink: string, date = '2035-06-04') => (await by.post('/consultation-slots/open', { date, start: '10:00', end: '10:30', meetLink })).status
+
+  it.each(['another Adviser', 'the same Adviser'])('a booked time that goes to %s with a new link: the old link is refused for everybody from then on', async (to) => {
+    const [s] = await students(payload, 1)
+    const other = await staffMember(payload, 'adviser')
+    const [old, fresh] = [NEW(), NEW()]
+    const slot = await newSlot(payload, adviser.id, day(2), s.id, old)
+    const target = to === 'another Adviser' ? other.id : adviser.id
+    expect(await give(slot, target, fresh)).toBe(200)
+    const [free, booked] = [await newSlot(payload, adviser.id, day(3), null, NEW()), await newSlot(payload, other.id, day(4), (await students(payload, 1))[0].id, NEW())]
+    const refused = async (openers: (typeof adviser)[]) => {
+      for (const by of openers) expect(await openWith(by, old)).toBe(400)
+      for (const id of [slot, booked]) for (const person of [admin, other]) expect(await give(id, person.id, old)).toBe(400)
+    }
+    await refused([adviser, other, admin])
+    expect(await give(free, other.id, old)).toBe(400)
+    // The Adviser who had it leaves: their free times go, the memory of the link stays.
+    if (target === adviser.id) expect(await give(slot, other.id, NEW())).toBe(200)
+    expect((await admin.browser.send('PATCH', `/users/${adviser.id}`, { deactivatedAt: '2001-01-01T00:00:00.000Z' })).status).toBe(200)
+    expect(await slotRow(free)).toBeUndefined()
+    await refused([other, admin])
+  })
+
+  it('a time nobody booked, or one that keeps its link, leaves no closed row, and the old link of the first works again', async () => {
+    const [s] = await students(payload, 1)
+    const other = await newStaff(payload, 'adviser')
+    const [old, kept] = [NEW(), NEW()]
+    expect(await give(await newSlot(payload, adviser.id, day(2), null, old), other.id, NEW())).toBe(200)
+    expect(await give(await newSlot(payload, adviser.id, day(3), s.id, kept), adviser.id, kept)).toBe(200)
+    for (const link of [old, kept]) expect(await closed(link)).toEqual([])
+    expect(await openWith(adviser, old)).toBe(200)
+  })
+
+  it('is refused from the start of a meeting with it, also after the student and the Adviser have left; times already open keep it', async () => {
+    const [s, later] = await students(payload, 2)
+    const other = await staffMember(payload, 'adviser')
+    const [link, unused] = [NEW(), NEW()]
+    const slot = await newSlot(payload, adviser.id, day(1), s.id, link)
+    const booked = await newSlot(payload, other.id, day(2), (await students(payload, 1))[0].id, NEW())
+    await newSlot(payload, adviser.id, day(-3), null, unused)
+    expect(await openWith(adviser, link)).toBe(200) // the meeting is still to come
+    const [{ id: open }] = await q(`SELECT id FROM consultation_slots WHERE adviser_id = $1 AND starts_at > now() + interval '1 year'`, [adviser.id])
+
+    const refused = async (openers: (typeof adviser)[]) => {
+      for (const by of openers) {
+        for (const typed of [link, `${link.replace('/new', '/NEW')}?authuser=1`]) {
+          const res = await by.post('/consultation-slots/open', { ...BLOCK, meetLink: typed })
+          expect([res.status, message(res)]).toEqual([400, expect.stringContaining('earlier meeting')])
+        }
+      }
+      for (const person of [other, admin]) expect(await give(booked, person.id, link)).toBe(400)
+    }
+    for (const start of ["now() - interval '1 minute'", day(-365)]) {
+      await q(`UPDATE consultation_slots SET starts_at = ${start} WHERE id = $1`, [slot])
+      await refused([adviser, other, admin])
+    }
+    // The rest of its block goes on (D-196): it can be booked, and saved again with the link it has.
+    expect((await later.post('/consultation-slots/book', { slot: open })).status).toBe(200)
+    expect(await give(open, adviser.id, link)).toBe(200)
+    expect(await openWith(adviser, unused, '2035-06-05')).toBe(200) // that time went by with no student
+
+    expect(await deletePerson(payload, s.id)).toBe(true)
+    expect(await give(open, other.id, NEW())).toBe(200)
+    await q('DELETE FROM consultation_slots WHERE meet_link = $1 AND id <> $2', [link, slot]) // the closed row of the line above: only the past meeting is left
+    expect((await admin.browser.send('PATCH', `/users/${adviser.id}`, { deactivatedAt: '2001-01-01T00:00:00.000Z' })).status).toBe(200)
+    await refused([other, admin])
+  })
+
+  it('a refused or failed change leaves no closed row', async () => {
+    const [s] = await students(payload, 1)
+    const other = await newStaff(payload, 'adviser')
+    const old = NEW()
+    const slot = await newSlot(payload, adviser.id, `'2035-06-05T12:00:00Z'`, s.id, old)
+    const before = await slotRow(slot)
+    await newSlot(payload, other.id, `'2035-06-05T12:15:00Z'`)
+    expect(await give(slot, other.id, NEW())).toBe(409) // overlaps
+    expect(await give(slot, other.id, old)).toBe(400)
+    expect(await give(slot, crypto.randomUUID(), NEW())).toBe(400)
+    expect(await closed(old)).toEqual([])
+    // The last step fails: all of it is undone.
+    const late = payload.db.drizzle.transaction(async (tx) => {
+      await giveSlot(tx, slot, adviser.id, NEW())
+      expect((await tx.execute(sql`SELECT 1 FROM consultation_slots WHERE meet_link = ${old} AND cancelled_at IS NOT NULL`)).rowCount).toBe(1)
+      throw new Error('late')
+    })
+    await expect(late).rejects.toThrow('late')
+    expect(await closed(old)).toEqual([])
+    expect(await slotRow(slot)).toEqual(before)
+  })
+
+  it('two Advisers swap their booked times at the same moment: both changes work', async () => {
+    const other = await staffMember(payload, 'adviser')
+    for (let i = 0; i < 5; i++) {
+      const [s, t] = await students(payload, 2)
+      const [mine, theirs] = [await newSlot(payload, adviser.id, day(2 + i), s.id, NEW()), await newSlot(payload, other.id, day(20 + i), t.id, NEW())]
+      expect(await Promise.all([give(mine, other.id, NEW()), give(theirs, adviser.id, NEW())])).toEqual([200, 200])
+    }
+  })
+
+  // Somebody who changes that person holds this lock, and may be waiting for the time itself.
+  it('a booked time is given away without a lock on the Adviser who had it', async () => {
+    const [s] = await students(payload, 1)
+    const other = await newStaff(payload, 'adviser')
+    const slot = await newSlot(payload, adviser.id, day(2), s.id, NEW())
+    await payload.db.drizzle.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM users WHERE id = ${adviser.id} FOR UPDATE`)
+      expect(await Promise.race([give(slot, other.id, NEW()), new Promise((done) => setTimeout(done, 3000, 'it waits'))])).toBe(200)
+    })
+  })
+
+  it('two changes of one booked time at once: every link the student had is remembered once, the present one is not', async () => {
+    for (let i = 0; i < 4; i++) {
+      const [s] = await students(payload, 1)
+      const [old, ...links] = [NEW(), NEW(), NEW()]
+      const targets = [await newStaff(payload, 'adviser'), await newStaff(payload, 'adviser')]
+      const slot = await newSlot(payload, adviser.id, day(2 + i), s.id, old)
+      expect(await Promise.all(links.map((link, n) => give(slot, targets[n].id, link)))).toEqual([200, 200])
+      const now = await slotRow(slot)
+      const last = links.indexOf(now.meet_link)
+      expect(now.adviser_id).toBe(targets[last].id)
+      expect(await closed(old)).toHaveLength(1)
+      expect(await closed(links[1 - last])).toHaveLength(1)
+      expect(await closed(links[last])).toEqual([])
+    }
+  })
+
+  it('the booked times of one block are given away one after another with one new link', async () => {
+    const other = await newStaff(payload, 'adviser')
+    const [old, fresh] = [NEW(), NEW()]
+    const slots = []
+    for (const [i, s] of (await students(payload, 3)).entries()) slots.push(await newSlot(payload, adviser.id, `'2035-06-06T1${i}:00:00Z'`, s.id, old))
+    for (const slot of slots) expect(await give(slot, other.id, fresh)).toBe(200)
+    expect(await closed(old)).toHaveLength(3)
+  })
+
+  it('the closed row names nobody, is in no list, and leaves its moment open', async () => {
+    const [s] = await students(payload, 1)
+    const other = await newStaff(payload, 'adviser')
+    const [old, fresh] = [NEW(), NEW()]
+    const slot = await newSlot(payload, adviser.id, `'2035-06-04T09:00:00Z'`, s.id, old) // 10:00 in Dublin
+    await q('UPDATE consultation_slots SET booked_by_staff_id = $2 WHERE id = $1', [slot, admin.id])
+    const { booked_at } = await slotRow(slot)
+    expect(await give(slot, other.id, fresh)).toBe(200)
+    const [row] = await closed(old)
+    expect(row).toMatchObject({ ...WITHDRAWN, adviser_id: null, booked_at, length_minutes: '30', starts_at: new Date('2035-06-04T09:00:00Z') })
+    expect(JSON.stringify(row)).not.toMatch(new RegExp(`${s.id}|${admin.id}|${other.id}|${adviser.id}`))
+
+    const html = renderToStaticMarkup(await ConsultationsView({ payload, user: staff(admin.id, 'admin'), searchParams: {} } as never))
+    expect(html).toContain(fresh)
+    expect(html).not.toContain(old)
+    const get = async (path: string) => (await api('GET', path, undefined, { cookie: s.cookie })).text
+    expect(await get('/consultation-slots/mine')).toContain(fresh)
+    const exported = await s.post('/accounts/export', { format: 'json', currentPassword: PASSWORD })
+    expect(exported.json.consultations).toHaveLength(1)
+    for (const text of [await get('/consultation-slots/mine'), await get('/consultation-slots/free'), JSON.stringify(exported.json)]) {
+      expect(text).not.toContain(row.id)
+      expect(text).not.toContain(old)
+    }
+    expect((await s.post('/consultation-slots/book', { slot: row.id })).status).toBe(409)
+    expect(await openWith(adviser, NEW())).toBe(200) // the same moment
   })
 })
 
@@ -434,20 +729,22 @@ describe('staff who leave', () => {
 })
 
 describe('deleting an account', () => {
-  it('frees future bookings for others, tells the Adviser, and blanks past ones', async () => {
+  it('withdraws future bookings, tells the Adviser, and blanks past ones without withdrawing them', async () => {
     const [s, other] = await students(payload, 2)
     const future = await newSlot(payload, adviser.id, undefined, s.id)
     const withdrawn = await newSlot(payload, adviser.id, `now() + interval '2 days'`, s.id)
     const past = await newSlot(payload, adviser.id, `now() - interval '2 days'`, s.id)
     const theirs = await newSlot(payload, adviser.id, `now() + interval '3 days'`, other.id)
+    const pastByStaff = await newSlot(payload, adviser.id, `now() - interval '3 days'`, s.id)
+    await q('UPDATE consultation_slots SET booked_by_staff_id = $2 WHERE id = ANY($1)', [[future, withdrawn, pastByStaff], admin.id])
     await q('UPDATE consultation_slots SET cancelled_at = now() WHERE id = $1', [withdrawn])
     expect(await deletePerson(payload, s.id)).toBe(true)
     expect(sent()).toEqual([[adviser.email, 'Consultation cancelled']])
-    expect(await slotRow(future)).toMatchObject({ booked_by_id: null, booked_at: null, cancelled_at: null })
-    for (const id of [withdrawn, past]) expect((await slotRow(id)).booked_by_id).toBeNull()
+    for (const id of [future, withdrawn]) expect(await slotRow(id)).toMatchObject(WITHDRAWN)
+    for (const id of [past, pastByStaff]) expect(await slotRow(id)).toMatchObject({ ...WITHDRAWN, cancelled_at: null })
     expect((await slotRow(theirs)).booked_by_id).toBe(other.id)
     expect((await other.post('/consultation-slots/cancel', { slot: theirs })).status).toBe(200)
-    expect((await other.post('/consultation-slots/book', { slot: future })).status).toBe(200)
+    expect((await other.post('/consultation-slots/book', { slot: future })).status).toBe(409)
   })
 
   it('a failing email does not bring the account back or fail the delete', async () => {
@@ -462,6 +759,16 @@ describe('deleting an account', () => {
 })
 
 describe('the staff page', () => {
+  it('says that a cancelled time closes and needs a new link (M5)', async () => {
+    const [s] = await students(payload, 1)
+    await newSlot(payload, adviser.id, undefined, s.id)
+    const html = await page(staff(admin.id, 'admin'))
+    expect(html).toContain('open it again with a new Meet link')
+    expect(html).toContain('Make a new link for each block')
+    expect(html).toContain('New Google Meet link (always needed for another Adviser')
+    expect(html).not.toMatch(/frees the time|empty keeps the present one\)/)
+  })
+
   const page = async (user: unknown, searchParams: object = {}) => renderToStaticMarkup(await ConsultationsView({ payload, user, searchParams } as never))
 
   it('offers booking for a student where it can work, and for one already chosen in a thread', async () => {

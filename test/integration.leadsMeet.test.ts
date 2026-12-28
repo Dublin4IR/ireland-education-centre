@@ -95,12 +95,13 @@ describe('the privacy tool for an address that also has an account with applicat
   })
 
   it('deleting the account removes the leads with its applications, booking and messages, in one go', async () => {
-    const { s, sent, rest } = await everything()
+    const { s, sent, slot, rest } = await everything()
     expect((await s.post('/accounts/delete', { currentPassword: PASSWORD })).status).toBe(200)
     await settle()
     expect(await quotesOf(payload, s.email)).toEqual([])
     expect(await signupsOf(payload, s.email)).toEqual([])
     expect(await rest()).toEqual({ account: 0, applications: 0, slot: null, messages: 0 })
+    expect(await q(payload, 'SELECT cancelled_at IS NOT NULL AS withdrawn, booked_at IS NOT NULL AS had_link FROM consultation_slots WHERE id = $1', [slot])).toEqual([{ withdrawn: true, had_link: true }])
     // The sent application stays as a short closed record without the student and without answers (doc 07 7.2).
     expect(await q(payload, 'SELECT outcome, student_id, answers FROM applications WHERE id = $1', [sent])).toEqual([{ outcome: 'withdrawn', student_id: null, answers: null }])
   })

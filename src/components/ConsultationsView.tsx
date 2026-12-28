@@ -9,10 +9,10 @@ import { ActionForm } from './ActionForm'
 const TEXT = {
   title: 'Consultations',
   open: 'Open a block of time',
-  openHelp: 'Irish time. The block is cut into 30-minute times, and all of them share the link, so let students in one by one.',
+  openHelp: 'Irish time. The block is cut into 30-minute times, and all of them share the link, so let students in one by one. Make a new link for each block: one that a student had for an earlier meeting, or for a booking that was cancelled or changed, is refused.',
   upcoming: 'Upcoming times',
   upcomingHelp:
-    'Everyone sees every booking, and can book or cancel for a student who asks. A Meet link shows only to its own Adviser and to Admins. "Cancel for the student" frees the time for others; "Withdraw" takes it away.',
+    'Everyone sees every booking, and can book or cancel for a student who asks. A Meet link shows only to its own Adviser and to Admins. A cancelled or withdrawn time is closed. If a student had booked it, open it again with a new Meet link.',
   bookingFor: 'Booking for',
   stopBooking: 'Stop booking for this student',
   bookThis: 'Book for this student',
@@ -20,7 +20,7 @@ const TEXT = {
   book: 'Book',
   email: 'Email address of the student account',
   cancelFor: 'Cancel for the student',
-  askCancel: 'The student and the Adviser will be emailed. Cancel this booking?',
+  askCancel: 'The student and the Adviser will be emailed, and the time is closed. Cancel this booking?',
   booked: 'Booked',
   noneBooked: 'Nothing is booked.',
   freeTimes: 'Free',
@@ -41,7 +41,7 @@ const TEXT = {
   askFree: 'Withdraw this time?',
   give: 'Give to another Adviser',
   change: 'Change',
-  newLink: 'New Google Meet link (empty keeps the present one)',
+  newLink: 'New Google Meet link (always needed for another Adviser; for the same one, empty keeps the present link)',
   refused: 'You are not allowed to see this page.',
 }
 

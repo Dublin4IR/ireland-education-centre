@@ -67,7 +67,7 @@ const FIELDS: Record<string, Record<string, Rule>> = {
   },
   signups: { email: none, pillar: none, isAdult: none, marketingConsent: none, confirmedAt: none, unsubscribeTokenHash: none, updatedAt: none, createdAt: none },
   users: {
-    name: { update: STAFF, create: ['admin'], positive: true }, role: { update: ['admin'], create: ['admin'] }, deactivatedAt: { update: ['admin'], create: ['admin'] }, totpSecret: none, hasTotp: virtual,
+    name: { update: STAFF, create: ['admin'], positive: true }, role: { update: ['admin'], create: ['admin'] }, deactivatedAt: { update: ['admin'], create: ['admin'] }, totpSecret: none, hasTotp: virtual, currentPassword: virtual,
     updatedAt: none, createdAt: none, email: { update: STAFF, create: ['admin'] }, resetPasswordToken: none, resetPasswordExpiration: none, salt: none, hash: none,
     resetPasswordRequestedAt: none, loginAttempts: none, lockUntil: none,
     sessions: { create: ['admin'] }, // Payload's rule lets it in; guardStaffChange empties it (tried below)
@@ -414,7 +414,7 @@ describe('endpoint bodies with forged system fields', () => {
     while (day.getUTCDay() !== 1) day.setUTCDate(day.getUTCDate() + 1)
     const date = day.toISOString().slice(0, 10)
     const forged = { adviser: spare, adviser_id: spare, bookedBy: V.id, booked_by_id: V.id, bookedByStaff: spare, booked_by_staff_id: spare, ...FORGED }
-    const res = await send(adviserBrowser, '/consultation-slots/open', { date, start: '10:00', end: '10:30', meetLink: 'https://meet.google.com/abc-defg-hij', ...forged })
+    const res = await send(adviserBrowser, '/consultation-slots/open', { date, start: '10:00', end: '10:30', meetLink: `https://meet.google.com/${crypto.randomUUID()}`, ...forged })
     expect(res.status).toBe(200)
     const [slot] = await q(`SELECT * FROM consultation_slots WHERE adviser_id = $1 AND starts_at::date = $2::date`, [adviserBrowser.id, date])
     expect(slot).toMatchObject({ adviser_id: adviserBrowser.id, booked_by_id: null, booked_by_staff_id: null, booked_at: null, cancelled_at: null })
