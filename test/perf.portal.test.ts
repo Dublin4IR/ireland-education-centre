@@ -3,7 +3,7 @@ import { PgDialect } from '@payloadcms/db-postgres/drizzle/pg-core'
 import { sql, type SQL } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { bookedSlots, bookSlot, freeBookings, freeSlots, openSlots, ownBookings, refuseOverlap, releaseSlots, type Db } from '../src/consultations/slots'
+import { bookedSlots, bookSlot, cancelBooking, freeBookings, freeSlots, giveSlot, openSlots, ownBookings, refuseOverlap, refuseUsedLink, releaseSlots, type Db } from '../src/consultations/slots'
 import { inbox, mark, thread, whomToTell } from '../src/messages/messages'
 import { payloadInstance } from './helpers'
 
@@ -37,12 +37,16 @@ it('free slots, bookings, the inbox and a thread stay within their page budgets'
       INSERT INTO consultation_slots (adviser_id, starts_at, meet_link, booked_by_id)
       SELECT u.id, now() + (81 - g) * interval '1 hour', 'https://meet.google.com/abc-defg-hij', CASE WHEN g % 2 = 0 THEN (SELECT id FROM accounts WHERE email = 'perf-' || (1 + g % 5000) || '@test.invalid') END
       FROM users u, generate_series(1, 10000) g`)
+    // One past time in ten was booked and cancelled.
+    await c.query(`UPDATE consultation_slots SET cancelled_at = now(), booked_at = now(), booked_by_id = NULL WHERE starts_at < now() AND extract(epoch FROM starts_at)::bigint / 3600 % 10 = 0`)
     for (const t of ['users', 'accounts', 'messages', 'consultation_slots']) await c.query(`ANALYZE ${t}`)
     const id = async (text: string) => (await c.query(text)).rows[0].id as string
     const student = await id(`SELECT id FROM accounts WHERE email = 'perf-77@test.invalid'`)
     const unbooked = await id(`SELECT id FROM accounts WHERE email = 'perf-78@test.invalid'`)
     const adviser = await id(`SELECT id FROM users LIMIT 1`)
     const slot = await id(`SELECT id FROM consultation_slots WHERE booked_by_id IS NULL AND starts_at > now() + interval '1 day' LIMIT 1`)
+
+    const slotAdviser = (await c.query(`SELECT adviser_id FROM consultation_slots WHERE id = $1`, [slot])).rows[0].adviser_id as string
 
     const newest = await id(`SELECT id FROM messages WHERE student_id = '${student}' ORDER BY created_at DESC LIMIT 1`)
 
@@ -71,6 +75,7 @@ it('free slots, bookings, the inbox and a thread stay within their page budgets'
       ['the free times for staff', 200, 190, (db) => openSlots(db, { id: adviser, role: 'adviser' })],
       ['the overlap check', 10, 0, (db) => refuseOverlap(db, adviser, '2035-01-01T10:00:00.000Z', 600)],
       ['the overlap check among open times', 25, 1, (db) => refuseOverlap(db, adviser, new Date(Date.now() + 40 * 3600_000).toISOString(), 30).catch(() => {})],
+      ['the check of a Meet link', 1100, 0, (db) => refuseUsedLink(db, 'https://meet.google.com/new-link-xyz')], // reads every time once: no index, a few openings a day
       ['the inbox', 300, 500, (db) => inbox(db)],
       ['one thread', 60, 51, (db) => thread(db, student)],
       ['whom to email', 20, 5, (db) => whomToTell(db, student, newest)],
@@ -78,6 +83,8 @@ it('free slots, bookings, the inbox and a thread stay within their page budgets'
       ['mark as read, for the student', 600, 0, (db) => mark(db, newest, sql`m.student_id = ${student} AND m.sender_account_id IS NULL`)], // reads the 3,000 of the longest thread
       ['free the bookings of a deleted student', 200, 1, (db) => freeBookings(db, student)],
       ['an Adviser leaves', 400, 120, (db) => releaseSlots(db, adviser).catch(() => {})], // refused, after the same reads
+      ['give one to an Adviser with a new link', 1200, 2, (db) => giveSlot(db, slot, slotAdviser, 'https://meet.google.com/new-link-xyz')], // the check of the link, and little more
+      ['cancel one', 40, 1, (db) => cancelBooking(db, unbooked, slot)], // the one booked above
     ]
     const measured: Record<string, { pages: number; rows: number }> = {}
     for (const [name, , , run] of cases) measured[name] = await measure(run)

@@ -1,8 +1,6 @@
 import {
   APIError,
   Forbidden,
-  LockedAuth,
-  UnverifiedEmail,
   ValidationError,
   type CollectionAfterLoginHook,
   type CollectionBeforeChangeHook,
@@ -12,11 +10,10 @@ import {
 } from 'payload'
 import { adminOrOwnAccount, denyAll, ownAccount } from '../access'
 import { emails } from '../accounts/emails'
-import { accountEndpoints, PasswordIsRight, refuseOtherPage } from '../accounts/endpoints'
+import { accountEndpoints, refuseOtherPage } from '../accounts/endpoints'
 import { birthDateError, nameError, passwordError } from '../accounts/rules'
-import { countTry, countVisitor, giveBackTry, giveBackVisit, LOCK_TIME, MAX_TRIES, refuseOtherSites } from '../accounts/tries'
+import { COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, MAX_TRIES, refuseOtherSites, sameAnswer } from '../accounts/tries'
 import { signInLog } from '../signInLog'
-import { siteUrl } from '../siteUrl'
 
 const log = signInLog({ table: 'accounts', column: 'account_id' })
 
@@ -66,7 +63,7 @@ export const Accounts: CollectionConfig = {
     maxLoginAttempts: MAX_TRIES,
     lockTime: LOCK_TIME,
     removeTokenFromResponses: true, // the session lives in the HttpOnly cookie only
-    cookies: { sameSite: 'Lax', secure: siteUrl.startsWith('https://') },
+    cookies: COOKIES,
     verify: {
       generateEmailHTML: ({ token }) => emails.confirm(token).html,
       generateEmailSubject: () => emails.confirm('').subject,
@@ -91,11 +88,6 @@ export const Accounts: CollectionConfig = {
   hooks: {
     beforeOperation: [refuseOtherSites, guard, countVisitor, log.beforeOperation, countTry],
     beforeChange: [stampConsent],
-    beforeLogin: [
-      ({ context }) => {
-        if (context.passwordCheckOnly) throw new PasswordIsRight()
-      },
-    ],
     afterLogin: [recordSignIn, log.afterLogin, giveBackVisit],
     afterOperation: [
       // A new password cancels a waiting email change: whoever asked for it may be why the password was reset.
@@ -113,16 +105,7 @@ export const Accounts: CollectionConfig = {
         return result
       },
     ],
-    afterError: [
-      // "Locked" says that the email has an account. So does "not confirmed": sign up with someone's address and your
-      // own password, then sign in, and only an address with a confirmed account would say "wrong password".
-      async ({ error, req }) => {
-        if (error instanceof UnverifiedEmail) await giveBackTry(req.payload, 'accounts', req.data?.email) // the password was right
-        return error instanceof LockedAuth || error instanceof UnverifiedEmail
-          ? { response: { errors: [{ message: req.t('error:emailOrPasswordIncorrect') }] }, status: 401 }
-          : undefined
-      },
-    ],
+    afterError: [sameAnswer],
   },
   fields: [
     { name: 'kind', type: 'select', required: true, options: ['student', 'company'], access: system },

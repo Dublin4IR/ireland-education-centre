@@ -219,9 +219,10 @@ export interface AccountAuthOperations {
 export interface User {
   id: string;
   name: string;
+  currentPassword?: string | null;
   role: 'admin' | 'adviser' | 'editor' | 'sales' | 'builder' | 'teacher' | 'fineanswer';
   /**
-   * Set any date when a person leaves: access stops at once and the time of saving is stored. Clear it to let them back in.
+   * Set any date when a person leaves: access stops at once and the time of saving is stored. To let them back in, clear it and set a new password ("Change Password") in the same save.
    */
   deactivatedAt?: string | null;
   createdAt: string;
@@ -935,10 +936,6 @@ export interface PayloadLockedDocument {
   id: string;
   document?:
     | ({
-        relationTo: 'users';
-        value: string | User;
-      } | null)
-    | ({
         relationTo: 'accounts';
         value: string | Account;
       } | null)
@@ -1088,6 +1085,7 @@ export interface PayloadMigration {
  */
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
+  currentPassword?: T;
   role?: T;
   deactivatedAt?: T;
   createdAt?: T;
@@ -1682,7 +1680,7 @@ export interface RetentionSetting {
    */
   unconfirmedAccountDays: number;
   /**
-   * Months the sign-in log is kept.
+   * Months the sign-in log is kept, and after a student file is deleted, the log of what staff did with it.
    */
   signinLogMonths: number;
   /**

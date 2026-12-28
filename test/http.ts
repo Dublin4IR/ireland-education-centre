@@ -30,13 +30,18 @@ export const nextHeaders = {
 export const PASSWORD = 'not-a-real-password-1' // the one newStaff sets
 const KEY = '12345678901234567890'
 export const SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' // KEY in base32, the example from RFC 6238
-export const code = () => {
+const STEP = 30_000
+// The code of now, or of so many half minutes later (1) or earlier (-1). payload-totp takes one on each side.
+export const code = (away = 0) => {
   const step = Buffer.alloc(8)
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)))
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / STEP) + away))
   const mac = createHmac('sha1', KEY).update(step).digest()
   const at = mac[19] & 15
   return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
+
+// The half minute of the last code each person set up 2-step with. A code works once.
+const setUpWith = new Map<string, number>()
 
 export class Browser {
   jar = new Map<string, string>()
@@ -83,10 +88,16 @@ export class Browser {
     return this.send('POST', '/users/login', { email, password })
   }
 
-  // Password, then 2-step setup with the test secret.
+  // Password, then 2-step setup with the test secret. A code works once, so this uses the one of the half minute before:
+  // `code()` is then still unused for this person, and `code(1)` after it. Set up again (after a reset): the next unused one.
   async enrol(email: string) {
     await this.login(email)
-    return this.send('POST', '/setup-totp', { secret: SECRET, token: code() })
+    const left = STEP - (Date.now() % STEP)
+    if (left < 2_000) await new Promise((done) => setTimeout(done, left + 5)) // or that code could run out on the way
+    const now = Math.floor(Date.now() / STEP)
+    const step = Math.max(now - 1, (setUpWith.get(email) ?? 0) + 1)
+    setUpWith.set(email, step)
+    return this.send('POST', '/setup-totp', { secret: SECRET, token: code(step - now) })
   }
 
   // Which login this browser holds right now: 'totp', 'local-jwt' (password only) or null.

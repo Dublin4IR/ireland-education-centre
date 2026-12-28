@@ -88,9 +88,10 @@ describe('who reads hasTotp', () => {
     expect(await everywhere(after)).toEqual(all(true))
     expect(await forced()).toBe(200)
 
-    expect((await admin.send('POST', `/users/${person.id}/reset-2fa`, {})).status).toBe(200)
+    const { status, body } = await admin.send('POST', `/users/${person.id}/reset-2fa`, {})
+    expect(status).toBe(200)
     browser = new Browser() // without the old 2-step cookie, which counts for a sign-in in the same second
-    const reset = (await browser.login(person.email)) as Seen
+    const reset = (await browser.login(person.email, body.password)) as Seen
     expect(await everywhere(reset)).toEqual(all(false))
     expect(await forced(), 'setup is forced again').toBe(403)
   })

@@ -15,7 +15,7 @@ export type Row = Record<string, unknown> & { sessions?: Session[] | null }
 
 // If one of these changed after the read, the request may still end or extend a session, and nothing else.
 const IDENTITY = ['hash', 'salt', 'email', '_verified', 'role', 'deactivatedAt', 'totpSecret']
-// Other ways into the account. A new password closes them, also when they were opened after the read.
+// Other ways into the account. A new password or email closes them, also when they were opened after the read.
 const OTHER_WAYS_IN = ['resetPasswordToken', 'pendingEmail', 'pendingEmailTokenHash', 'pendingEmailExpiresAt']
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -26,7 +26,7 @@ export const mergeWrite = (read: Row, wanted: Row, now: Row) => {
   const skip = ['id', 'sessions', 'updatedAt']
   const columns = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => !skip.includes(key) && !same(value, read[key])))
   const newPassword = 'hash' in columns
-  if (newPassword) for (const key of OTHER_WAYS_IN) if (key in wanted) columns[key] = null
+  if (newPassword || 'email' in columns) for (const key of OTHER_WAYS_IN) if (key in wanted) columns[key] = null
 
   const [before, list, current] = [read.sessions ?? [], wanted.sessions ?? [], now.sessions ?? []]
   const added = list.filter((s) => !find(before, s))

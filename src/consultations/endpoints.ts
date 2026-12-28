@@ -9,7 +9,7 @@ import { overLimit } from '../db/formRate'
 import { later } from '../later'
 import type { User } from '../payload-types'
 import { cleanMeetLink, readBlock, SLOT_MINUTES } from './rules'
-import { bookSlot, cancelBooking, freeSlots, iso, lockAdviser, noStudent, ownBookings, refuseOverlap, tellTime } from './slots'
+import { bookSlot, cancelBooking, freeSlots, giveSlot, lockAdviser, noStudent, ownBookings, refuseOverlap, refuseUsedLink, tellTime } from './slots'
 
 export const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 export const idOf = (value: unknown, what: string): string => {
@@ -81,6 +81,7 @@ const open = post('/open', async (req, body) => {
   const start = block.first.toISOString()
   await req.payload.db.drizzle.transaction(async (tx) => {
     await lockAdviser(tx, me.id)
+    await refuseUsedLink(tx, meetLink)
     await refuseOverlap(tx, me.id, start, block.count * SLOT_MINUTES)
     await tx.execute(sql`
       INSERT INTO consultation_slots (adviser_id, starts_at, length_minutes, meet_link)
@@ -148,7 +149,8 @@ const cancelFor = post('/cancel-for', async (req, body) => {
   return Response.json({ message: 'Cancelled. The student and the Adviser get an email.' })
 })
 
-// Before someone leaves, an Admin gives their booked times to another Adviser (doc 07 7.3), with a new link if needed.
+// Before someone leaves, an Admin gives their booked times to another Adviser (doc 07 7.3), always with a new link: the one
+// who leaves knows the old one.
 const reassign = post('/reassign', async (req, body) => {
   const { payload } = req
   const me = await signedInAdviser(req)
@@ -156,18 +158,16 @@ const reassign = post('/reassign', async (req, body) => {
   const [slot, adviser] = [idOf(body.slot, 'time'), idOf(body.adviser, 'Adviser')]
   const meetLink = body.meetLink ? cleanMeetLink(body.meetLink) : null
   if (body.meetLink && !meetLink) throw badLink()
-  const moved = await payload.db.drizzle.transaction(async (tx) => {
-    await lockAdviser(tx, adviser)
-    const { rows } = await tx.execute<{ adviser_id: string; booked: boolean; starts_at: string; length: number }>(sql`
-      SELECT adviser_id, booked_by_id IS NOT NULL AS booked, starts_at, length_minutes::int AS length FROM consultation_slots
-      WHERE id = ${slot} AND cancelled_at IS NULL AND starts_at > now() FOR UPDATE`)
-    if (!rows[0]) throw new APIError('This time has started already, or was withdrawn.', 409)
-    await refuseOverlap(tx, adviser, iso(rows[0].starts_at), rows[0].length, slot)
-    await tx.execute(sql`
-      UPDATE consultation_slots SET adviser_id = ${adviser}, meet_link = coalesce(${meetLink}, meet_link), updated_at = now() WHERE id = ${slot}`)
-    return rows[0]
-  })
-  if (moved.booked && moved.adviser_id !== adviser) later(payload, () => tellTime(payload, 'slotBooked', 'users', adviser, moved.starts_at))
+  const moved = await payload.db.drizzle.transaction((tx) => giveSlot(tx, slot, adviser, meetLink))
+  const { booked_by_id, starts_at } = moved
+  if (booked_by_id && moved.newLink) { // another Adviser always comes with a new link
+    later(payload, () =>
+      Promise.all([
+        tellTime(payload, 'consultationChanged', 'accounts', booked_by_id, starts_at),
+        ...(moved.adviser_id === adviser ? [] : [tellTime(payload, 'slotBooked', 'users', adviser, starts_at)]),
+      ]),
+    )
+  }
   return Response.json({ message: 'Changed.' })
 })
 

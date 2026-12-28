@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emails } from '../src/accounts/emails'
-import { cleanMeetLink, dublinInstant, irishTime, readBlock } from '../src/consultations/rules'
+import { cleanMeetLink, dublinInstant, irishTime, meetRoom, readBlock } from '../src/consultations/rules'
 import { MAX_BODY, messageError } from '../src/messages/messages'
 
 const NOW = new Date('2027-01-01T00:00:00Z')
@@ -55,13 +55,19 @@ it('takes Google Meet links only, without what follows ? or #', () => {
   ]) expect(cleanMeetLink(bad), String(bad)).toBeNull()
 })
 
+it('knows one Meet room however its link is typed', () => {
+  const room = meetRoom('https://meet.google.com/abc-defg-hij')
+  for (const same of ['https://meet.google.com/ABC-defg-HIJ', 'https://meet.google.com/abcdefghij']) expect(meetRoom(same)).toBe(room)
+  expect(meetRoom('https://meet.google.com/abc-defg-hik')).not.toBe(room)
+})
+
 it('says the time zone in words, winter and summer', () => {
   expect(irishTime('2027-01-28T10:00:00Z')).toBe('Thursday 28 January 2027 at 10:00 Greenwich Mean Time (the time in Dublin)')
   expect(irishTime('2027-07-28T09:00:00Z')).toBe('Wednesday 28 July 2027 at 10:00 Irish Standard Time (the time in Dublin)')
 })
 
 it('emails print a hostile name as text', () => {
-  for (const { html } of [emails.newMessage('<script>x', 'student'), emails.slotBooked('<script>x', 'noon', 'staff'), emails.bookingCancelled('<script>x', 'noon', 'student'), emails.slotWithdrawn('<script>x', 'noon', 'student')]) {
+  for (const { html } of [emails.newMessage('<script>x', 'student'), emails.slotBooked('<script>x', 'noon', 'staff'), emails.bookingCancelled('<script>x', 'noon', 'student'), emails.slotWithdrawn('<script>x', 'noon', 'student'), emails.consultationChanged('<script>x', 'noon')]) {
     expect(html).not.toContain('<script')
   }
 })

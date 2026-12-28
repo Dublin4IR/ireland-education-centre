@@ -43,6 +43,6 @@ export const ConsultationSlots: CollectionConfig = {
     { name: 'bookedBy', type: 'relationship', relationTo: 'accounts' },
     { name: 'bookedByStaff', type: 'relationship', relationTo: 'users' }, // who booked it for the student (D-208); empty when the student did
     { name: 'bookedAt', type: 'date' },
-    { name: 'cancelledAt', type: 'date' }, // the Adviser withdrew it; a student who cancels only clears `bookedBy`
+    { name: 'cancelledAt', type: 'date' }, // withdrawn, or a closed row that keeps the old link of a booking (`giveSlot`). With `bookedAt`: a student has had this link
   ],
 }

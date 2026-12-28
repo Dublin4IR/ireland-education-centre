@@ -1,3 +1,5 @@
+import { CurrentPassword as CurrentPassword_c6933c79b78c12b93f61e9e9edd5f3be } from '../../../components/CurrentPassword'
+import { ForgetPassword as ForgetPassword_6dd544ebc44094d213b3ceca618c226e } from '../../../components/ForgetPassword'
 import { ResetTotpButton as ResetTotpButton_7dd8227b32b66c7f94c077a4aa0efa97 } from '../../../components/ResetTotpButton'
 import { TOTPField as TOTPField_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { RscEntryLexicalCell as RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e } from '@payloadcms/richtext-lexical/rsc'
@@ -34,6 +36,8 @@ import { S3ClientUploadHandler as S3ClientUploadHandler_f97aa6c64367fa259c5bc056
 
 /** @type import('payload').ImportMap */
 export const importMap = {
+  "/components/CurrentPassword#CurrentPassword": CurrentPassword_c6933c79b78c12b93f61e9e9edd5f3be,
+  "/components/ForgetPassword#ForgetPassword": ForgetPassword_6dd544ebc44094d213b3ceca618c226e,
   "/components/ResetTotpButton#ResetTotpButton": ResetTotpButton_7dd8227b32b66c7f94c077a4aa0efa97,
   "payload-totp/rsc#TOTPField": TOTPField_4eaf6cb33cfb75be01716613e3c9a512,
   "@payloadcms/richtext-lexical/rsc#RscEntryLexicalCell": RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e,

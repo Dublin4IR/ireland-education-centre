@@ -233,6 +233,20 @@ describe('what an upload may be', () => {
     expect(new URL(link.json.url).searchParams.get('X-Amz-SignedHeaders')?.split(';')).toEqual(expect.arrayContaining(['content-length', 'content-type', 'host']))
   })
 
+  it('an Adviser who opens a file and deletes it stays in the log, and so does a colleague', async () => {
+    const s = await applicant(payload)
+    const [colleague, admin] = [await staffBrowser(payload, 'adviser'), await staffBrowser(payload, 'admin')]
+    const doc = await upload(s, await s.sent())
+    await clean(doc.key)
+    for (const who of [adviser, colleague, admin, s]) expect((await open(who, doc.filename)).status).toBe(302)
+    expect((await removeDoc(adviser, doc.id)).status).toBe(200)
+    expect((await removeDoc(adviser, doc.id)).status).toBe(404) // a second try takes nothing away either
+    expect(await q('SELECT action, actor_user_id AS staff FROM document_access_log WHERE document_id = $1 ORDER BY id', [doc.id])).toEqual([
+      ...[adviser, colleague, admin].map(({ id }) => ({ action: 'view', staff: id })),
+      { action: 'delete', staff: adviser.id },
+    ])
+  })
+
   it('two files sent under the same name are both kept, each under its own key, and both open', async () => {
     const s = await applicant(payload)
     const application = await s.sent()

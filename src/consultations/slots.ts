@@ -4,7 +4,7 @@ import { APIError, type Payload } from 'payload'
 import { emails } from '../accounts/emails'
 import { quietly } from '../later'
 import type { User } from '../payload-types'
-import { irishTime } from './rules'
+import { irishTime, meetRoom } from './rules'
 
 // Reads and writes of `consultation_slots` (doc 07 8.2); the endpoints are in endpoints.ts. Locks are always taken in the same order: the person first,
 // then the slot.
@@ -19,7 +19,7 @@ export const tell = (payload: Payload, table: 'users' | 'accounts', id: string, 
     if (rows[0]) await payload.sendEmail({ to: rows[0].email, ...email(rows[0].name) })
   })
 const who = { users: 'staff', accounts: 'student' } as const
-export const tellTime = (payload: Payload, what: 'slotBooked' | 'bookingCancelled' | 'slotWithdrawn' | 'bookedForYou' | 'cancelledForYou', table: 'users' | 'accounts', id: string, startsAt: unknown) =>
+export const tellTime = (payload: Payload, what: 'slotBooked' | 'bookingCancelled' | 'slotWithdrawn' | 'bookedForYou' | 'cancelledForYou' | 'consultationChanged', table: 'users' | 'accounts', id: string, startsAt: unknown) =>
   tell(payload, table, id, (name) => emails[what](name, irishTime(startsAt as string), who[table]))
 
 // ---- Students ----
@@ -45,10 +45,12 @@ export const bookSlot = async (tx: Db, student: string, slot: string, now = sql`
   return rows[0]
 }
 
+// The time is withdrawn, not free again: the student has had its Meet link. `booked_at` stays as the sign of that, for
+// `refuseUsedLink`.
 export const cancelBooking = async (db: Db, student: string, slot: string, now = sql`now()`) =>
   (
     await db.execute<{ adviser_id: string; starts_at: string }>(sql`
-      UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, booked_at = NULL, updated_at = now()
+      UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, cancelled_at = now(), updated_at = now()
       WHERE id = ${slot} AND booked_by_id = ${student} AND cancelled_at IS NULL AND starts_at > ${now}
       RETURNING adviser_id, starts_at`)
   ).rows[0] as { adviser_id: string; starts_at: string } | undefined
@@ -93,26 +95,65 @@ export const refuseOverlap = async (tx: Db, adviser: string, start: string, minu
   if (rowCount) throw new APIError('This overlaps a time that is already open.', 409)
 }
 
+// A link that a student had for a meeting that has started, or for a booking that was cancelled or got another link: they
+// could join whoever comes next. No lock: a change that is saved a moment later counts as coming after the opening, and
+// other times that share its link stay (D-196).
+// ponytail: reads every time (50,000 in five years); add a partial index if openings ever get slow.
+export const refuseUsedLink = async (tx: Db, link: string) => {
+  const { rowCount } = await tx.execute(sql`
+    SELECT 1 FROM consultation_slots
+    WHERE booked_at IS NOT NULL AND (cancelled_at IS NOT NULL OR starts_at <= now()) AND replace(lower(meet_link), '-', '') = ${meetRoom(link)} LIMIT 1`)
+  if (rowCount) throw new APIError('A student has had this link for an earlier meeting, or for a booking that was cancelled or changed. Make a new Google Meet link and paste that one.', 400)
+}
+
+// Gives a time to an Adviser, or a new link to the same one. A booked time leaves its old link behind on a closed row of its
+// own, for `refuseUsedLink`: the student has had it. That row names no Adviser: the database would lock the one who had the
+// time, after the time itself, and two such changes at once could wait for each other for ever.
+export const giveSlot = async (tx: Db, slot: string, adviser: string, meetLink: string | null) => {
+  await lockAdviser(tx, adviser)
+  const { rows } = await tx.execute<{ adviser_id: string; booked_by_id: string | null; meet_link: string; starts_at: string; length: number }>(sql`
+    SELECT adviser_id, booked_by_id, meet_link, starts_at, length_minutes::int AS length FROM consultation_slots
+    WHERE id = ${slot} AND cancelled_at IS NULL AND starts_at > now() FOR UPDATE`)
+  if (!rows[0]) throw new APIError('This time has started already, or was withdrawn.', 409)
+  const newLink = meetLink && meetRoom(meetLink) !== meetRoom(rows[0].meet_link)
+  if (rows[0].adviser_id !== adviser && !newLink) throw new APIError('Another Adviser needs a new Google Meet link. The present one is known to the Adviser who had this time.', 400)
+  if (newLink) await refuseUsedLink(tx, meetLink)
+  await refuseOverlap(tx, adviser, iso(rows[0].starts_at), rows[0].length, slot)
+  if (newLink) {
+    await tx.execute(sql`
+      INSERT INTO consultation_slots (starts_at, length_minutes, meet_link, booked_at, cancelled_at)
+      SELECT starts_at, length_minutes, meet_link, booked_at, now() FROM consultation_slots WHERE id = ${slot} AND booked_by_id IS NOT NULL`)
+  }
+  await tx.execute(sql`
+    UPDATE consultation_slots SET adviser_id = ${adviser}, meet_link = coalesce(${meetLink}, meet_link), updated_at = now() WHERE id = ${slot}`)
+  return { ...rows[0], newLink }
+}
+
 // Someone who leaves or stops being an Adviser (doc 07 7.3). Runs in the transaction of that change, after it has
 // locked the person. All future slots are locked first: a cancellation that is just being saved would otherwise be
-// seen as booked by the delete and as free by the check, and stay behind.
+// seen as booked by the delete and as free by the check, and stay behind. Closed ones whose link a student has had stay,
+// for `refuseUsedLink`.
 export const releaseSlots = async (tx: Db, adviser: string) => {
   const future = sql`adviser_id = ${adviser} AND starts_at > now()`
   await tx.execute(sql`SELECT 1 FROM consultation_slots WHERE ${future} ORDER BY id FOR UPDATE`)
-  await tx.execute(sql`DELETE FROM consultation_slots WHERE ${future} AND booked_by_id IS NULL`)
+  await tx.execute(sql`DELETE FROM consultation_slots WHERE ${future} AND booked_by_id IS NULL AND (cancelled_at IS NULL OR booked_at IS NULL)`)
   const { rowCount } = await tx.execute(sql`SELECT 1 FROM consultation_slots WHERE ${future} AND cancelled_at IS NULL`)
   if (rowCount) {
     throw new APIError(`This person still has ${rowCount} booked ${rowCount === 1 ? 'consultation' : 'consultations'}. Find them under Consultations, then withdraw them or give them to another Adviser first.`, 400)
   }
 }
 
-// Step 2 of deletePerson. Future times are free again, and past ones forget which staff member booked them; the database
-// blanks the student there. Returns whom to tell, after the commit: not for withdrawn ones, which were told already.
+// Step 2 of deletePerson. Future bookings are cancelled as in cancelBooking, and the other times forget which staff member
+// booked them; the database blanks the student there. Returns whom to tell, after the commit: not for times that were
+// withdrawn before, which were told already.
 export const freeBookings = async (tx: Db, student: string) => {
-  const { rows } = await tx.execute<{ adviser_id: string; starts_at: string; tell: boolean }>(sql`
-    UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, booked_at = NULL, updated_at = now()
-    WHERE booked_by_id = ${student} AND (starts_at > now() OR booked_by_staff_id IS NOT NULL) RETURNING adviser_id, starts_at, starts_at > now() AND cancelled_at IS NULL AS tell`)
-  return rows.filter((s) => s.tell)
+  const { rows } = await tx.execute<{ adviser_id: string; starts_at: string }>(sql`
+    UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, cancelled_at = now(), updated_at = now()
+    WHERE booked_by_id = ${student} AND starts_at > now() AND cancelled_at IS NULL RETURNING adviser_id, starts_at`)
+  await tx.execute(sql`
+    UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, updated_at = now()
+    WHERE booked_by_id = ${student} AND booked_by_staff_id IS NOT NULL`)
+  return rows
 }
 export const tellFreed = (payload: Payload, freed: Awaited<ReturnType<typeof freeBookings>>) =>
   Promise.all(freed.map((s) => tellTime(payload, 'bookingCancelled', 'users', s.adviser_id, s.starts_at)))

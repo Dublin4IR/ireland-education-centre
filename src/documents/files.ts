@@ -8,7 +8,8 @@ type Tx = Pick<Awaited<ReturnType<typeof requireTx>>, 'execute'>
 export type Actor = { user?: string | null; account?: string | null }
 
 // Doc 07 4.7, plus `student_id`: the Admin screen filters by student (owner, 18 Dec 2026), also once a file is gone.
-// No foreign keys: the delete routines clear it. Kept as long as the document; the `delete` row for `signin_log_months`.
+// No foreign keys: the delete routines clear it. A student's rows are kept as long as the document. The rows
+// of staff and the `delete` row stay for `signin_log_months` after the delete (`fileLog` in src/jobs/due.ts).
 export const accessLog = pgTable(
   'document_access_log',
   {
@@ -35,11 +36,12 @@ export const logAccess = (tx: Tx, e: { document: string; student: string | null;
     INSERT INTO document_access_log (document_id, student_id, actor_user_id, actor_account_id, action)
     VALUES (${e.document}, ${e.student}, ${e.actor.user ?? null}, ${e.actor.account ?? null}, ${e.action})`)
 
-// Deletes the rows and their log, keeping one `delete` row each (doc 07 4.7). Returns the S3 keys, to remove after commit.
+// Deletes the rows and their log, with one `delete` row each (doc 07 4.7). What staff did stays: an Adviser can delete a
+// file, and must not take the proof of having opened it along. Returns the S3 keys, to remove after commit.
 export const dropDocuments = async (tx: Tx, where: SQL, actor: Actor = {}): Promise<FileKey[]> => {
   const { rows } = await tx.execute<FileKey>(sql`
     WITH gone AS (DELETE FROM student_documents WHERE ${where} RETURNING id, student_id, prefix, _objectkey, filename),
-    old AS (DELETE FROM document_access_log WHERE document_id IN (SELECT id FROM gone)),
+    old AS (DELETE FROM document_access_log WHERE document_id IN (SELECT id FROM gone) AND actor_user_id IS NULL),
     kept AS (
       INSERT INTO document_access_log (document_id, student_id, actor_user_id, actor_account_id, action)
       SELECT id, student_id, ${actor.user ?? null}::uuid, ${actor.account ?? null}::uuid, 'delete' FROM gone

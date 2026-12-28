@@ -1,6 +1,7 @@
-import type { CollectionSlug, Payload } from 'payload'
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
-import { editor, link, publish, rich, uid } from './facts.helpers'
+import type { PostgresAdapter } from '@payloadcms/db-postgres'
+import { createLocalReq, type CollectionSlug, type Payload } from 'payload'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { admin, editor, link, op, publish, rich, uid } from './facts.helpers'
 import { payloadInstance } from './helpers'
 
 // Payload runs the real call, access rules included, over 40 partners, 4,000 courses and 8,000 offerings inside
@@ -89,5 +90,37 @@ it('a guide page with 20 links to other pages reads them in one go', async () =>
     expect(statements.length).toBe(2) // the guide, then all 20 pages together
   } finally {
     c.release()
+  }
+})
+
+it("an Editor's save reads the archive date once, by the row's id; an Admin's not at all", async () => {
+  const transactionID = (await payload.db.beginTransaction())!
+  try {
+    const { db } = (payload.db as unknown as PostgresAdapter).sessions[transactionID]
+    await db.execute(SEED)
+    const pooled = await payload.db.pool.connect()
+    let proto = Object.getPrototypeOf(pooled)
+    while (!Object.hasOwn(proto, 'query')) proto = Object.getPrototypeOf(proto)
+    pooled.release()
+    const locks = async (user: unknown) => {
+      const sent = vi.spyOn(proto as Client, 'query')
+      const req = await createLocalReq({}, payload)
+      req.transactionID = transactionID
+      await op(payload, 'update', 'courses', { subject: 'x' }, { id: COURSE, user, overrideAccess: false, draft: true, req } as never)
+      const texts = sent.mock.calls.map(([q]) => (q as string | Sql))
+      sent.mockRestore()
+      return texts.filter((q): q is Sql => typeof q !== 'string' && /FOR (NO KEY )?UPDATE/.test(q.text))
+    }
+    expect(await locks(admin())).toEqual([])
+    const [lock, ...more] = await locks(editor())
+    expect(more).toEqual([])
+    expect(lock).toBeDefined()
+    const client = (db as unknown as { session: { client: { query: (text: string, values: unknown[]) => Promise<{ rows: { 'QUERY PLAN': { Plan: Record<string, number> }[] }[] }> } } }).session.client
+    const plan = (await client.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${lock.text}`, lock.values)).rows[0]['QUERY PLAN'][0].Plan
+    expect(plan['Actual Rows']).toBe(1)
+    expect(plan['Shared Hit Blocks'] + plan['Shared Read Blocks'], JSON.stringify(plan)).toBeLessThanOrEqual(12) // one row out of 4,000
+  } finally {
+    vi.restoreAllMocks()
+    await payload.db.rollbackTransaction(transactionID)
   }
 })

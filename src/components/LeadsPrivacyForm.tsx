@@ -54,7 +54,7 @@ const WhatHappens = ({ found }: { found: Found }) => {
           kind === 'company' && 'The place in each company.',
           kind === 'student' && `${n.savedItems} saved item(s), ${n.messages} message(s) and ${n.draftApplications} application(s) not sent.`,
           kind === 'student' && `${found.papers.length - kept} paper(s), with their files.`,
-          n.futureBookings > 0 && `${n.futureBookings} consultation(s) still to come: the time is free again and the Adviser is told.`,
+          n.futureBookings > 0 && `${n.futureBookings} consultation(s) still to come: the time is withdrawn and the Adviser is told.`,
           sent > 0 && 'The answers and notes in the applications that were sent.',
           withLeads && `${found.quoteRequests.length - quotesStay} quote request(s) and ${found.signups.length} sign-up(s) with this address.`,
         ]}

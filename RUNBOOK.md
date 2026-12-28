@@ -45,9 +45,14 @@ our own address. Any other host there is wrong.
 - **First Admin:** on an empty database, `/admin` offers a form to create the first person, who always becomes an Admin. Anyone who can open the site can use it, so fill it in right after the first migration, before the address is shared. That Admin then adds the second one.
 - **Two active Admins must remain.** Until there are three, no Admin can be deactivated or given another role. Adding people is never limited.
 - **Someone leaves:** set "Deactivated At" on their page. Their sessions end at once and their 2-step secret is cleared.
-- **Lost phone:** another Admin presses "Reset 2-step login" on the person's page (or `POST /api/users/<id>/reset-2fa`). Each reset is in the table `totp_reset_log`. Nobody can reset themselves.
+- **Letting somebody back in:** on their page, clear "Deactivated At", press "Change Password" and set a new password, all in one save. Without a new password, or with the present one, the save is refused. Pass the password on as below. The person signs in with it and sets up 2-step again.
+- **Lost phone:** another Admin presses "Reset 2-step login" on the person's page (or `POST /api/users/<id>/reset-2fa`). This ends their sessions, their 2-step code, their password and any reset link, and shows a new password **once**: nothing keeps it, so write it down before closing. If it is lost, reset again. Nobody can reset themselves.
+- **Passing a password on:** in person, or by phone on a number you already know. Not by email: whoever reads that mailbox could then sign in and set up 2-step on their own phone. Be sure it is really that person who asks.
+- **One's own password or email** needs the current password, in the box "Current password" on one's own page, for Admins too. Wrong ones count with the wrong sign-ins: 20 lock the account for 10 minutes. The sign-in page does not say that an account is locked. Another Admin can end a lock with "Force Unlock", also the 10 minutes after 5 wrong 2-step codes; a new password from an Admin ends only the lock of the password. On one's own page "Force Unlock" is refused. Who forgot it uses "Forgot password" on the sign-in page. An Admin changes a colleague's without it, for one person at a time. A new email address ends any reset link sent before.
+- **What is logged:** in the table `totp_reset_log`, one row for each thing an Admin changed on a colleague's login: `user_id` (whose), `reset_by` (the Admin), `at`, and `action`: `code` (2-step), `password` or `email`. A reset writes `code` and `password`; switching off writes `code` if the person had 2-step; letting back in writes `password`. One's own changes are not logged. There is no screen for it yet, so read it in the database: `SELECT * FROM totp_reset_log ORDER BY id DESC LIMIT 50;`
 - **Last resort, by hand in SQL:** a trigger refuses direct changes to `role`, `deactivated_at` and `totp_secret`. Inside one transaction, run `SET LOCAL iec.staff_change = 'on';` before the `UPDATE`.
 - **A login fails once with "Something went wrong"** while an Admin is changing that person: the same trigger stopped Payload from writing back an old copy of the row. Signing in again works.
+- **2-step codes:** after the release that ties 2-step to one session, everybody enters a code once more. A code works once: for a second sign-in, wait for the next one. After 10 wrong codes for one person from one address, or 50 wrong codes and passwords together from there (one office), codes from that address answer "Too many tries" until the next clock hour.
 
 ## Student accounts
 
@@ -86,13 +91,21 @@ has them right. To add a script, put its Noto font in that folder and its name i
 Advisers and Admins work at `/admin/collections/consultation-slots` and `/admin/collections/messages`.
 
 - **Open times:** a date, a start, an end (Irish time) and one Google Meet link. The server makes one time per 30 minutes.
-  They share the link, so let students in one by one. To correct a time, withdraw it and open it again.
+  They share the link, so let students in one by one. To correct a time that nobody booked, withdraw it and open it again;
+  the same link is fine until the first meeting with it starts.
+- **Each block needs a new Meet link.** From the start of a meeting the site refuses its link for new times, whoever opens
+  them. Times that are open already keep it, also when two blocks were opened with one link before the first meeting.
+- **A cancelled booking closes its time**, whoever cancels it, also when the student's account is deleted. The student has had
+  the Meet link, so nobody else gets that time, and the site refuses the link from then on. To offer the time again, open
+  it again with a new Meet link. Other times of the same block keep the link they share.
+- **A booked time that gets a new link** (another Adviser, or the same one) works the same way: the site refuses the old link
+  from then on. In the table that is one extra closed row with the time and the old link, and no Adviser or student.
 - **Book or cancel for a student** who phones or writes: under a free time, with the exact email address of their account,
   or from their message thread. The same limits count as for the student. Both the student and the Adviser get an email.
   The page then says which staff member booked it; who cancelled is not recorded. 30 booking tries an hour per staff member.
 - **Someone leaves:** their page refuses "Deactivated At", or a role other than Adviser or Admin, while they have booked
-  times to come: they are all under "Booked" on the Consultations page. An Admin first gives each one to another Adviser, with a new Meet link if the old one stops working with
-  their Google account, or withdraws it, which emails the student. Their free times are deleted with the change.
+  times to come: they are all under "Booked" on the Consultations page. An Admin first gives each one to another Adviser, always with a new Meet link, because the
+  one who leaves knows the old one (the student gets an email to use the new link), or withdraws it, which emails the student. Their free times are deleted with the change.
 - **The inbox is shared.** Opening a thread does not mark it as read: answer it or press "Mark as read", so an Admin who
   only looks does not hide it from the Advisers. A message that came in while you wrote stays unread.
 - **Emails** hold the time at most, never the Meet link or the message. A student's message emails every active Adviser
@@ -229,9 +242,11 @@ To switch on, in Vercel (production only) set:
 
 Who: the student their own files; Advisers and Admins with 2-step every student's; nobody else. A student deletes a file
 until the application is sent; after that only staff. Every upload, opening and delete is in `/admin/document-log`
-(Admin with 2-step), kept as long as the file; the delete line for the sign-in log period. Papers go 12 months after an
-application closes (M11). To try it locally: `node test/fakeS3.ts 9090` and the four settings plus
-`DOCS_S3_ENDPOINT=http://127.0.0.1:9090` in `.env.local`; the fake marks nothing clean by itself.
+(Admin with 2-step). A student's own lines are kept as long as the file. The lines of staff stay when the file is deleted,
+without its name, and end together with the delete line: the sign-in log period (12 months) after the delete, not after
+the opening. Papers go 12 months after an application closes (M11). To try it locally:
+`node test/fakeS3.ts 9090` and the four settings plus `DOCS_S3_ENDPOINT=http://127.0.0.1:9090` in `.env.local`; the fake
+marks nothing clean by itself.
 
 ## Images (logos and page pictures)
 

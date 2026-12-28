@@ -180,7 +180,11 @@ describe('A1 what else touches the count', () => {
 describe('A2 the 2-step code keeps its own 5', () => {
   // A wrong code that is not the right one of a neighbouring half minute either.
   const wrongCode = () => String((Number(code()) + 500_000) % 1_000_000).padStart(6, '0')
-  const send = (b: Browser, token: string) => b.send('POST', '/verify-totp', { token })
+  // Each from an address of its own: the limit of one address is tested in security.totpCodes.
+  const send = async (b: Browser, token: string) => {
+    const res = await b.fetch('POST', '/verify-totp', JSON.stringify({ token }), { 'x-vercel-forwarded-for': anyAddress() })
+    return { status: res.status, body: await res.json() }
+  }
   const refused = ({ body }: { body: { message?: string } }) => /locked/i.test(body.message ?? '')
   const enrolled = async () => {
     const p = await person(payload, 'users')

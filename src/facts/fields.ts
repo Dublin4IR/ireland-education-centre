@@ -1,5 +1,7 @@
-import type { DateFieldValidation, Field, NumberFieldSingleValidation, TextFieldSingleValidation } from 'payload'
-import { adminOnlyField } from '../access'
+import { sql } from '@payloadcms/db-postgres'
+import type { DateFieldValidation, Field, FieldHook, NumberFieldSingleValidation, TextFieldSingleValidation } from 'payload'
+import { adminOnlyField, hasRole } from '../access'
+import { requireTx } from '../db/tables'
 
 // Payload skips every check here while saving a draft and runs them all on publish.
 
@@ -47,12 +49,24 @@ export const slug = (unique = true): Field => ({ name: 'slug', type: 'text', req
 
 export const cents = (name: string, required = false): Field => ({ name, type: 'number', required, min: 0, validate: wholeCents })
 
+// The field rule below only drops what the request sent. Payload then fills the field from the newest version, which may be
+// a restored old one or older than an archive saved a moment ago, so for anyone but an Admin the live row decides, read
+// under its lock. NO KEY: the lock the save's own UPDATE takes, so saving a course does not wait for its partner.
+const keepArchived: FieldHook = async ({ collection, operation, originalDoc, req, value }) => {
+  if (operation !== 'update' || !req.user || hasRole(req.user, 'admin')) return value
+  const { rows: [live] } = await (await requireTx(req)).execute<{ archived_at: string | null }>(
+    sql`SELECT archived_at FROM ${sql.identifier(collection!.slug)} WHERE id = ${originalDoc.id} FOR NO KEY UPDATE`,
+  )
+  return live?.archived_at ? new Date(live.archived_at).toISOString() : null
+}
+
 // Archiving takes a row off the public site and keeps it for old applications (D-145). Admin only.
 export const archivedAt: Field = {
   name: 'archivedAt',
   type: 'date',
   index: true,
   access: { create: adminOnlyField, update: adminOnlyField },
+  hooks: { beforeChange: [keepArchived] },
   admin: { description: 'Set and publish to take this off the public site. Clear it to bring it back.' },
 }
 

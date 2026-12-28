@@ -26,7 +26,7 @@ export async function DocumentLogView({ initPageResult, params, searchParams = {
           <p>You do not have access to this page.</p>
         ) : (
           <>
-            <p>Every upload, opening and deletion of a student&apos;s file, newest first ({LOG_ROWS} at most). Times and days are Irish time.</p>
+            <p>Every upload, opening and deletion of a student&apos;s file, newest first ({LOG_ROWS} at most). Times and days are Irish time. Once a file is deleted, its name and the student&apos;s own lines are gone; what staff did stays for the sign-in log period.</p>
             <form method="get">
               <p>
                 <label htmlFor="studentEmail">Student email</label> <input id="studentEmail" name="studentEmail" type="email" defaultValue={email} />{' '}
@@ -65,7 +65,7 @@ export async function DocumentLogView({ initPageResult, params, searchParams = {
                       <td>{ACTION[r.action]}</td>
                       <td>{r.staff_name ?? (r.by_student ? 'The student' : 'Nobody known (account or staff gone, or the system)')}</td>
                       <td>{r.student_email ? `${r.student_name} (${r.student_email})` : 'Account deleted'}</td>
-                      <td>{r.original_name ? `${r.original_name} (${r.doc_type?.replaceAll('_', ' ')})` : 'Deleted'}</td>
+                      <td>{r.original_name ? `${r.original_name} (${r.doc_type?.replaceAll('_', ' ')})` : 'The file was deleted'}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -85,6 +85,39 @@ it('finding what is due stays within 500 ms and its page budget for every job', 
   }
 })
 
+it('the log lines of deleted files are found, counted and cleared within a page budget', async () => {
+  const c = await payload.db.pool.connect()
+  try {
+    await c.query('BEGIN')
+    await c.query('CREATE TEMP TABLE document_access_log (LIKE public.document_access_log INCLUDING ALL) ON COMMIT DROP')
+    // Six years: 36,000 files with five lines each. Every second file was deleted, one a night or so is due: 60 files, 360 lines.
+    await c.query(`
+      WITH files AS (SELECT gen_random_uuid() AS id, gen_random_uuid() AS student, g FROM generate_series(1, 36000) g),
+      lines AS (INSERT INTO document_access_log (document_id, student_id, actor_user_id, action, at)
+        SELECT id, student, gen_random_uuid(), 'view', now() - interval '13 months' - (g + n) * interval '1 hour' FROM files, generate_series(1, 5) n)
+      INSERT INTO document_access_log (document_id, student_id, action, at)
+        SELECT id, student, 'delete', CASE WHEN g <= 120 THEN now() - interval '12 months' - g * interval '1 hour' - interval '1 day' ELSE now() - g * interval '10 minutes' END FROM files WHERE g % 2 = 0`)
+    await c.query('ANALYZE document_access_log')
+    const measure = async (query: SQL) => {
+      const { sql: text, params } = new PgDialect().sqlToQuery(query)
+      const result = (await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, params)).rows[0]['QUERY PLAN'][0]
+      const pages = ['Shared Hit Blocks', 'Shared Read Blocks', 'Local Hit Blocks', 'Local Read Blocks'].reduce((sum, k) => sum + result.Plan[k], 0)
+      return { pages, ms: result['Execution Time'] as number, plan: JSON.stringify(result.Plan) }
+    }
+    const due = RULES.fileLog.where(new Date(), P)
+    expect((await c.query('SELECT count(*)::int AS n FROM document_access_log')).rows[0].n).toBe(198_000)
+    const [count, clear] = [await measure(sql`SELECT count(*) FROM document_access_log WHERE ${due}`), await measure(sql`DELETE FROM document_access_log WHERE ${due}`)]
+    expect((await c.query('SELECT count(*)::int AS n FROM document_access_log')).rows[0].n).toBe(198_000 - 360)
+    // Two passes over the log once a night (measured 28 Dec 2026: 4,816 and 5,176 pages, 50 ms each).
+    expect(count.pages, count.plan).toBeLessThanOrEqual(7000)
+    expect(clear.pages, clear.plan).toBeLessThanOrEqual(7000)
+    for (const m of [count, clear]) expect(m.ms, m.plan).toBeLessThan(500)
+  } finally {
+    await c.query('ROLLBACK')
+    c.release()
+  }
+})
+
 it('a full night at the cap (50 cases with papers, 50 warnings) is done within 10 seconds', async () => {
   await clean(payload)
   workingMail(payload)

@@ -68,6 +68,7 @@ const ALL_LOGINS = 50
 // Counts a sign-in of this visitor before the password is checked: for this login (`login` names it) and in all. Null when
 // one of the two is used up; that writes nothing. Otherwise what gives the try back, for a right password.
 // Always the login first, then the total, so that two at once cannot lock each other up.
+// The 2-step code of a person counts like one more login, so codes and passwords share the total (src/staff/totpCodes.ts).
 export const countSignIn = async ({ headers, payload }: Pick<PayloadRequest, 'headers' | 'payload'>, login: string): Promise<((tx: Pick<typeof payload.db.drizzle, 'execute'>) => Promise<unknown>) | null> => {
   const who = clientAddress(headers)
   checkAddress(payload, who)
@@ -90,3 +91,22 @@ export const countSignIn = async ({ headers, payload }: Pick<PayloadRequest, 'he
     WITH one AS (UPDATE form_rate SET count = count - 1 WHERE key_hash = ${one} AND hour = ${rows[0].hour}::timestamptz RETURNING hour)
     UPDATE form_rate SET count = count - 1 WHERE key_hash = ${all} AND hour = (SELECT hour FROM one)`)
 }
+
+// 2-step codes that were used, each for one person. Not by the current hour, because a code still works after the turn of one:
+// all have the same endless `hour`, so the primary key lets exactly one request in, and the daily clean-up leaves them alone.
+// `count` is the minute of use. The add-on takes a code for about 90 seconds; the next one used clears those older than 10 minutes.
+// The hash after USED starts with a letter that no other key has (those are hex), so the index finds them together.
+const USED = 'totp '
+const usedKey = (payload: PayloadRequest['payload'], person: string, code: string) => USED + keyOf(payload, 'used 2-step code', `${person} ${code}`)
+
+export const codeWasUsed = async (payload: PayloadRequest['payload'], person: string, code: string): Promise<boolean> =>
+  !!(await payload.db.drizzle.execute(sql`SELECT 1 FROM form_rate WHERE key_hash = ${usedKey(payload, person, code)} AND hour = 'infinity'`)).rowCount
+
+// True for the one request that records it.
+export const useCode = async (payload: PayloadRequest['payload'], person: string, code: string): Promise<boolean> =>
+  !!(await payload.db.drizzle.execute(sql`
+    WITH minute AS (SELECT floor(extract(epoch FROM now()) / 60)::int AS now), old AS (
+      DELETE FROM form_rate WHERE key_hash >= ${USED} AND hour = 'infinity' AND count < (SELECT now FROM minute) - 10
+    )
+    INSERT INTO form_rate (key_hash, hour, count) SELECT ${usedKey(payload, person, code)}, 'infinity', now FROM minute
+    ON CONFLICT DO NOTHING RETURNING 1`)).rowCount

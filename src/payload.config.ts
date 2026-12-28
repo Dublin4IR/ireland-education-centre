@@ -37,6 +37,8 @@ import { siteUrl } from './siteUrl'
 import { goEndpoint } from './site/go'
 import { searchEndpoint } from './site/search'
 import { publicTables } from './site/tables'
+import { ownLock } from './staff/editLocks'
+import { guardTotpCodes } from './staff/totpCodes'
 import { bindTotpToSession } from './staff/totpSession'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -88,7 +90,7 @@ const config = buildConfig({
   plugins: [
     documentStorage,
     imageStorage,
-    payloadTotp({ collection: 'users', forceSetup: true, totp: { issuer: 'IEC' } }), // must stay last (G13)
+    payloadTotp({ collection: 'users', forceSetup: true, forceWhiteBackgroundOnQrCode: true, totp: { issuer: 'IEC' } }), // must stay last (G13)
   ],
 })
 
@@ -112,6 +114,8 @@ export default config.then((c) => {
   }
   // payload-totp wraps this rule at startup and opens it to any signed-in user when there is none to wrap.
   own('payload-locked-documents').access.readVersions = ({ req }) => isStaff(req.user)
+  const locks = own('payload-locked-documents')
+  locks.hooks.beforeValidate = [...(locks.hooks.beforeValidate ?? []), ownLock]
   // Payload's preferences routes skip the access rules above, so they get the same check.
   const preferences = own('payload-preferences')
   if (preferences.endpoints) {
@@ -122,6 +126,7 @@ export default config.then((c) => {
   }
   for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
   bindTotpToSession(own('users'))
+  guardTotpCodes(c.endpoints)
   // payload-totp's own hook reads without `req`: a second connection, while a save holds the first. Enough saves at once
   // then wait for each other for good.
   const hasTotp = own('users').fields.find((f): f is CheckboxField => 'name' in f && f.name === 'hasTotp')

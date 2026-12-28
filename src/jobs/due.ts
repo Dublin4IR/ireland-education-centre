@@ -53,8 +53,8 @@ export const RULES = {
   companies: { table: 'companies', words: 'companies without people', where: (now, p) => sql`empty_since < ${months(now, p.emptyCompanyMonths)} AND NOT ${companyInUse(now)}` },
   unconfirmed: { table: 'accounts', words: 'student accounts never confirmed', where: (now, p) => sql`kind = 'student' AND _verified = false AND created_at < ${days(now, p.unconfirmedAccountDays)}` },
   signinLog: { table: 'signin_log', words: 'lines of the sign-in log', where: (now, p) => sql`at < ${months(now, p.signinLogMonths)}` },
-  // The one row kept for each deleted student file (doc 07 4.7), for as long as sign-ins.
-  fileLog: { table: 'document_access_log', words: 'log lines of deleted student files', where: (now, p) => sql`action = 'delete' AND at < ${months(now, p.signinLogMonths)}` },
+  // Every row left of a deleted student file (doc 07 4.7), together, as long after the delete as sign-ins are kept.
+  fileLog: { table: 'document_access_log', words: 'log lines of deleted student files', where: (now, p) => sql`document_id IN (SELECT document_id FROM document_access_log WHERE action = 'delete' AND at < ${months(now, p.signinLogMonths)})` },
 } satisfies Record<string, Rule>
 export type Kind = keyof typeof RULES
 

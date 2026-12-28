@@ -23,6 +23,9 @@ const longDay = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeZone: 
 // Otherwise sign-up would send a stranger's text to anyone.
 const hello = (name: string): string => `Hello ${escapeHtml(name)},`
 
+// To the Adviser of a booked time that was cancelled.
+const NEW_LINK = 'To offer it again, open it again with a new Google Meet link: the student has had the old one.'
+
 export const emails = {
   confirm: (token: string) => ({
     subject: 'Confirm your email address',
@@ -119,7 +122,7 @@ export const emails = {
     subject: 'Consultation cancelled',
     html: page(
       hello(name),
-      to === 'student' ? `You cancelled your consultation on ${time}.` : `The consultation on ${time} was cancelled. The time is free again.`,
+      to === 'student' ? `You cancelled your consultation on ${time}.` : `The consultation on ${time} was cancelled, and the time is closed. ${NEW_LINK}`,
       to === 'student' ? `You can book another one here: ${link('sign-in')}` : `See your times here: ${staffLink('consultation-slots')}`,
     ),
   }),
@@ -136,11 +139,20 @@ export const emails = {
     subject: 'Consultation cancelled',
     html: page(hello(name), `We cancelled your consultation on ${time} for you.`, `You can book another one here: ${link('sign-in')}`),
   }),
+  // To the student, when the Adviser or the link is another one.
+  consultationChanged: (name: string, time: string) => ({
+    subject: 'Your consultation has changed',
+    html: page(
+      hello(name),
+      `We changed something in your consultation on ${time}. The time stays the same.`,
+      `Please use the meeting link that is in your account now, not one you saved before: ${link('sign-in')}`,
+    ),
+  }),
   slotWithdrawn: (name: string, time: string, to: 'student' | 'staff') => ({
     subject: 'Consultation cancelled by us',
     html: page(
       hello(name),
-      to === 'student' ? `We are sorry: we had to cancel your consultation on ${time}.` : `An Admin withdrew your consultation time on ${time}.`,
+      to === 'student' ? `We are sorry: we had to cancel your consultation on ${time}.` : `An Admin withdrew your consultation time on ${time}. ${NEW_LINK}`,
       to === 'student' ? `Please book another time here: ${link('sign-in')}` : `See your times here: ${staffLink('consultation-slots')}`,
     ),
   }),

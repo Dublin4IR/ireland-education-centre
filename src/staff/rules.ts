@@ -2,13 +2,19 @@ import { sql } from '@payloadcms/db-postgres'
 import {
   APIError,
   AuthenticationError,
+  initTransaction,
+  killTransaction,
   ValidationError,
   type CollectionBeforeChangeHook,
   type CollectionBeforeLoginHook,
   type CollectionBeforeOperationHook,
+  type PayloadRequest,
 } from 'payload'
+import { cleanEmail } from '../accounts/rules'
+import { checkPresent, isPassword } from '../accounts/tries'
 import { releaseSlots } from '../consultations/slots'
 import { requireTx } from '../db/tables'
+import { logStaffChange } from './resetTotp'
 
 export const MIN_PASSWORD = 12
 
@@ -25,26 +31,53 @@ export const checkPasswordLength: CollectionBeforeOperationHook = ({ args, opera
 }
 
 // Payload saves a bulk update in parallel inside one transaction, so the Admin count below would not see the
-// other changes: all Admins could go at once (seen in a test).
+// other changes: all Admins could go at once (seen in a test). A password or an email is access too, and one person's.
 export const onePersonAtATime: CollectionBeforeOperationHook = ({ args, operation }) => {
   const { data, id } = args as { data?: Record<string, unknown>; id?: string }
-  if (operation === 'update' && !id && data && ['role', 'deactivatedAt', 'totpSecret'].some((field) => field in data)) {
+  if (operation === 'update' && !id && data && ['role', 'deactivatedAt', 'totpSecret', 'password', 'email'].some((field) => field in data)) {
     throw new APIError('Change role or access for one person at a time.', 400)
   }
   return args
 }
+
+// Or an Admin's open session could guess that Admin's password without end: 20 tries, unlock, 20 more.
+export const refuseOwnUnlock: CollectionBeforeOperationHook = ({ args, operation, req }) => {
+  if (operation !== 'unlock' || req.user?.collection !== 'users') return
+  if (cleanEmail((args as { data?: { email?: unknown } }).data?.email) !== cleanEmail(req.user.email)) return
+  throw new APIError('Ask another Admin to unlock your login, or wait 10 minutes.', 403)
+}
+
+// The message is also the label: the admin screen shows labels in its pop-up, and "Change Password" is closed after a refusal.
+const refuse = (path: string, message: string, req: PayloadRequest) =>
+  new ValidationError({ collection: 'users', errors: [{ label: message, message, path }] }, req.t)
+const changedMeanwhile = () => new APIError('This person was changed by someone else just now. Reload and try again.', 409)
 
 type Row = { id: string; role: string; off: boolean; totp_secret: string | null }
 
 // Role, deactivation and the 2-step secret change only here; the database trigger in
 // src/db/staffGuard.ts refuses every other write to them.
 export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
+  const { currentPassword } = data
+  delete data.currentPassword // never stored, returned or logged
   if (operation === 'create') {
     data.deactivatedAt = null
     data.sessions = [] // Payload closes this field on update only: a create could bring its own login sessions
     // Only an Admin can add people, so a first person with any other role would lock everyone out.
     if (req.url && new URL(req.url, 'http://x').pathname.endsWith('/users/first-register')) data.role = 'admin'
     return data
+  }
+
+  const newPassword = !!data.password
+  const newEmail = data.email !== undefined && cleanEmail(data.email) !== cleanEmail(originalDoc.email) // the admin form always sends it
+  const staff = req.user?.collection === 'users' ? req.user : null // null: our own server code
+  if (staff?.id === originalDoc.id && (newPassword || newEmail)) {
+    // Payload opened its transaction before this and has only read in it. The try must stay counted when the save is refused,
+    // and counting it beside an open transaction takes a second connection. So the transaction ends here and a new one starts.
+    await killTransaction(req)
+    const hash = await checkPresent(req.payload, 'users', originalDoc.id, currentPassword)
+    if (!hash) throw refuse('currentPassword', 'Enter your current password. After 20 wrong tries wait 10 minutes.', req)
+    if (hash !== originalDoc.hash) throw changedMeanwhile() // a later change is caught at the write (src/db/staleWrites.ts)
+    await initTransaction(req)
   }
 
   const before = { role: originalDoc.role, off: originalDoc.deactivatedAt ?? null, secret: originalDoc.totpSecret ?? null }
@@ -57,7 +90,17 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, origi
     data.resetPasswordToken = null
   }
   data.deactivatedAt = off
+  // Why they were away may be that somebody knows the old password.
+  if (before.off && !off && (!newPassword || (await isPassword(req.payload, originalDoc, data.password)))) {
+    throw refuse('password', 'To let this person back in press "Change Password" on this page and set a new one (not the present one) in the same save.', req)
+  }
   const secret = off ? null : (next.totpSecret ?? null)
+  if (staff && staff.id !== originalDoc.id) {
+    // The login does not say that it is locked: after earlier wrong tries the new password would look wrong for 10 minutes.
+    if (newPassword) Object.assign(data, { loginAttempts: 0, lockUntil: null })
+    // The code of somebody switched off. `resetTotp` logs its own.
+    await logStaffChange(req, originalDoc.id, [...(off && before.secret ? ['code' as const] : []), ...(newPassword ? ['password' as const] : []), ...(newEmail ? ['email' as const] : [])])
+  }
   if (next.role === before.role && off === before.off && secret === before.secret) return data
 
   const tx = await requireTx(req)
@@ -69,7 +112,7 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, origi
     ORDER BY id FOR UPDATE`)) as unknown as { rows: Row[] }
   const now = rows.find((r) => r.id === originalDoc.id)
   if (!now || now.role !== before.role || now.off !== !!before.off || (now.totp_secret ?? null) !== before.secret) {
-    throw new APIError('This person was changed by someone else just now. Reload and try again.', 409)
+    throw changedMeanwhile()
   }
   const wasAdmin = before.role === 'admin' && !before.off
   const staysAdmin = next.role === 'admin' && !off

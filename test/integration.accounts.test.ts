@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { overLimit } from '../src/db/formRate'
 import { PASSWORD, api, confirm, fakeMail, newAccount, newEmail, row, settle, signIn, signUpBody, tokenIn, waiting } from './accounts.helpers'
 import { newStaff, payloadInstance } from './helpers'
+import { during, watchHash } from './signIn.helpers'
 
 vi.mock('next/server', async (original) => ({
   ...(await original<object>()),
@@ -156,19 +157,13 @@ describe('confirming asks for the password', () => {
     expect((await signIn(email)).status).toBe(200)
   })
 
-  it('a sign-up between the password check and the write is not confirmed', async () => {
+  it('a sign-up that lands while the password is being checked is not confirmed', async () => {
     const email = newEmail()
     await signUp(email)
-    const real = payload.login.bind(payload)
-    const login = vi.spyOn(payload, 'login').mockImplementationOnce(async (args) => {
-      try {
-        return (await real(args)) as never
-      } finally {
-        await signUp(email, { password: NEW_PASSWORD })
-      }
-    })
+    const race = during(String((await row(payload, email))!.salt), () => signUp(email, { password: NEW_PASSWORD }))
     expect((await confirm(tokenIn(mail[0]))).status).toBe(400)
-    login.mockRestore()
+    watchHash(undefined)
+    expect(race.ran, 'the race did not happen').toBe(true)
     expect(await row(payload, email)).toMatchObject({ _verified: false })
   })
 

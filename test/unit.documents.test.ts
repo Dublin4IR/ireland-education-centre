@@ -88,6 +88,11 @@ describe('the document access log screen', () => {
       expect(readLog).toHaveBeenCalledTimes(sees ? 1 : 0)
     })
   }
+  it('a line kept after its file was deleted says who, whose, what, when, and that the file was deleted', async () => {
+    readLog.mockResolvedValueOnce([{ at: '2026-12-18T10:00:00Z', action: 'view', student_name: 'Sam', student_email: 'sam@test.invalid', staff_name: 'Ann', by_student: false, original_name: null, doc_type: null }] as never)
+    const html = await render({ collection: 'users', role: 'admin', _strategy: 'totp' })
+    expect(html).toMatch(/<td>18 Dec 2026[^<]*<\/td><td>Opened<\/td><td>Ann<\/td><td>Sam \(sam@test\.invalid\)<\/td><td>The file was deleted<\/td>/)
+  })
   it('filters go through as given, a name is text, and an unknown email shows nothing', async () => {
     const admin = { collection: 'users', role: 'admin', _strategy: 'totp' }
     readLog.mockClear()

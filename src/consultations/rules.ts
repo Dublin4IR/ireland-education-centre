@@ -34,6 +34,10 @@ export const cleanMeetLink = (link: unknown): string | null => {
   return origin === 'https://meet.google.com' && !username && !password && /^\/[\w-]{3,100}(\/[\w-]{3,100})?$/.test(pathname) ? origin + pathname : null
 }
 
+// Which room a clean link opens. Google lets people leave out the hyphens of a code, and capitals are taken as the same,
+// to be safe. `refuseUsedLink` in slots.ts does the same in SQL.
+export const meetRoom = (link: string): string => link.toLowerCase().replaceAll('-', '')
+
 // "Thursday 28 January 2027 at 10:00 Greenwich Mean Time". The zone in words, so it is right in summer and winter.
 const when = new Intl.DateTimeFormat('en-IE', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Dublin', timeZoneName: 'long',
