@@ -31,6 +31,8 @@ beforeAll(async () => {
   vi.stubEnv('VERCEL', '1')
   await q('CREATE SCHEMA perf')
   await q('CREATE EXTENSION pg_stat_statements SCHEMA perf')
+  // A used code is read again for 10 minutes, and a setup locks every active Admin: what earlier files leave of both costs pages.
+  await q('TRUNCATE form_rate, users CASCADE')
   await q(`INSERT INTO form_rate SELECT 'perf-' || md5(g::text), date_trunc('hour', now()), 1 FROM generate_series(1, 5000) g`)
   await q('VACUUM ANALYZE form_rate')
   // Earlier files leave dead rows and half-old statistics in these two: the same 4 statements of `me` read 12 pages or 40.
