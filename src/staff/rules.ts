@@ -17,6 +17,7 @@ import { releaseSlots } from '../consultations/slots'
 import { requireTx } from '../db/tables'
 import { HOW_DATE } from '../facts/dateFormat'
 import { isDate } from '../facts/dates'
+import { changed, iso } from '../saves/changed'
 import { logStaffChange } from './resetTotp'
 
 export const MIN_PASSWORD = 12
@@ -57,11 +58,25 @@ const changedMeanwhile = () => new APIError('This person was changed by someone 
 
 type Row = { id: string; role: string; off: boolean; totp_secret: string | null }
 
+// A staff form sends what its page was opened with, as the text `[name, email, role, deactivatedAt]` (src/components/OpenedVersion.tsx).
+// Not `updatedAt`: that also moves at every sign-in. Locks the same rows in the same order as `guardStaffChange`, so that two
+// Admins who save each other never wait in a circle.
+export const judgeStaff = async (req: PayloadRequest, id: string, opened: unknown) => {
+  const { rows } = await (await requireTx(req)).execute<{ id: string; name: string; email: string; role: string; deactivated_at: string | null }>(sql`
+    SELECT id, name, email, role, deactivated_at FROM users
+    WHERE id = ${id} OR (role = 'admin' AND deactivated_at IS NULL)
+    ORDER BY id FOR UPDATE`)
+  const now = rows.find((r) => r.id === id.toLowerCase())
+  if (now && opened !== JSON.stringify([now.name, now.email, now.role, iso(now.deactivated_at) ?? null])) throw changed()
+}
+
 // Role, deactivation and the 2-step secret change only here; the database trigger in
 // src/db/staffGuard.ts refuses every other write to them.
 export const guardStaffChange: CollectionBeforeChangeHook = async ({ context, data, originalDoc, operation, req }) => {
   const { currentPassword } = data
   delete data.currentPassword // never stored, returned or logged
+  const { openedStaff } = context
+  delete context.openedStaff // of this one save
   if (operation === 'create') {
     data.deactivatedAt = null
     data.sessions = [] // Payload closes this field on update only: a create could bring its own login sessions
@@ -85,6 +100,7 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ context, da
     if (!hash) throw refuse('currentPassword', 'Enter your current password. After 20 wrong tries wait 10 minutes.', req)
     if (hash !== originalDoc.hash) throw changedMeanwhile() // a later change is caught at the write (src/db/staleWrites.ts)
     await initTransaction(req)
+    if (openedStaff !== undefined) await judgeStaff(req, originalDoc.id, openedStaff) // the lock of before is gone
   }
 
   const before = { role: originalDoc.role, off: originalDoc.deactivatedAt ?? null, secret: originalDoc.totpSecret ?? null }
