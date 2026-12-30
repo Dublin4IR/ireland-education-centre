@@ -80,7 +80,7 @@ const measure = async (studentId: string, run: (req: PayloadRequest, db: Db) => 
     const costs: ReturnType<typeof cost>[] = []
     for (const { client, query } of caught) costs.push(cost((await client.query(`${PLAN} ${query.text}`, query.values)).rows))
     const scans = costs.flatMap((c) => [...c.plan.matchAll(/"Node Type":"Seq Scan"[^{}]*?"Relation Name":"(\w+)"/g)].map((m) => m[1]))
-    return { queries: costs.length, pages: costs.reduce((t, c) => t + c.pages, 0), ms: costs.reduce((t, c) => t + c.ms, 0), scans, each: costs.map((c, i) => ({ pages: c.pages, text: caught[i].query.text.slice(0, 80) })) }
+    return { queries: costs.length, pages: costs.reduce((t, c) => t + c.pages, 0), ms: costs.reduce((t, c) => t + c.ms, 0), scans, each: costs.map((c, i) => ({ ms: c.ms, pages: c.pages, text: caught[i].query.text.slice(0, 80) })) }
   } finally {
     vi.restoreAllMocks()
     await payload.db.rollbackTransaction(transactionID)
@@ -197,3 +197,32 @@ it('an Adviser looking for an application by name and course, among 15,000', asy
   expect(got.queries, JSON.stringify(got)).toBeLessThanOrEqual(5)
   expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
 })
+
+it('an Adviser typing a name without its accents, among 15,000 applications and 30,000 files', async () => {
+  const { id } = await newAccount(payload)
+  // Every third student has a name of their own with accents: 5,000 names that the database's own search cannot find.
+  const prepare = async (db: Db) => {
+    await db.execute(`UPDATE applications SET student_name = 'Zoë Müller ' || id WHERE student_email = 'p@test.invalid' AND abs(hashtext(id::text)) % 3 = 0`)
+    await db.execute('ANALYZE applications')
+  }
+  const user = { id: adviser.id, collection: 'users', role: 'adviser', _strategy: 'totp' } as never
+  const searches = {
+    'the list of applications': (req: PayloadRequest) =>
+      payload.find({ collection: 'applications', req, overrideAccess: false, depth: 0, limit: 10, where: { or: ['studentName', 'studentEmail', 'courseTitle', 'partnerName'].map((field) => ({ [field]: { like: 'zoe muller' } })) } }),
+    'a choice box': (req: PayloadRequest) => payload.find({ collection: 'applications', req, overrideAccess: false, depth: 0, limit: 10, select: { label: true }, where: { label: { like: 'muller C September 2027' } } }),
+    'the list of files': (req: PayloadRequest) => payload.find({ collection: 'student-documents', req, overrideAccess: false, depth: 0, limit: 10, where: { or: [{ originalName: { like: 'zoe muller' } }, { studentName: { like: 'zoe muller' } }] } }),
+  }
+  for (const [what, search] of Object.entries(searches)) {
+    const got = await measure(id, async (req) => {
+      req.user = user
+      const { docs } = await search(req)
+      expect(docs, what).toHaveLength(10)
+    }, false, prepare)
+    expect(got.queries, `${what} ${JSON.stringify(got)}`).toBeLessThanOrEqual(6)
+    // Measured: 37 to 73 ms for the applications. The files: 122 ms, of which 85 are Payload counting the hits: it looks into the
+    // name of every file, as it did before this search knew students. Finding the student's applications is the rest.
+    const files = what === 'the list of files'
+    if (files) expect(got.each[0].ms, `${what} ${JSON.stringify(got)}`).toBeLessThan(100)
+    expect(got.ms, `${what} ${JSON.stringify(got)}`).toBeLessThan(files ? 200 : 100)
+  }
+}, 120_000)

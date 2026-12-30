@@ -26,12 +26,12 @@ export const readBlock = (block: { date?: unknown; start?: unknown; end?: unknow
   return count < 1 ? { error: `The end must be at least ${SLOT_MINUTES} minutes after the start.` } : { first, count }
 }
 
-// Google Meet only. The address is taken apart, not searched, so "https://meet.google.com@evil.example" does not pass.
+// A Google Meet room only: ten letters, as Google's own help says. `/new`, `/landing` and a nickname give no fixed room. The address is taken apart, not searched, so "https://meet.google.com@evil.example" does not pass.
 // What follows ? or # is dropped: Meet has a page that forwards to any address given there.
 export const cleanMeetLink = (link: unknown): string | null => {
   if (typeof link !== 'string' || !URL.canParse(link.trim())) return null
   const { origin, username, password, pathname } = new URL(link.trim())
-  return origin === 'https://meet.google.com' && !username && !password && /^\/[\w-]{3,100}(\/[\w-]{3,100})?$/.test(pathname) ? origin + pathname : null
+  return origin === 'https://meet.google.com' && !username && !password && /^\/[a-z]{3}-?[a-z]{4}-?[a-z]{3}$/i.test(pathname) ? origin + pathname : null
 }
 
 // Which room a clean link opens. Google lets people leave out the hyphens of a code, and capitals are taken as the same,

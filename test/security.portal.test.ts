@@ -7,7 +7,7 @@ import { signedIn } from './accountItems.helpers'
 import { api, PASSWORD, waiting } from './accounts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
 import { Browser } from './http'
-import { newSlot, staffMember } from './portal.helpers'
+import { newMeet, newSlot, staffMember } from './portal.helpers'
 // After the helpers: they load the app's config, which the mock of next/headers below needs first.
 import { ConsultationsView } from '../src/components/ConsultationsView'
 import { MessagesView } from '../src/components/MessagesView'
@@ -103,7 +103,7 @@ describe('every role on every endpoint', () => {
 
 it('giving a time away and reusing a link: nobody but an Admin changes somebody else\'s time, and hostile links change nothing', async () => {
   const s = await signedIn(payload)
-  const [mine, used] = [`https://meet.google.com/mine-${crypto.randomUUID()}`, `https://meet.google.com/used-${crypto.randomUUID()}`]
+  const [mine, used] = [newMeet(), newMeet()]
   const theirs = await newSlot(payload, owner.id, `now() + interval '6 days'`, s.id, mine)
   const gone = await newSlot(payload, owner.id, `now() + interval '7 days'`, s.id, used)
   await payload.db.pool.query('UPDATE consultation_slots SET cancelled_at = now() WHERE id = $1', [gone])
@@ -113,7 +113,7 @@ it('giving a time away and reusing a link: nobody but an Admin changes somebody 
   for (const [name, call] of Object.entries(people)) {
     const give = (meetLink: unknown) => call('POST', '/consultation-slots/reassign', { slot: theirs, adviser: target.id, meetLink })
     const open = (meetLink: unknown) => call('POST', '/consultation-slots/open', { date: '2036-05-05', start: '10:00', end: '10:30', meetLink })
-    if (name !== 'admin') expect([401, 403], name).toContain((await give('https://meet.google.com/fresh-link-abc')).status)
+    if (name !== 'admin') expect([401, 403], name).toContain((await give('https://meet.google.com/fre-link-abc')).status)
     if (name === 'admin') for (const link of [...HOSTILE, used, mine]) expect((await give(link)).status, JSON.stringify(link)).toBe(400)
     if (ADVISERS.includes(name)) for (const link of [...HOSTILE, used]) expect((await open(link)).status, `${name} ${JSON.stringify(link)}`).toBe(400)
     else expect([401, 403], name).toContain((await open(used)).status)

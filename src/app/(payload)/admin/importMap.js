@@ -24,6 +24,7 @@ import { ParagraphFeatureClient as ParagraphFeatureClient_e70f5e05f09f93e00b997e
 import { BodyError as BodyError_3031c3a522b28aa78ee551959890513b } from '../../../components/RichTextNotes'
 import { PasteHint as PasteHint_3031c3a522b28aa78ee551959890513b } from '../../../components/RichTextNotes'
 import { CampusRefused as CampusRefused_3c98b05c082b778f785ebc4e7e824abb } from '../../../components/CampusRefused'
+import { StudentLinks as StudentLinks_73cd61ceeb153490d54414db4cf61562 } from '../../../components/StudentLinks'
 import { StatusField as StatusField_6a1b0ff87453147e9d6df3aa6aead8e7 } from '../../../components/Applications'
 import { BirthDateField as BirthDateField_b930a3546893c7e6feb37011d4efae4a } from '../../../components/BirthDateField'
 import { AnswersField as AnswersField_6a1b0ff87453147e9d6df3aa6aead8e7 } from '../../../components/Applications'
@@ -33,8 +34,10 @@ import { ConsultationsView as ConsultationsView_0087bfe10040dba05e916566946f64ad
 import { MessagesView as MessagesView_32e738745c2f8654cd8cc4e4de332924 } from '../../../components/MessagesView'
 import { InviteCompany as InviteCompany_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
 import { WithdrawInvite as WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
+import { ApplicationBox as ApplicationBox_1b8b879b98b76c16292a5b7ab62450ee } from '../../../components/ApplicationBox'
 import { KindCell as KindCell_5946647a6f89af75099dad27a4aaec12 } from '../../../components/EnglishTest'
 import { KindNote as KindNote_5946647a6f89af75099dad27a4aaec12 } from '../../../components/EnglishTest'
+import { StudentFile as StudentFile_8e2a1df628fd425d418a8ea917ad561d } from '../../../components/StudentFile'
 import { FileNotOpen as FileNotOpen_5df931bd685eaceea50b14b9bbffb3ff } from '../../../components/FileNotOpen'
 import { LogOut as LogOut_b79efc39b783a3c0be53b13b063ae961 } from '../../../components/SignOut'
 import { CountsLink as CountsLink_4cf402bf2070d57b62510814d90073ab } from '../../../components/CountsView'
@@ -42,8 +45,9 @@ import { LeadsPrivacyLink as LeadsPrivacyLink_819a829a73ed7ec84e8e9f914e8a30a8 }
 import { DocumentLogLink as DocumentLogLink_4996a6c8b0c604e2cb1758a7da6dcb74 } from '../../../components/DocumentLogView'
 import { SignInLogLink as SignInLogLink_50b3eb76bd1c77cba1cb1e2eb3052648 } from '../../../components/SignInLogView'
 import { StoppedRunsLink as StoppedRunsLink_5f4d32128ea9aad3f707abea45196d12 } from '../../../components/StoppedRunsView'
-import { S3ClientUploadHandler as S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24 } from '@payloadcms/storage-s3/client'
 import { StudentDoor as StudentDoor_ca8690476014eb0037246b0ddba4ee1a } from '../../../components/StudentDoor'
+import { BackAgain as BackAgain_bb84f6e1babc610d1bd659e0c1fd92d2 } from '../../../components/BackAgain'
+import { S3ClientUploadHandler as S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24 } from '@payloadcms/storage-s3/client'
 import { TOTPProvider as TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { SetupTotp as SetupTotp_4a21116efc39121192c2e68cbc54dc9f } from '../../../components/TotpPages'
 import { TOTPSetup as TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
@@ -84,6 +88,7 @@ export const importMap = {
   "/components/RichTextNotes#BodyError": BodyError_3031c3a522b28aa78ee551959890513b,
   "/components/RichTextNotes#PasteHint": PasteHint_3031c3a522b28aa78ee551959890513b,
   "/components/CampusRefused#CampusRefused": CampusRefused_3c98b05c082b778f785ebc4e7e824abb,
+  "/components/StudentLinks#StudentLinks": StudentLinks_73cd61ceeb153490d54414db4cf61562,
   "/components/Applications#StatusField": StatusField_6a1b0ff87453147e9d6df3aa6aead8e7,
   "/components/BirthDateField#BirthDateField": BirthDateField_b930a3546893c7e6feb37011d4efae4a,
   "/components/Applications#AnswersField": AnswersField_6a1b0ff87453147e9d6df3aa6aead8e7,
@@ -93,8 +98,10 @@ export const importMap = {
   "/components/MessagesView#MessagesView": MessagesView_32e738745c2f8654cd8cc4e4de332924,
   "/components/InviteCompany#InviteCompany": InviteCompany_fa48ea6df9c7395fb02256dbba5053b1,
   "/components/InviteCompany#WithdrawInvite": WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1,
+  "/components/ApplicationBox#ApplicationBox": ApplicationBox_1b8b879b98b76c16292a5b7ab62450ee,
   "/components/EnglishTest#KindCell": KindCell_5946647a6f89af75099dad27a4aaec12,
   "/components/EnglishTest#KindNote": KindNote_5946647a6f89af75099dad27a4aaec12,
+  "/components/StudentFile#StudentFile": StudentFile_8e2a1df628fd425d418a8ea917ad561d,
   "/components/FileNotOpen#FileNotOpen": FileNotOpen_5df931bd685eaceea50b14b9bbffb3ff,
   "/components/SignOut#LogOut": LogOut_b79efc39b783a3c0be53b13b063ae961,
   "/components/CountsView#CountsLink": CountsLink_4cf402bf2070d57b62510814d90073ab,
@@ -102,8 +109,9 @@ export const importMap = {
   "/components/DocumentLogView#DocumentLogLink": DocumentLogLink_4996a6c8b0c604e2cb1758a7da6dcb74,
   "/components/SignInLogView#SignInLogLink": SignInLogLink_50b3eb76bd1c77cba1cb1e2eb3052648,
   "/components/StoppedRunsView#StoppedRunsLink": StoppedRunsLink_5f4d32128ea9aad3f707abea45196d12,
-  "@payloadcms/storage-s3/client#S3ClientUploadHandler": S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24,
   "/components/StudentDoor#StudentDoor": StudentDoor_ca8690476014eb0037246b0ddba4ee1a,
+  "/components/BackAgain#BackAgain": BackAgain_bb84f6e1babc610d1bd659e0c1fd92d2,
+  "@payloadcms/storage-s3/client#S3ClientUploadHandler": S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24,
   "payload-totp/rsc#TOTPProvider": TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512,
   "/components/TotpPages#SetupTotp": SetupTotp_4a21116efc39121192c2e68cbc54dc9f,
   "payload-totp/rsc#TOTPSetup": TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512,

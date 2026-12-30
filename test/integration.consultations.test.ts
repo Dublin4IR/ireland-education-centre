@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { signedIn } from './accountItems.helpers'
 import { api, PASSWORD, fakeMail, newAccount, settle, waiting } from './accounts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
-import { MEET, newSlot, staffMember, students } from './portal.helpers'
+import { MEET, newMeet, newSlot, staffMember, students } from './portal.helpers'
 // After the helpers: they load the app's config, which the mock of next/headers below needs first.
 import { deletePerson } from '../src/accounts/deletePerson'
 import { ConsultationsView } from '../src/components/ConsultationsView'
@@ -43,7 +43,7 @@ const slotRow = async (id: string) => (await q('SELECT * FROM consultation_slots
 const WITHDRAWN = { booked_by_id: null, booked_by_staff_id: null, booked_at: expect.any(Date), cancelled_at: expect.any(Date) }
 const sent = () => mail.map((m) => [m.to, m.subject]).sort()
 const OWN = 'https://meet.google.com/own-bloc-kxy' // never on a time that was booked and cancelled
-const NEW = () => `https://meet.google.com/new-${crypto.randomUUID()}`
+const NEW = newMeet
 const BLOCK = { date: '2035-03-25', start: '10:00', end: '11:40', meetLink: `${OWN}?authuser=1` } // the day the clocks change
 
 describe('opening a block', () => {
@@ -457,7 +457,7 @@ describe('a Meet link that a student has had (M2, M3, M6)', () => {
   const message = (res: { body: { errors?: { message: string }[] } }) => res.body.errors?.[0].message
 
   it('is not opened again, whoever cancelled, whosever time it was, and however the link is typed', async () => {
-    const [byStudent, byStaff, byAdviser, byDelete] = [1, 2, 3, 4].map((n) => `https://meet.google.com/abc-${n}efg-${crypto.randomUUID().slice(0, 8)}`)
+    const [byStudent, byStaff, byAdviser, byDelete] = [1, 2, 3, 4].map(newMeet)
     await cancelled(byStudent)
     const [a, b, c] = await students(payload, 3)
     const slots = [await newSlot(payload, adviser.id, day(2), a.id, byStaff), await newSlot(payload, adviser.id, day(3), b.id, byAdviser), await newSlot(payload, adviser.id, day(4), c.id, byDelete)]
@@ -465,7 +465,7 @@ describe('a Meet link that a student has had (M2, M3, M6)', () => {
     expect((await adviser.post('/consultation-slots/withdraw', { slot: slots[1] })).status).toBe(200)
     expect(await deletePerson(payload, c.id)).toBe(true)
     for (const by of [adviser, admin]) {
-      for (const link of [byStudent, byStaff, byAdviser, byDelete, `${byStudent}?authuser=1#x`, ` ${byStudent.replace('abc-', 'ABC-')} `, `https://meet.google.com/${byStudent.slice(24).replaceAll('-', '')}`]) {
+      for (const link of [byStudent, byStaff, byAdviser, byDelete, `${byStudent}?authuser=1#x`, ` ${byStudent.replace(/[a-z]{3}-/, (c) => c.toUpperCase())} `, `https://meet.google.com/${byStudent.slice(24).replaceAll('-', '')}`]) {
         const res = await by.post('/consultation-slots/open', { ...BLOCK, meetLink: link })
         expect(res.status, link).toBe(400)
         expect(message(res)).toContain('new Google Meet link')
@@ -502,7 +502,7 @@ describe('a Meet link that a student has had (M2, M3, M6)', () => {
     const slot = await newSlot(payload, adviser.id, day(2), s.id, present)
     const before = await slotRow(slot)
     const give = (body: object) => admin.post('/consultation-slots/reassign', { slot, adviser: other.id, ...body })
-    for (const body of [{}, { meetLink: '' }, { meetLink: null }, { meetLink: present }, { meetLink: `${present}?a=1` }, { meetLink: present.replace('/new', '/NEW') }, { meetLink: used }, { meetLink: [NEW()] }]) {
+    for (const body of [{}, { meetLink: '' }, { meetLink: null }, { meetLink: present }, { meetLink: `${present}?a=1` }, { meetLink: present.replace(/[a-z]{3}-/, (c) => c.toUpperCase()) }, { meetLink: used }, { meetLink: [NEW()] }]) {
       expect((await give(body)).status, JSON.stringify(body)).toBe(400)
     }
     expect(await slotRow(slot)).toEqual(before)
