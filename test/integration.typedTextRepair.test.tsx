@@ -182,7 +182,7 @@ describe('a page of one person never keeps the text of another', () => {
 
   it('signed out in another tab: the boxes take no typing until the same person is back, and then all goes on', async () => {
     await w.open(a, '/account/profile')
-    w.fill({ phone: 'typed-by-a' })
+    w.fill({ phone: '+353 1 555 0100' })
     await otherTab(null)
     expect(box('phone').readOnly).toBe(true)
     expect(w.$('[role=alert]').textContent).toMatch(/you signed out/i)

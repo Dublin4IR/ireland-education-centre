@@ -190,7 +190,7 @@ it('a script in a name, an answer, a message and the address is shown as text', 
   const bad = '<script>alert(1)</script><img src=x onerror=alert(2)>"\'>'
   const s = await studentBrowser(payload, { name: bad })
   const { id } = await s.post('/applications/start', { offering: await offering(payload) })
-  await s.post(`/applications/${id}/answers`, { answers: { ...ANSWERS, nationality: bad, note: `</textarea>${bad}` } })
+  await s.post(`/applications/${id}/answers`, { answers: { ...ANSWERS, qualification: bad, note: `</textarea>${bad}` } })
   await s.post('/messages/send', { body: bad })
   const draft = await htmlOf(s, `/account/applications/${id}`)
   await s.post(`/applications/${id}/send`, {})

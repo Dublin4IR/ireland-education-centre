@@ -305,6 +305,7 @@ export const StudentDocuments: CollectionConfig = {
       type: 'select',
       required: true,
       options: DOC_TYPES.map((value) => ({ value, label: label(value) })),
+      admin: { components: { Cell: '/components/EnglishTest#KindCell', Description: '/components/EnglishTest#KindNote' } },
     }),
     atCreate({ name: 'originalName', type: 'text', maxLength: MAX_NAME, admin: { description: 'The name shown to the student, such as "Offer letter". The stored file gets a random name.' } }),
     system({ name: 'student', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),

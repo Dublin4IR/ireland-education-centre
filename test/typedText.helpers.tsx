@@ -191,3 +191,21 @@ export const newTab = () => {
 export const refusal = (status: number, message = 'x', errors: { path: string; message: string }[] = []) =>
   Response.json({ errors: [{ message, ...(errors.length && { data: { errors } }) }] }, { status })
 export const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+
+// As Chrome's translator does it: every text goes into <font><font>. `replace`: a new text takes the place of the old one.
+export const translate = (document: Document, how: 'wrap' | 'replace') => {
+  const walk = document.createTreeWalker(document.body, 4) // texts
+  const texts: Text[] = []
+  while (walk.nextNode()) texts.push(walk.currentNode as Text)
+  for (const old of texts) {
+    if (old.parentElement!.closest('script, style, textarea, font')) continue
+    if (how === 'replace') {
+      old.replaceWith(document.createTextNode(old.data))
+      continue
+    }
+    const [outer, inner] = [document.createElement('font'), document.createElement('font')]
+    outer.append(inner)
+    inner.textContent = old.data
+    old.replaceWith(outer)
+  }
+}

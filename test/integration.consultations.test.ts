@@ -9,7 +9,7 @@ import { MEET, newSlot, staffMember, students } from './portal.helpers'
 // After the helpers: they load the app's config, which the mock of next/headers below needs first.
 import { deletePerson } from '../src/accounts/deletePerson'
 import { ConsultationsView } from '../src/components/ConsultationsView'
-import { bookSlot, cancelBooking, giveSlot } from '../src/consultations/slots'
+import { bookSlot, cancelBooking, giveSlot, studentTimes } from '../src/consultations/slots'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
@@ -224,7 +224,7 @@ describe('staff book and cancel for a student', () => {
 
       mail.length = 0
       expect((await by.post('/consultation-slots/cancel-for', { slot, student: s.id })).status).toBe(200)
-      expect(await slotRow(slot)).toMatchObject(WITHDRAWN)
+      expect(await slotRow(slot)).toMatchObject({ ...WITHDRAWN, booked_by_id: s.id, booked_by_staff_id: by.id }) // the student stays, to be told (C1)
       await settle()
       expect(sent()).toEqual([[adviser.email, 'Consultation cancelled'], [s.email, 'Consultation cancelled']].sort())
       expect(mail.find((m) => m.to === s.email)!.html).toContain('We cancelled your consultation')
@@ -233,7 +233,7 @@ describe('staff book and cancel for a student', () => {
     expect((await s.post('/consultation-slots/book', { slot: await newSlot(payload, adviser.id) })).status).toBe(200) // staff did not use up the student's tries
   })
 
-  it('records which staff member booked, and forgets it when the booking is cancelled (D-208)', async () => {
+  it('records which staff member booked, and forgets it when the student cancels or leaves (D-208)', async () => {
     const [s] = await students(payload, 1)
     const helper = await staffMember(payload, 'adviser')
     let slot = await newSlot(payload, adviser.id)
@@ -260,7 +260,8 @@ describe('staff book and cancel for a student', () => {
     slot = await newSlot(payload, other.id)
     expect((await bookFor()).status).toBe(200)
     expect((await helper.post('/consultation-slots/cancel-for', { slot, student: s.id })).status).toBe(200)
-    expect(await by()).toBeNull()
+    expect(await by()).toBe(helper.id) // the student's download says who booked it
+    const byIec = slot
     slot = await newSlot(payload, other.id)
     expect((await bookFor()).status).toBe(200)
     const past = await newSlot(payload, adviser.id, `now() - interval '10 minutes'`, s.id) // still running
@@ -268,7 +269,46 @@ describe('staff book and cancel for a student', () => {
     mail.length = 0
     expect(await deletePerson(payload, s.id)).toBe(true)
     expect(sent()).toEqual([[other.email, 'Consultation cancelled']]) // not about the one that has started
-    for (const id of [slot, past]) expect(await slotRow(id)).toMatchObject({ booked_by_id: null, booked_by_staff_id: null })
+    for (const id of [slot, past, byIec]) expect(await slotRow(id)).toMatchObject({ booked_by_id: null, booked_by_staff_id: null, booked_at: expect.any(Date) })
+  })
+
+  it.each(['cancel-for', 'withdraw'])('C1: a booking that IEC ended by %s is said until the student books again or its time has passed', async (way) => {
+    const [s, other] = await students(payload, 2)
+    const drizzle = payload.db.drizzle
+    const says = async (who = s.id) => (await studentTimes(drizzle, who)).cancelled
+    const make = async () => {
+      const slot = await newSlot(payload, adviser.id)
+      expect((await s.post('/consultation-slots/book', { slot })).status).toBe(200)
+      return slot
+    }
+    const end = async (slot: string) => expect((await admin.post(`/consultation-slots/${way}`, { slot, student: s.id })).status).toBe(200)
+    const mine = await make()
+    expect((await s.post('/consultation-slots/cancel', { slot: mine })).status).toBe(200)
+    expect(await says()).toBeUndefined() // the student did it
+
+    const first = await make()
+    await end(first)
+    const { starts_at } = await slotRow(first)
+    expect(await says()).toBe(starts_at.toISOString())
+    expect(await says(other.id)).toBeUndefined()
+    // The page that was still open.
+    const late = await s.post('/consultation-slots/cancel', { slot: first })
+    expect([late.status, late.text]).toEqual([409, expect.stringMatching(/IEC cancelled your consultation of .* Please book another\./)])
+    const stranger = await other.post('/consultation-slots/cancel', { slot: first })
+    expect([stranger.status, stranger.text]).toEqual([409, expect.not.stringContaining('IEC cancelled')])
+
+    const second = await make()
+    expect(await says()).toBeUndefined()
+    expect((await s.post('/consultation-slots/cancel', { slot: second })).status).toBe(200)
+    expect(await says()).toBeUndefined() // the old news does not come back
+    const third = await make()
+    await end(third)
+    expect(await says()).toBe((await slotRow(third)).starts_at.toISOString())
+    await q(`UPDATE consultation_slots SET starts_at = now() - interval '1 minute' WHERE id = $1`, [third])
+    expect(await says()).toBeUndefined()
+    // The link is still remembered, and the time is not free again.
+    expect((await admin.post('/consultation-slots/open', { date: '2035-08-01', start: '10:00', end: '10:30', meetLink: MEET })).status).toBe(400)
+    expect(await bookSlot(drizzle, other.id, first).catch((e: Error) => e.message)).toMatch(/just taken/)
   })
 
   it('refuses control characters in the email address', async () => {

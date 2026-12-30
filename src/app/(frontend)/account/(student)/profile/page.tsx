@@ -14,7 +14,7 @@ export default async function ProfilePage() {
       <h1>{t.title}</h1>
       <h2>{t.details}</h2>
       <p>
-        {text.fields.dateOfBirth}: {user.dateOfBirth ? dayInLetters(user.dateOfBirth) : text.none}. {t.birthDateWrong} <a href="/account/messages">{t.birthDateWrite}</a>
+        {text.fields.dateOfBirth}: <span>{user.dateOfBirth ? dayInLetters(user.dateOfBirth) : text.none}</span>. {t.birthDateWrong} <a href="/account/messages">{t.birthDateWrite}</a>
       </p>
       <ProfileForm
         id={user.id}

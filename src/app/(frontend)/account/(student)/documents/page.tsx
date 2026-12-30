@@ -1,3 +1,4 @@
+import { testName, type Answers } from '../../../../../applications/answers'
 import { documentsOn } from '../../../../../documents/storage'
 import { DeleteFileForm, UploadForm } from '../../_lib/forms'
 import { one, type Query } from '../../_lib/next'
@@ -22,7 +23,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Qu
     }),
     payload.find({
       collection: 'applications', overrideAccess: false, user, pagination: false, depth: 0, sort: '-createdAt',
-      select: { courseTitle: true, partnerName: true, intakeMonth: true, intakeYear: true, submittedAt: true, closedAt: true },
+      select: { courseTitle: true, partnerName: true, intakeMonth: true, intakeYear: true, submittedAt: true, closedAt: true, answers: true },
     }),
   ])
   const byId = new Map(applications.map((a) => [a.id, a]))
@@ -50,18 +51,23 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Qu
             // Deleting is for files of an application not sent yet, and for files that failed the check.
             const failed = f.scanStatus === 'infected' || f.scanStatus === 'rejected'
             const name = nameOf(f)
+            const isTest = f.docType === 'english_test'
+            const typed = (application?.answers as Answers | null | undefined)?.englishTestName
+            const test = isTest && typed ? testName(typed) : ''
             return (
               <li key={f.id}>
                 <p>
                   <strong style={{ overflowWrap: 'anywhere' }}>{name}</strong>
                   <br />
-                  {t.type}: {t.types[f.docType]}
+                  {t.type}: <span>{test ? t.englishTest(test) : t.types[f.docType]}</span>
+                  {test.startsWith('TOEFL iBT®') ? <small> {t.ets}</small> : null}
+                  {isTest && !test && application ? <span> <a href={application.submittedAt ? '/account/messages' : `/account/applications/${application.id}`}>{application.submittedAt ? t.whichTestSent : t.whichTest}</a></span> : null}
                   <br />
                   {t.application}: {application ? titleOf(application) : text.none}
                   <br />
                   {t.uploaded}: <Time at={f.createdAt} />
                   <br />
-                  {t.state}: {f.scanStatus === 'clean' ? <a href={`/api/student-documents/file/${encodeURIComponent(f.filename ?? '')}`} aria-label={`${t.open}: ${name}`}>{t.open}</a> : (left.get(f.id) ?? 1) <= 0 ? t.late : t[f.scanStatus]}
+                  {t.state}: <span>{f.scanStatus === 'clean' ? <a href={`/api/student-documents/file/${encodeURIComponent(f.filename ?? '')}`} aria-label={`${t.open}: ${name}`}>{t.open}</a> : (left.get(f.id) ?? 1) <= 0 ? t.late : t[f.scanStatus]}</span>
                 </p>
                 {documentsOn && (failed || !application?.submittedAt) ? <DeleteFileForm id={f.id} name={name} /> : null}
               </li>

@@ -37,6 +37,11 @@ export const bookSlot = async (tx: Db, student: string, slot: string, now = sql`
   const other = await tx.execute(sql`
     SELECT 1 FROM consultation_slots WHERE booked_by_id = ${student} AND starts_at > ${now} AND cancelled_at IS NULL LIMIT 1`)
   if (other.rowCount) throw new APIError(`${staff ? 'This student already has' : 'You already have'} a consultation booked. Cancel it first to choose another time.`, 409)
+  // They book again, so what IEC cancelled before is no news any more (`studentTimes`).
+  // Waits for nobody: `releaseSlots` may hold such a row and wait for the time that is booked here.
+  await tx.execute(sql`
+    UPDATE consultation_slots SET updated_at = now() WHERE id IN (
+      SELECT id FROM consultation_slots WHERE booked_by_id = ${student} AND cancelled_at IS NOT NULL AND starts_at > ${now} FOR UPDATE SKIP LOCKED)`)
   const { rows } = await tx.execute<{ adviser_id: string; starts_at: string }>(sql`
     UPDATE consultation_slots SET booked_by_id = ${student}, booked_by_staff_id = ${staff}, booked_at = now(), updated_at = now()
     WHERE id = ${slot} AND booked_by_id IS NULL AND cancelled_at IS NULL AND starts_at > ${now} + interval '2 hours'
@@ -46,11 +51,11 @@ export const bookSlot = async (tx: Db, student: string, slot: string, now = sql`
 }
 
 // The time is withdrawn, not free again: the student has had its Meet link. `booked_at` stays as the sign of that, for
-// `refuseUsedLink`.
-export const cancelBooking = async (db: Db, student: string, slot: string, now = sql`now()`) =>
+// `refuseUsedLink`. `byIec`: the student stays on the row, as when a time is withdrawn, so that they can be told.
+export const cancelBooking = async (db: Db, student: string, slot: string, now = sql`now()`, byIec = false) =>
   (
     await db.execute<{ adviser_id: string; starts_at: string }>(sql`
-      UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, cancelled_at = now(), updated_at = now()
+      UPDATE consultation_slots SET ${byIec ? sql`` : sql`booked_by_id = NULL, booked_by_staff_id = NULL,`} cancelled_at = now(), updated_at = now()
       WHERE id = ${slot} AND booked_by_id = ${student} AND cancelled_at IS NULL AND starts_at > ${now}
       RETURNING adviser_id, starts_at`)
   ).rows[0] as { adviser_id: string; starts_at: string } | undefined
@@ -66,15 +71,22 @@ export const freeSlots = async (db: Db) =>
   ).rows.map((s) => ({ id: s.id, startsAt: iso(s.starts_at), lengthMinutes: s.length }))
 
 // The student's own bookings until they end, so the link is still there during the meeting. At most two: one running
-// and the next one.
-export const ownBookings = async (db: Db, student: string) =>
-  (
-    await db.execute<{ id: string; starts_at: string; length: number; adviser: string | null; meet_link: string }>(sql`
-      SELECT s.id, s.starts_at, s.length_minutes::int AS length, u.name AS adviser, s.meet_link
-      FROM consultation_slots s LEFT JOIN users u ON u.id = s.adviser_id
-      WHERE s.booked_by_id = ${student} AND s.cancelled_at IS NULL AND s.starts_at + s.length_minutes * interval '1 minute' > now()
-      ORDER BY s.starts_at`)
-  ).rows.map((s) => ({ id: s.id, startsAt: iso(s.starts_at), lengthMinutes: s.length, adviserName: s.adviser, meetLink: s.meet_link }))
+// and the next one. And `cancelled`: when the booking was that IEC cancelled last, a closed row that still names them. Not once
+// its time has passed, nor once they booked again, which sets a new `updated_at`. (The `NOT EXISTS`: they did so before that was here.)
+export const studentTimes = async (db: Db, student: string) => {
+  const { rows } = await db.execute<{ id: string; starts_at: string; length: number; adviser: string | null; meet_link: string; cancelled_at: string | null }>(sql`
+    SELECT s.id, s.starts_at, s.length_minutes::int AS length, u.name AS adviser, s.meet_link, s.cancelled_at
+    FROM consultation_slots s LEFT JOIN users u ON u.id = s.adviser_id
+    WHERE s.booked_by_id = ${student} AND CASE WHEN s.cancelled_at IS NULL THEN s.starts_at + s.length_minutes * interval '1 minute' > now()
+      ELSE s.updated_at = s.cancelled_at AND s.starts_at > now()
+        AND NOT EXISTS (SELECT 1 FROM consultation_slots n WHERE n.booked_by_id = ${student} AND n.booked_at > s.cancelled_at) END
+    ORDER BY s.cancelled_at DESC, s.starts_at`)
+  const news = rows.find((s) => s.cancelled_at)
+  return {
+    bookings: rows.flatMap((s) => (s.cancelled_at ? [] : [{ id: s.id, startsAt: iso(s.starts_at), lengthMinutes: s.length, adviserName: s.adviser, meetLink: s.meet_link }])),
+    cancelled: news && iso(news.starts_at),
+  }
+}
 
 // ---- Staff ----
 

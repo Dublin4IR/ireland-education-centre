@@ -28,6 +28,9 @@ export const timeIn = (zone: string, at: string) =>
 export const dayIn = (zone: string, at: string) =>
   new Intl.DateTimeFormat('en-IE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: zone }).format(new Date(at))
 
+// "16:00", under a day and next to a ZoneNote.
+export const clockIn = (zone: string, at: string) => new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(new Date(at))
+
 // Not every page with a time has a ZoneNote, so a time that is not in the zone of the device says it itself.
 export const Time = ({ at }: { at: string }) => {
   const strange = useSyncExternalStore(never, () => !usable(), () => false)

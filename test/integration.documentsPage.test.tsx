@@ -1,4 +1,5 @@
 import type { Payload } from 'payload'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ask, htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
 import { ANSWERS, offering } from './applications.helpers'
@@ -6,10 +7,12 @@ import { waiting } from './accounts.helpers'
 import { scan, upload } from './documents.helpers'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
+import { KindCell, KindNote } from '../src/components/EnglishTest'
 import { checkScans } from '../src/documents/jobs'
 import { MAX_FILES } from '../src/documents/limits'
 import { seen as storage } from './fakeS3'
 import { text } from '../src/app/(frontend)/account/_lib/text'
+import { translate, wordsAt } from './typedText.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
@@ -134,6 +137,49 @@ describe('the upload form in a window', () => {
     expect(w.$<HTMLSelectElement>(`${FORM} [name="application"]`).value).toBe(application)
     expect(w.window.document.activeElement).toBe(w.$('[name="docType"]'))
   })
+
+  it.each(['wrap', 'replace'] as const)('F1: a translated page (%s) shows the result, and keeps the chosen file', async (how) => {
+    const s = await studentBrowser(payload)
+    const application = await start(s)
+    await fill(application, s.id, 1)
+    const set = (state: string) => payload.db.pool.query(`UPDATE student_documents SET scan_status = $2 WHERE application_id = $1`, [application, state])
+    await set('pending')
+    await w.open(s, '/account/documents')
+    choose(application)
+    const box = w.$<HTMLInputElement>('[name="file"]')
+    for (const [state, shows] of [['clean', `full.pdf: ${t.ready}`], ['pending', t.pending], ['infected', t.infected]]) {
+      translate(w.window.document as never, how)
+      await set(state)
+      await w.redraw('/account/documents')
+      await w.says(shows)
+      if (state !== 'pending') expect(w.text()).not.toContain(t.pending)
+      expect(w.$('[name="file"]')).toBe(box)
+      expect(box.files).toHaveLength(1)
+    }
+    // The name of the test, written and taken out in another tab.
+    await payload.db.pool.query(`UPDATE student_documents SET doc_type = 'english_test' WHERE application_id = $1`, [application])
+    for (const [answers, shows] of [[{}, t.whichTest], [{ englishTestName: 'TOEFL iBT' }, t.ets], [{ englishTestName: 'ETAPP' }, '(ETAPP)'], [{}, t.whichTest]] as const) {
+      translate(w.window.document as never, how)
+      await payload.db.pool.query('UPDATE applications SET answers = $2 WHERE id = $1', [application, answers])
+      await w.redraw('/account/documents')
+      await w.says(shows)
+      expect(w.text()).not.toContain(shows === '(ETAPP)' ? 'TOEFL' : 'ETAPP')
+    }
+  })
+
+  it('F5: a photo and a Word file are refused, and the way to a PDF is said for both phones', async () => {
+    const s = await studentBrowser(payload)
+    const application = await start(s)
+    await w.open(s, '/account/documents')
+    for (const [name, type] of [['IMG_1.HEIC', 'image/heic'], ['CV.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']]) {
+      choose(application, name, type)
+      w.press(t.button)
+      await vi.waitFor(() => expect(wordsAt(w.$<HTMLInputElement>('[name="file"]'))).toMatch(/iPhone.*Export.*PDF.*Android.*Drive.*\.pdf.*Word.*PDF.*not a PDF/))
+      expect(w.sent).toEqual([])
+      choose(application) // another file: the reason is for the next press
+      await w.open(s, '/account/documents')
+    }
+  })
 })
 
 it('other words after an hour without an answer; the intake in the list and the box; one sentence for a file that did not open', async () => {
@@ -153,4 +199,33 @@ it('other words after an hour without an answer; the intake in the list and the 
   expect(html).not.toContain(escaped(text.done['file-not-open']))
   expect(await htmlOf(s, '/account/documents?done=file-not-open')).toContain(escaped(text.done['file-not-open']))
   expect(await htmlOf(s, '/account/documents?done=booked')).not.toContain(text.done.booked)
+})
+
+it('F4: the name of the English test stands at its kind, for the student and for staff; without one, where to write it', async () => {
+  const s = await studentBrowser(payload)
+  const id = (await s.post('/applications/start', { offering: await offering(payload) })).id
+  const file = await upload(s, id, 'english_test', 'Result.pdf')
+  const cv = await upload(s, id, 'cv', 'CV.pdf')
+  const page = () => htmlOf(s, '/account/documents')
+  const staff = async (user: object) => renderToStaticMarkup(await KindNote({ id: file.id, req: { payload, user } } as never))
+  const field = { options: [{ value: 'english_test', label: 'English test' }, { value: 'cv', label: 'Cv' }] }
+  const cell = async (row: string, cellData: string) => renderToStaticMarkup(await KindCell({ cellData, field, payload, rowData: { id: row } } as never))
+  const adviser = { id: s.id, collection: 'users', role: 'adviser', _strategy: 'totp' }
+
+  expect(await page()).toContain(`<a href="/account/applications/${id}">${t.whichTest}</a>`)
+  expect(await cell(file.id, 'english_test')).toContain('not named')
+  for (const [typed, shown] of [['ielts  academic', 'IELTS Academic'], ['TOEFL iBT', 'TOEFL iBT® test'], ['My <b>own</b> test', 'My <b>own</b> test']]) {
+    await s.post(`/applications/${id}/answers`, { answers: { englishTest: 'taken', englishTestName: typed } })
+    const words = escaped(`English test result (${shown})`)
+    const html = await page()
+    expect(html).toContain(words)
+    expect(html).not.toContain(t.whichTest)
+    expect(html.includes(t.ets)).toBe(shown.startsWith('TOEFL'))
+    expect(await cell(file.id, 'english_test')).toBe(words)
+    expect(await staff(adviser)).toContain(words)
+  }
+  expect(await cell(cv.id, 'cv')).toBe('Cv')
+  for (const user of [null, { ...adviser, role: 'editor' }, { ...adviser, role: 'sales' }, { ...adviser, _strategy: 'local-jwt' }, { id: s.id, collection: 'accounts', kind: 'student' }]) {
+    expect(await staff(user as never), JSON.stringify(user)).toBe('')
+  }
 })
