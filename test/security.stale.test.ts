@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { newAccount } from './accounts.helpers'
-import { staffBrowser } from './applications.helpers'
+import { offering, staffBrowser } from './applications.helpers'
 import { correct, corrections, dayOf } from './birthDate.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser, code, PASSWORD, SECRET } from './http'
@@ -341,8 +341,8 @@ describe('accounts: a date of birth that an Admin corrected meanwhile (B6)', () 
     const p = await newPerson('accounts')
     const b = await p.signedIn()
     const [{ id: application }] = await q(
-      `INSERT INTO applications (status, student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at)
-       SELECT 'sent_to_iec', id, name, email, 'P', 'C', 'C', 9, 2028, now() FROM accounts WHERE id = $1 RETURNING id`, [p.id])
+      `INSERT INTO applications (status, student_id, offering_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at)
+       SELECT 'sent_to_iec', id, $2, name, email, 'P', 'C', 'C', 9, 2028, now() FROM accounts WHERE id = $1 RETURNING id`, [p.id, await offering(payload)])
     const old = '2000-01-31T00:00:00.000Z' // a page that sends the old date along changes nothing by it
     const requests: Record<string, () => Promise<unknown>> = {
       login: async () => expect((await p.login()).status).toBe(200),

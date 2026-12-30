@@ -21,9 +21,9 @@ vi.mock('@payloadcms/ui', async () => (await import('./birthDate.helpers')).pane
 // An Admin may read the account of a student (/api/accounts) with the date in it, as before: that is another page.
 
 const SENTENCE = 'The date of birth shows here once the student has sent the application.'
-const BORN = '1987-04-03'
+const BORN = '1979-10-23' // of this file only: the lists below hold the people of other files too, and an Admin may read their dates
 // Not the digits alone: the random id of a row can hold them.
-const DATE = /(?<![\w-])1987\b|3 April|3 Apr\b|0?3[-/]0?4[-/](19)?87/
+const DATE = /(?<![\w-])1979\b|23 October|23 Oct\b|23[-/]10[-/](19)?79/
 type Person = Awaited<ReturnType<typeof studentBrowser>> & { application: string }
 
 let payload: Payload
