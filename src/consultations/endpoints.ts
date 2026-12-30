@@ -8,7 +8,7 @@ import { UUID } from '../collections/SavedItems'
 import { overLimit } from '../db/formRate'
 import { later } from '../later'
 import type { User } from '../payload-types'
-import { cleanMeetLink, readBlock, SLOT_MINUTES } from './rules'
+import { cleanMeetLink, irishTime, readBlock, SLOT_MINUTES } from './rules'
 import { bookSlot, cancelBooking, freeSlots, giveSlot, lockAdviser, noStudent, ownBookings, refuseOverlap, refuseUsedLink, tellTime } from './slots'
 
 export const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
@@ -69,7 +69,13 @@ const mine: Endpoint = {
 
 // ---- Staff ----
 
-const badLink = () => new APIError('Paste a Google Meet link, such as https://meet.google.com/abc-defg-hij.', 400)
+// "Ann Example, Thursday 28 January 2027 at 10:00 ...": which booking an answer is about.
+const about = async ({ payload }: PayloadRequest, student: string | null, startsAt: string) => {
+  const { rows } = student ? await payload.db.drizzle.execute<{ name: string }>(sql`SELECT name FROM accounts WHERE id = ${student}`) : { rows: [] }
+  return [...rows.map((r) => r.name), irishTime(startsAt)].join(', ')
+}
+
+const badLink = () => new APIError('This is not the link of one meeting. In Google Meet, click New meeting, choose Create a meeting for later, then copy the link. It looks like https://meet.google.com/abc-defg-hij.', 400)
 
 // A block of time becomes one row per 30 minutes (D-196). For oneself only.
 const open = post('/open', async (req, body) => {
@@ -109,7 +115,7 @@ const withdraw = post('/withdraw', async (req, body) => {
       ]),
     )
   }
-  return Response.json({ message: 'Withdrawn.' })
+  return Response.json({ message: `Withdrawn: ${await about(req, booked_by_id, starts_at)}.${booked_by_id ? ' The student gets an email.' : ''}` })
 })
 
 // For a student who phones or writes (D-206), in any Adviser's time. The student is named by exact email, or by id from
@@ -130,7 +136,7 @@ const bookFor = post('/book-for', async (req, body) => {
   later(payload, () =>
     Promise.all([tellTime(payload, 'bookedForYou', 'accounts', student, starts_at), tellTime(payload, 'slotBooked', 'users', adviser_id, starts_at)]),
   )
-  return Response.json({ message: 'Booked. The student and the Adviser get an email.' })
+  return Response.json({ message: `Booked: ${await about(req, student, starts_at)}. The student and the Adviser get an email.` })
 })
 
 // `student` is the one the page showed, so an old page cannot cancel the booking of whoever came next.
@@ -146,7 +152,7 @@ const cancelFor = post('/cancel-for', async (req, body) => {
       tellTime(payload, 'bookingCancelled', 'users', freed.adviser_id, freed.starts_at),
     ]),
   )
-  return Response.json({ message: 'Cancelled. The student and the Adviser get an email.' })
+  return Response.json({ message: `Cancelled: ${await about(req, student, freed.starts_at)}. The student and the Adviser get an email.` })
 })
 
 // Before someone leaves, an Admin gives their booked times to another Adviser (doc 07 7.3), always with a new link: the one
@@ -168,7 +174,7 @@ const reassign = post('/reassign', async (req, body) => {
       ]),
     )
   }
-  return Response.json({ message: 'Changed.' })
+  return Response.json({ message: `Changed: ${await about(req, booked_by_id, starts_at)}.` })
 })
 
 export const slotEndpoints = [free, mine, book, cancel, open, withdraw, bookFor, cancelFor, reassign]

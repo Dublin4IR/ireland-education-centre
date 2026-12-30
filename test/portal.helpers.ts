@@ -4,6 +4,11 @@ import { staffBrowser } from './applications.helpers'
 import type { newStaff } from './helpers'
 
 export const MEET = 'https://meet.google.com/abc-defg-hij'
+// A room of its own for each call: ten letters.
+export const newMeet = () => {
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(10)), (n) => String.fromCharCode(97 + (n % 26))).join('')
+  return `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7)}`
+}
 
 // A staff member signed in with 2-step passed. The test file needs the next/headers mock of test/http.ts.
 export const staffMember = async (payload: Payload, role: Parameters<typeof newStaff>[1]) => {
