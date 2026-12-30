@@ -1,10 +1,12 @@
 import type { Payload } from 'payload'
+import { renderToReadableStream } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { studentBrowser, ask } from './accountPages.helpers'
 import { staffBrowser } from './applications.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
-import { document, HomePage, withSettings } from './public.helpers'
+import Layout from '../src/app/(frontend)/(site)/layout'
+import { HomePage, withSettings } from './public.helpers'
 
 // M1: the menu on every page says who is signed in. The settings and the footer beside it come from a cache that everybody
 // shares, so here that cache is a real one: what one visitor put in, the next one gets.
@@ -33,7 +35,12 @@ afterAll(async () => {
 beforeEach(() => shared.clear())
 
 const menu = (page: string) => page.match(/<header>.*?<\/header>/s)![0]
-const home = (who: Browser) => document(HomePage, {}, who)
+// As the server draws it, which waits for the parts that only somebody who is signed in loads.
+const home = async (who: Browser) => {
+  const stream = await renderToReadableStream(await who.visit(async () => Layout({ children: await HomePage() })))
+  await stream.allReady
+  return new Response(stream).text()
+}
 const NAME = 'Zqname Of A Student'
 
 describe('who sees what in the menu of a public page', () => {

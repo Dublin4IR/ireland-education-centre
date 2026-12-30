@@ -57,6 +57,7 @@ describe('M2: the page for somebody who opened /admin', () => {
 it('M1: signed out in another tab while something is typed on a public page: the page says that its menu is old', async () => {
   const s = await studentBrowser(payload)
   await w.show(s, '/calculator', async () => s.visit(() => SiteLayout({ children: <><h1>x</h1><form><input name="weeks" /></form></> })))
+  await vi.waitFor(() => expect(localStorage.getItem('iec-here')).not.toContain('"out"')) // the guard is loaded late on public pages (src/site/Person.tsx)
   expect(w.text()).not.toContain('Reload this page')
   w.fill({ weeks: '12' }, 'main form')
   signedOut()
