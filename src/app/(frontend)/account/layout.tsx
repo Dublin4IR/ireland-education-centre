@@ -13,9 +13,11 @@ export const dynamic = 'force-dynamic'
 // Around every account page, with the menu and footer of the public site. The menu says who is
 // signed in (src/site/SiteShell.tsx). That is no check: layouts do not refuse anybody, each page does.
 export default async function AccountLayout({ children }: { children: ReactNode }) {
-  const { user, came } = await login()
+  const who = await login()
+  const { user, came } = who
   const account = accountId(user) ? user : null
   const page = await SiteShell({
+    who,
     children: (
       <>
         <noscript>
