@@ -88,7 +88,7 @@ export const openStaffPage = async (payload: Payload, as: Browser & { id: string
     state: args.data ? stateOf(args.data) : Object.fromEntries(Object.entries(args.formState ?? state).filter(([key]) => key in doc)),
   })
   const [Root, Info, Form, Controls] = [ui.RootProvider, ui.DocumentInfoProvider, ui.Form, ui.DocumentControls] as unknown as Any[]
-  const allowed = { create: true, read: true, update: true, delete: true, fields: true }
+  const allowed = { create: false, read: true, update: true, delete: false, fields: true } // Payload's own "Delete" and "Create New" stay out of it
   const box = document.body.appendChild(document.createElement('div'))
   const root = createRoot(box)
   const settle = (ms = 30) => act(async () => void (await new Promise((ready) => setTimeout(ready, ms))))
@@ -122,6 +122,9 @@ export const openStaffPage = async (payload: Payload, as: Browser & { id: string
       </AppRouterContext.Provider>,
     ),
   )
+  await settle()
+  // Payload's page fills the form once more after the first render. Without it a part that adds a box at the first render loses it here.
+  await act(async () => form.dispatchFields!({ type: 'REPLACE_STATE', state: stateOf(doc), optimize: false }))
   await settle()
 
   const words = () => {

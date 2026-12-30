@@ -37,10 +37,11 @@ const page = async (who: Browser, id: string): Promise<Row> => {
   return { id: same, name, email, role, deactivatedAt: deactivatedAt ?? null }
 }
 const versionOf = ({ name, email, role, deactivatedAt }: Row) => JSON.stringify([name, email, role, deactivatedAt])
+const NONE = Symbol('sent without the value')
 // The staff form sends the whole form, not only what was typed.
 const save = (who: Browser, opened: Row, typed: Partial<Row> & { password?: string; currentPassword?: string }, version: unknown = versionOf(opened), query = '?depth=0') => {
   const { id, ...fields } = opened
-  return who.send('PATCH', `/users/${id}${query}`, { ...fields, ...typed, ...(version === undefined ? {} : { openedVersion: version }) })
+  return who.send('PATCH', `/users/${id}${query}`, { ...fields, ...typed, ...(version === NONE ? {} : { openedVersion: version }) })
 }
 const colleague = async (role: Parameters<typeof newStaff>[1] = 'admin') => (await newStaff(payload, role)).id as string
 const ok = <T extends { status: number; body: unknown }>(answer: T) => (expect(answer.status, JSON.stringify(answer.body)).toBe(200), answer)
@@ -143,7 +144,7 @@ describe('a page that is still right', () => {
     const id = await colleague('sales')
     const opened = await page(one, id)
     ok(await two.send('PATCH', `/users/${id}`, { name: 'By two' }))
-    ok(await save(one, opened, { name: 'By a script' }, undefined))
+    ok(await save(one, opened, { name: 'By a script' }, NONE))
     expect((await rowOf(id)).name).toBe('By a script')
   })
 
@@ -282,7 +283,7 @@ describe('who may not save', () => {
     ]
     for (const [who, browser] of people) {
       const answers = []
-      for (const version of [undefined, versionOf(now), versionOf(old), '[', 'x']) answers.push(await save(browser, now, { name: 'By a stranger' }, version))
+      for (const version of [NONE, versionOf(now), versionOf(old), '[', 'x']) answers.push(await save(browser, now, { name: 'By a stranger' }, version))
       expect(answers[0].status, who).toBeGreaterThanOrEqual(401)
       expect(answers[0].status, who).toBeLessThan(500)
       for (const answer of answers) expect(answer, who).toEqual(answers[0])
@@ -312,7 +313,7 @@ describe('who may not save', () => {
   // green on the base
   it('a person that is not there is 404 for an Admin, with the value or without', async () => {
     const now = { ...(await page(one, await colleague('sales'))), id: crypto.randomUUID() }
-    expect([(await save(one, now, {})).status, (await save(one, now, {}, undefined)).status]).toEqual([404, 404])
+    expect([(await save(one, now, {})).status, (await save(one, now, {}, NONE)).status]).toEqual([404, 404])
     expect((await save(one, { ...now, id: 'not-an-id' }, {})).status).toBeLessThan(500)
   })
 })

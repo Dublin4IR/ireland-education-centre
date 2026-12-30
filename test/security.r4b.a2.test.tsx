@@ -3,7 +3,7 @@ import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { waiting } from './accounts.helpers'
 import { applicant, staffBrowser } from './applications.helpers'
-import { removeDoc, scan, upload, type Who } from './documents.helpers'
+import { open, removeDoc, scan, upload, type Who } from './documents.helpers'
 import { objects } from './fakeS3'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
@@ -33,8 +33,9 @@ afterAll(() => payload.destroy())
 const q = async (text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows
 const logOf = (id: string) => q('SELECT action, student_id, actor_user_id, actor_account_id FROM document_access_log WHERE document_id = $1 ORDER BY at, action', [id])
 const there = async (id: string) => (await q('SELECT 1 FROM student_documents WHERE id = $1', [id])).length === 1
+let sentOnce: Promise<string> | undefined // one application for all: a student can have three open ones, and one takes ten files
 const file = async (name = 'My transcript.pdf') => {
-  const made = await upload(student, await student.sent(), 'transcript_or_certificate', name)
+  const made = await upload(student, await (sentOnce ??= student.sent()), 'transcript_or_certificate', name)
   scan(made.key)
   return made
 }
@@ -84,8 +85,11 @@ describe('the server part', () => {
 
   // green on the base
   it.each([['an Adviser', () => adviser], ['an Admin', () => admin]])('%s: the file and its bytes go, and the log says who; the same file a second time is "not found" and writes no second line', async (_, who) => {
-    const { id, key } = await file()
-    const before = await logOf(id)
+    const { id, key, filename } = await file()
+    await q(`UPDATE student_documents SET scan_status = 'clean' WHERE id = $1`, [id])
+    expect((await open(adviser, filename)).status).toBe(302)
+    const before = (await logOf(id)).filter((line) => line.actor_user_id) // the student's own lines go with the file
+    expect(before).toHaveLength(1)
     expect((await removeDoc(who(), id)).status).toBe(200)
     expect([await there(id), objects.has(key)]).toEqual([false, false])
     const line = { action: 'delete', student_id: student.id, actor_user_id: who().id, actor_account_id: null }
@@ -109,10 +113,10 @@ describe('the button on the page of the file', () => {
   const press = async (page: Page) => {
     const [button] = page.buttons(DELETE)
     expect(button, page.words()).toBeDefined()
-    const before = page.words()
+    const [before, old] = [page.words(), page.buttons(/./).filter((b) => b !== button)]
     await page.click(button)
     // The question, wherever it is asked.
-    return { button, question: `${page.asked.join(' ')} ${page.words() === before ? '' : page.words()}` }
+    return { old, question: `${page.asked.join(' ')} ${page.words() === before ? '' : page.words()}` }
   }
   const calls = (page: Page) => page.sent.map((s) => `${s.method} ${s.path}`)
 
@@ -121,14 +125,14 @@ describe('the button on the page of the file', () => {
     const { id } = await file('Leaving Cert <b>2019</b>.pdf')
     const page = await openStaffPage(payload, who(), 'student-documents', id)
     try {
-      const { button, question } = await press(page)
+      const { old, question } = await press(page)
       expect(question).toContain('Leaving Cert <b>2019</b>.pdf')
       expect(question).toContain('Ngozi Fakename')
       expect(question).toMatch(/brought back|undone|get it back/i)
       expect(question).toMatch(/\b(write|message)\b/i)
       if (!page.asked.length) {
         expect(calls(page), 'nothing goes out before the answer').toEqual([])
-        expect(await page.dialog(/^(yes|delete|confirm)/i, [button]), question).toBe(true)
+        expect(await page.dialog(/^(yes|delete|confirm)/i, old), question).toBe(true)
       }
       await page.until(() => expect(calls(page)).toEqual([`POST /student-documents/${id}/delete`]))
       expect(page.asked.length, 'it asks once').toBeLessThanOrEqual(1)
@@ -146,8 +150,8 @@ describe('the button on the page of the file', () => {
     const page = await openStaffPage(payload, adviser, 'student-documents', id)
     try {
       page.answer(false)
-      await press(page)
-      if (!page.asked.length) expect(await page.dialog(/^(no|cancel|keep)/i)).toBe(true)
+      const { old } = await press(page)
+      if (!page.asked.length) expect(await page.dialog(/^(no|cancel|keep)/i, old)).toBe(true)
       await page.settle(100)
       expect([calls(page), await there(id)]).toEqual([[], true])
     } finally {
@@ -161,8 +165,8 @@ describe('the button on the page of the file', () => {
     const page = await openStaffPage(payload, adviser, 'student-documents', id)
     try {
       expect((await removeDoc(admin, id)).status).toBe(200)
-      const { button } = await press(page)
-      if (!page.asked.length) await page.dialog(/^(yes|delete|confirm)/i, [button])
+      const { old } = await press(page)
+      if (!page.asked.length) await page.dialog(/^(yes|delete|confirm)/i, old)
       await page.until(() => expect(page.sent.map((s) => s.status)).toEqual([404]))
       await page.until(() => expect(page.words()).toMatch(/not found|gone|already|not deleted/i))
       expect((await logOf(id)).filter((l) => l.action === 'delete')).toHaveLength(1)
