@@ -11,7 +11,7 @@ export const StatusField = async ({ data, path, payload, req }: TextFieldServerP
   // Only what the server could accept (src/collections/Applications.ts checks again, and counts the open ones).
   const open = !data?.closedAt || (hasRole(req.user, 'admin') && !data?.papersDeletedAt)
   const options = (applicationStatuses ?? []).filter((s) => s.key === now || (s.key !== 'started' && (open || s.isClosing)))
-  return <StatusSelect path={path} options={options.map(({ key, label }) => ({ label, value: key }))} readOnly={!data?.submittedAt || !data?.student} />
+  return <StatusSelect path={path} options={options.map(({ key, label, isClosing }) => ({ label, value: key, closing: Boolean(isClosing) }))} readOnly={!data?.submittedAt || !data?.student} />
 }
 
 export const AnswersField = ({ data }: JSONFieldServerProps) => {

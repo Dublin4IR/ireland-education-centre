@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 import * as form from '../src/app/(frontend)/account/_lib/Form'
 import * as forms from '../src/app/(frontend)/account/_lib/forms'
 import * as fresh from '../src/app/(frontend)/account/_lib/Fresh'
+import * as scanWatch from '../src/app/(frontend)/account/_lib/ScanWatch'
 import * as time from '../src/app/(frontend)/account/_lib/Time'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ask, htmlOf, openPages, openWindow, studentBrowser, studentPages } from './accountPages.helpers'
@@ -51,7 +52,7 @@ beforeEach(() => {
 
 // What the server hands to the browser's components, as text: the page is walked as the server does, and every component
 // of a 'use client' file is a border. A new file of that kind joins CLIENT; until then its hooks make this fail.
-const CLIENT = new Set<unknown>([forms, form, time, fresh].flatMap((m) => Object.values(m)))
+const CLIENT = new Set<unknown>([forms, form, time, fresh, scanWatch].flatMap((m) => Object.values(m)))
 const given = async (node: unknown): Promise<string[]> => {
   if (Array.isArray(node)) return (await Promise.all(node.map(given))).flat()
   if (!node || typeof node !== 'object' || !('props' in node)) return []

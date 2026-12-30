@@ -8,19 +8,13 @@ import { idOf, signedInAdviser } from '../consultations/endpoints'
 import { iso, tell, type Db } from '../consultations/slots'
 import { overLimit } from '../db/formRate'
 import { later } from '../later'
+import { MAX_BODY, messageError } from './rules'
 
 // Reads and writes of `messages`: one thread per student, shared by all Advisers (T1-31, D-129).
 
 const PAGE = 50
-export const MAX_BODY = 5000 // counted as a browser's `maxlength` does
+export { MAX_BODY, messageError }
 
-// Text only. It is stored as typed and shown as text. Postgres cannot store a NUL character, and no message needs the
-// other control characters.
-export const messageError = (body: unknown): string | null => {
-  if (typeof body !== 'string' || !body.trim()) return 'Write a message first.'
-  if (body.length > MAX_BODY) return `A message can have ${MAX_BODY} characters at most.`
-  return /[^\P{Cc}\n\r\t]/u.test(body) ? 'The message holds characters that cannot be sent.' : null
-}
 const bodyOf = (body: unknown): string => {
   const message = messageError(body)
   if (message) throw new APIError(message, 400)
@@ -75,6 +69,8 @@ const send = post('/send', async (req, body) => {
 const reply = post('/reply', async (req, body) => {
   const { payload } = req
   const me = await signedInAdviser(req)
+  // The staff page says whom it was made for. Somebody else may have signed in in another tab since, and must not send this text.
+  if (body.as !== undefined && body.as !== me.id) throw new APIError('This page was made for somebody else. Copy what you typed, then reload it.', 403)
   const student = idOf(body.student, 'student')
   const text = bodyOf(body.body)
   const upTo = body.upTo === undefined ? null : idOf(body.upTo, 'newest message you have seen')

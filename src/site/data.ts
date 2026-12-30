@@ -85,7 +85,7 @@ export type CourseCard = {
   partner: { name: string; slug: string }
   campuses: { name: string; city?: string | null }[] // where it is taught (public campuses only)
   officialUrl?: string | null
-  go?: string | null // slug of a counted link, if staff made one
+  go?: string | null // slug of its counted link (src/site/courseLink.ts)
 } & Meta
 export const PAGE_SIZE = 20
 const COURSE_SELECT = { title: true, slug: true, level: true, duration: true, mode: true, visaStatus: true, partner: true, officialUrl: true, ...META }

@@ -4,13 +4,16 @@ import { DefaultTemplate } from '@payloadcms/next/templates'
 import { hasRole } from '../access'
 import { inWords } from '../jobs/due'
 import { canConfirmRuns, CLEAN_UPS, stoppedRunsOf } from '../jobs/stopped'
+import { askLogin } from '../staff/askLogin'
 import { ActionForm } from './ActionForm'
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 
 // Nightly clean-ups that stopped because far more than usual was due (doc 07 4.6 guard 3). Admin with 2-step only. A custom
 // view skips the access rules, so it asks for itself, and the endpoint behind the form asks again.
-export async function StoppedRunsView({ initPageResult, params, searchParams }: AdminViewServerProps) {
+export async function StoppedRunsView(props: AdminViewServerProps) {
+  askLogin(props, '/admin/stopped-runs')
+  const { initPageResult, params, searchParams } = props
   const { req, permissions, locale, visibleEntities } = initPageResult
   const allowed = canConfirmRuns(req.user)
   const runs = allowed ? await stoppedRunsOf(req.payload.db.drizzle) : []

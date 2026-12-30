@@ -17,15 +17,15 @@ const signinLog = pgTable(
   (t) => [index('signin_log_user_id_at_idx').on(t.userId, t.at), index('signin_log_account_id_at_idx').on(t.accountId, t.at)],
 )
 
-// What an Admin changed on a colleague's login, and when (D-135): the 2-step code, the password or the email. Never a name, an
-// address or a password. Written by `logStaffChange` in src/staff/resetTotp.ts. Few and rare: no index needed.
+// What an Admin changed on a colleague's login, and when (D-135): the 2-step code, the password or the email, or that
+// the Admin made the person. Never a name, an address or a password. Written by `logStaffChange` in src/staff/resetTotp.ts. Few and rare: no index needed.
 const totpResetLog = pgTable('totp_reset_log', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   userId: uuid('user_id').notNull(),
   resetBy: uuid('reset_by').notNull(),
   at: timestamp('at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   action: varchar('action').notNull().default('code'),
-}, (t) => [check('totp_reset_log_action_check', sql`${t.action} IN ('code', 'password', 'email')`)])
+}, (t) => [check('totp_reset_log_action_check', sql`${t.action} IN ('code', 'password', 'email', 'created')`)])
 
 // Who exported or deleted a person's data on the staff privacy screen, and when. After a delete it must not lead back to the person:
 // no name, no address, no hash of one. The reference is what the Admin typed; the check is the same as `referenceError` in

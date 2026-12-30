@@ -11,6 +11,7 @@ vi.hoisted(() => {
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 
 const { staffBrowser } = await import('./applications.helpers')
+const { op } = await import('./facts.helpers')
 const { asked } = await import('./fakeImages')
 const { payloadInstance } = await import('./helpers')
 const { added, ask, CACHE, notCached, onDisk, openUrl, png, replace, show, word } = await import('./images.helpers')
@@ -31,11 +32,12 @@ it('S4 disk: an upload is kept in the folder under a safe name, served, replaced
   const doc = await added(editor, { data: a, name: `${w} Átha লোগো.png` })
   expect(doc.filename).toMatch(/^[A-Za-z0-9._-]+-[0-9a-f]{8}\.png$/)
   expect(readFileSync(path.join(process.env.MEDIA_DIR!, doc.filename)).equals(a)).toBe(true)
-  await show(payload, doc.id)
+  const partner = await show(payload, doc.id)
   const res = await openUrl(doc.url)
   expect([res.status, res.bytes.equals(a), res.headers.get('cache-control')]).toEqual([200, true, CACHE])
   const { json } = await replace(editor, doc.id, { data: b })
   expect((await openUrl(json.doc.url)).bytes.equals(b)).toBe(true)
+  await op(payload, 'update', 'partners', { logo: null }, { id: partner.id }) // a picture in use is not deleted
   expect((await ask(admin, 'DELETE', `/media/${doc.id}`)).status).toBe(200)
   expect(onDisk()).toEqual([])
   const gone = await openUrl(json.doc.url)

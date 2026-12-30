@@ -217,7 +217,7 @@ describe('B1 what has to go on working', () => {
     expect((await post('/saved-items/save', { course: course.id })).status).toBe(200)
     expect((await post('/applications/start', { offering: await offering(payload) })).status).toBe(200)
     expect((await call(null, 'GET', `/search?q=${w}`)).json.hits).toHaveLength(2)
-    expect((await call(null, 'GET', `/go/go-${w}`)).headers.get('location')).toMatch(/^https:\/\/u\.test\.invalid\/start/)
+    expect((await call(null, 'GET', `/go/go-${w}`)).headers.get('location')).toBe('https://u.test.invalid/c') // the course's own address, not the link's copy (S2)
   })
 })
 

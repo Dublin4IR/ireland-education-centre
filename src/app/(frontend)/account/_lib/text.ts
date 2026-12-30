@@ -1,4 +1,4 @@
-import type { Answers } from '../../../../applications/answers'
+import { TEST_OR_NOT, type Answers } from '../../../../applications/answers'
 
 // Every word of the account pages that does not come from the database or an endpoint (T1-15). A translation replaces
 // this file.
@@ -17,7 +17,13 @@ export const text = {
     nothing: 'Nothing was changed, so there was nothing to save.',
     check: 'Please check the fields with a message.',
     notNow: 'That did not work just now. Please wait a moment and try again.',
-    signedOut: 'You are not signed in any more, so this was not saved. What you typed or chose here is lost when you leave this page: copy it first, then sign in again.',
+    signedOut: 'Your login has ended, so this did not go through. Sign in again in a new tab, then come back here and press the button again. Your text stays here.',
+    signInTab: 'Sign in (opens in a new tab)',
+    kept: 'What you typed here before is in the form again. It is not saved or sent yet.',
+    used: (count: number) => `Used: ${count.toLocaleString('en')}.`,
+    atMost: (max: number) => `At most ${max.toLocaleString('en')} characters.`,
+    closed: 'Somebody else has signed in on this browser. Nothing on this page is kept or sent any more. Copy what you typed, then reload this page.',
+    out: 'You signed out in this browser. Sign in again in a new tab, then go on here. Your text stays here.',
     otherSession: 'This was not saved. Copy what you typed, then reload this page.',
     sending: 'Sending...',
     saved: 'Saved.',
@@ -35,12 +41,18 @@ export const text = {
     started: 'Your application is started. Answer the questions, then send it.',
     sent: 'Your application was sent to IEC.',
     'draft-deleted': 'Your application was deleted.',
+    'file-not-open': 'This file cannot be opened. The list below shows your files and the state of each.',
   },
   fields: {
     name: 'Full name',
     email: 'Email address',
     newEmail: 'New email address',
     dateOfBirth: 'Date of birth',
+    correctDate: 'Correct date',
+    correctBirthDate: 'Correct date of birth', // the same for a screen reader, which does not see the heading
+    birthDay: 'Day',
+    birthMonth: 'Month',
+    birthYear: 'Year',
     password: 'Password',
     currentPassword: 'Current password',
     newPassword: 'New password',
@@ -132,6 +144,8 @@ export const text = {
   profile: {
     title: 'Profile',
     details: 'Your details',
+    birthDateWrong: 'Is this date wrong?',
+    birthDateWrite: 'Write to your adviser in Messages.',
     save: 'Save',
     email: 'Email address',
     emailNow: (email: string) => `Your email address is ${email}.`,
@@ -193,7 +207,7 @@ export const text = {
     sendAsk: 'Send this application now? You cannot change your answers afterwards.',
     savedNotSent: 'Your answers are saved, but the application is not sent.',
     savedSentUnknown: 'Your answers are saved, but we got no answer about sending. We do not know whether the application was sent. Reload this page to see.',
-    testOrNot: 'You gave the name or score of a test. Choose "Yes", or empty those two fields.',
+    testOrNot: TEST_OR_NOT,
     answersSaved: 'Your answers are saved.',
     remove: 'Delete this application',
     removeAsk: 'Delete this application, its answers and the files uploaded for it? This cannot be undone.',
@@ -265,6 +279,8 @@ export const text = {
     state: 'Check',
     uploaded: 'Uploaded',
     pending: 'Being checked for viruses. This takes a few minutes.',
+    late: 'Being checked for viruses. This takes longer than usual. You do not need to send it again.',
+    ready: 'The virus check is done. You can open this file now.',
     open: 'Open',
     infected: 'A virus was found and the file was removed. Please upload it again from a clean copy.',
     rejected: 'This file could not be checked, or it is not a PDF (a PDF with a password cannot be checked). It was removed. Please upload it again.',
@@ -278,7 +294,7 @@ export const text = {
     file: 'PDF file',
     fileHint: 'PDF only, 10 MB at most.',
     button: 'Upload',
-    done: 'Your file is uploaded. It is being checked for viruses.',
+    done: 'Your file is uploaded. The list above shows the result of its virus check.',
     pdfOnly: 'Choose a PDF file.',
     tooBig: 'This file is larger than 10 MB.',
     noFile: 'Choose a file.',
@@ -300,6 +316,7 @@ export const text = {
     body: 'Your message',
     send: 'Send',
     sent: 'Your message was sent.',
+    kept: 'What you typed here before is in the box again. Look at the messages first: it may have been sent. If it is not there, it is not sent yet.',
     thread: 'Messages, newest first',
     none: 'There are no messages yet.',
     you: 'You',

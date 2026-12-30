@@ -258,7 +258,9 @@ export function CourseList({ action, filter, listing, soon, H = 'h2' }: { action
                 <p>
                   {text.universities.campuses}: {c.campuses.map(campusLabel).join('; ')}
                 </p>
-              ) : null}
+              ) : (
+                <p>{text.courses.noIntake}</p>
+              )}
               <p>{text.courses.visa[c.visaStatus ?? ''] ?? text.courses.visaUnknown}</p>
               {official ? (
                 <p>
@@ -396,7 +398,9 @@ export function CourseView({ course, apply, now }: { course: CourseDoc; apply: b
           </table>
           </div>
         </>
-      ) : null}
+      ) : (
+        <p>{text.courses.noIntake}</p>
+      )}
       <Buttons course={course.id} apply={apply} />
     </>
   )

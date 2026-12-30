@@ -34,6 +34,7 @@ export type QuoteInput = {
 export type Checked<T> = { ok: true; data: T } | { ok: false; errors: Record<string, string> }
 
 const MAX_TEAM = 100_000
+export const MAX_MESSAGE = 2000 // counted as `length` does, before the ends are trimmed
 
 export const checkQuote = (body: Record<string, unknown>, topics: string[]): Checked<QuoteInput> => {
   const errors: Record<string, string> = {}
@@ -51,7 +52,7 @@ export const checkQuote = (body: Record<string, unknown>, topics: string[]): Che
   const message = typeof body.message === 'string' ? body.message.replace(/\r\n/g, '\n') : body.message
   if (message !== undefined && message !== null && message !== '') {
     // Line breaks and tabs are fine in a message; no other control character is.
-    if (typeof message !== 'string' || length(message) > 2000 || /\p{Cc}/u.test(message.replace(/[\n\r\t]/g, ''))) {
+    if (typeof message !== 'string' || length(message) > MAX_MESSAGE || /\p{Cc}/u.test(message.replace(/[\n\r\t]/g, ''))) {
       fail('message', 'Use at most 2,000 characters.')
     }
   }

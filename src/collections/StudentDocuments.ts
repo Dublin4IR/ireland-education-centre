@@ -15,7 +15,8 @@ import {
   type Where,
 } from 'payload'
 import { accountId, denyAll, hasRole } from '../access'
-import { post, refuseOtherPage, tooMany } from '../accounts/endpoints'
+import { post, refuseOtherPage, signedInStudent, tooMany } from '../accounts/endpoints'
+import { signInPath } from '../app/(frontend)/account/_lib/next'
 import { isAdviser } from '../consultations/endpoints'
 import { overLimit } from '../db/formRate'
 import { requireTx } from '../db/tables'
@@ -73,11 +74,14 @@ export const guardUploadLink = (endpoints: Endpoint[]) => {
       data = await req.text!().then((text) => JSON.parse(text) as unknown).catch(() => null)
     } else throw new APIError('Send JSON.', 415)
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new APIError('Invalid JSON.', 400)
-    const { collectionSlug, filename, mimeType, filesize } = data as Record<string, unknown>
+    const { application, collectionSlug, docType, filename, mimeType, filesize } = data as Record<string, unknown>
     if (collectionSlug !== 'student-documents') throw new APIError('Not found.', 404)
     if (mimeType !== 'application/pdf' || typeof filename !== 'string' || !/\.pdf$/i.test(filename)) throw new APIError('Only PDF files can be uploaded.', 400)
     if (!Number.isSafeInteger(filesize) || (filesize as number) < 1 || (filesize as number) > MAX_BYTES) throw new APIError('A file can be 10 MB at most.', 413)
     if (await overLimit(req, '/storage-s3-generate-signed-url', { who: String(req.user.id), max: 60 })) return tooMany() // each link can fill 10 MB and start a scan
+    // Said before the file travels. `onCreate` asks the same under its lock. Payload's own admin upload, and a page of ours
+    // opened before this was here, name no application and hear it there.
+    if (application !== undefined) refuseFile(typeof application === 'string' && UUID.test(application) ? await fileRoom(req.payload.db.drizzle, application) : undefined, student, docType)
     // Every stored file gets a random name: the person's own name goes in `originalName`, never into the storage key, and
     // Payload never has to rename a second "Proof.pdf" after it was uploaded under the first name (the row would then point
     // at no file). The answer carries the new name; Payload's admin upload takes it over. No `docPrefix`: the folder is ours.
@@ -98,6 +102,30 @@ const beforeOperation: CollectionBeforeOperationHook = ({ args, operation, req }
   return args
 }
 
+// What decides whether an application takes one more file.
+type Room = { student_id: string | null; sent: boolean; closed: boolean; files: number; failed: boolean }
+export const fileRoom = async (tx: Pick<Awaited<ReturnType<typeof requireTx>>, 'execute'>, application: string, lock = sql``) =>
+  (
+    await tx.execute<Room>(sql`
+      SELECT student_id, submitted_at IS NOT NULL AS sent, closed_at IS NOT NULL AS closed, files, failed
+      FROM applications, LATERAL (
+        SELECT count(*)::int AS files, coalesce(bool_or(scan_status IN ('infected', 'rejected')), false) AS failed
+        FROM student_documents WHERE application_id = applications.id) d
+      WHERE id = ${application} ${lock}`)
+  ).rows[0] as Room | undefined
+// `student`: null for staff. Somebody else's application gets the answer of one that does not exist.
+const refuseFile = (app: Room | undefined, student: unknown, docType: unknown) => {
+  if (!app || (student && app.student_id !== student)) throw new APIError('Application not found.', 404)
+  if (!app.student_id) throw new APIError('The student deleted their account, so nothing can be added.', 409)
+  if (!DOC_TYPES.includes(docType as never)) throw new APIError('Choose what the file is.', 400) // before the field checks run
+  const proof = docType === 'enrolment_proof'
+  if (proof && !app.sent) throw new APIError('Enrolment proof can be added once the application is sent.', 409)
+  if (app.closed && !(proof && !student)) throw new APIError('This application is closed. Only IEC staff can add enrolment proof to it.', 409)
+  // After sending a student can delete only a file that failed the check.
+  const room = !student || !app.sent ? 'Delete one first.' : app.failed ? 'Delete the file that did not pass the virus check first.' : 'Write to your adviser if this file is needed.'
+  if (app.files >= MAX_FILES) throw new APIError(`An application can have ${MAX_FILES} files at most. ${room}`, 409)
+}
+
 // Every rule of a new document, under the account lock (then the application), so two uploads cannot both be the tenth and
 // a delete of the account waits or wins. Values a student may not choose are set here (doc 07 4.10).
 const onCreate: CollectionBeforeChangeHook<StudentDocument> = async ({ data, operation, req }) => {
@@ -109,18 +137,9 @@ const onCreate: CollectionBeforeChangeHook<StudentDocument> = async ({ data, ope
   const { rows: [owner] } = await tx.execute<{ student_id: string | null }>(sql`SELECT student_id FROM applications WHERE id = ${application}`)
   if (!owner) throw notFound
   await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${owner.student_id} FOR UPDATE`)
-  const { rows: [app] } = await tx.execute<{ student_id: string | null; sent: boolean; closed: boolean; files: number }>(sql`
-    SELECT student_id, submitted_at IS NOT NULL AS sent, closed_at IS NOT NULL AS closed,
-      (SELECT count(*)::int FROM student_documents WHERE application_id = applications.id) AS files
-    FROM applications WHERE id = ${application} FOR SHARE`)
+  const app = await fileRoom(tx, application, sql`FOR SHARE OF applications`)
   const student = studentId(req)
-  if (!app || (student && app.student_id !== student)) throw notFound
-  if (!app.student_id) throw new APIError('The student deleted their account, so nothing can be added.', 409)
-  if (!DOC_TYPES.includes(data.docType as never)) throw new APIError('Choose what the file is.', 400) // before the field checks run
-  const proof = data.docType === 'enrolment_proof'
-  if (proof && !app.sent) throw new APIError('Enrolment proof can be added once the application is sent.', 409)
-  if (app.closed && !(proof && !student)) throw new APIError('This application is closed. Only IEC staff can add enrolment proof to it.', 409)
-  if (app.files >= MAX_FILES) throw new APIError(`An application can have ${MAX_FILES} files at most. Delete one first.`, 409)
+  refuseFile(app, student, data.docType)
   if (data.mimeType !== 'application/pdf' || !/\.pdf$/i.test(data.filename ?? '')) throw new APIError('Only PDF files can be uploaded.', 400)
   if (!UUID_PDF.test(data.filename ?? '')) throw new APIError('Upload the file through the upload link.', 400) // its random name
   if (!Number.isSafeInteger(data.filesize) || data.filesize! < 1 || data.filesize! > MAX_BYTES) throw new APIError('A file can be 10 MB at most.', 413)
@@ -128,7 +147,7 @@ const onCreate: CollectionBeforeChangeHook<StudentDocument> = async ({ data, ope
   return {
     ...data,
     application,
-    student: app.student_id,
+    student: app!.student_id,
     originalName: name.slice(0, MAX_NAME),
     uploadedByUser: student ? null : String(req.user!.id),
     uploadedByAccount: student,
@@ -164,6 +183,42 @@ export const keepCreatesOffStorage = (collection: CollectionConfig) => {
   upload.handlers = (upload.handlers ?? []).map(
     (handler) => (async (req, args) => (args.params.clientUploadContext ? new Response(null, { status: 200 }) : handler(req, args))) as Handler,
   )
+}
+
+// "Open" is a plain link, so a refusal would fill the window with JSON. A person who comes by a link or by hand is sent to
+// their list of files, with one sentence, or to sign in; every other caller gets Payload's answer. Which refusal it was is
+// not said, as in the JSON. A browser that names no Sec-Fetch-Mode is an older one. Called on the built config.
+const isVisit = ({ headers }: PayloadRequest) => (headers.get('accept') ?? '').includes('text/html') && (headers.get('sec-fetch-mode') ?? 'navigate') === 'navigate'
+export const answerBrowsers = ({ endpoints }: Pick<CollectionConfig, 'endpoints'>) => {
+  const route = (endpoints || []).find((e) => e.path === '/file/:filename' && e.method === 'get')
+  if (!route) throw new Error('the file route of student-documents was not found')
+  const original = route.handler
+  route.handler = async (req) => {
+    if (!isVisit(req)) return original(req)
+    try {
+      const res = await original(req)
+      if (res.status < 400) return res
+    } catch (err) {
+      if (!(err instanceof APIError) || err.status >= 500) req.payload.logger.error({ err }) // as Payload would
+    }
+    const staff = '/admin/collections/student-documents'
+    const to = req.user
+      ? req.user.collection === 'users' ? `${staff}?file=not-open` : '/account/documents?done=file-not-open'
+      : req.searchParams.has('prefix') ? staff : signInPath('/account/documents') // only Payload's own links, on staff screens, carry a prefix
+    return new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-store' } })
+  }
+}
+
+// Which of the student's own files still wait for their virus check. The open documents page asks again and again
+// (account/_lib/ScanWatch.tsx), so it is one small read that is not logged or counted anywhere.
+const waiting: Endpoint = {
+  path: '/waiting',
+  method: 'get',
+  handler: async (req) => {
+    const { id } = signedInStudent(req)
+    const { rows } = await req.payload.db.drizzle.execute<{ id: string }>(sql`SELECT id FROM student_documents WHERE student_id = ${id} AND scan_status = 'pending'`)
+    return Response.json({ waiting: rows.map((r) => r.id) }, { headers: { 'Cache-Control': 'private, no-store' } })
+  },
 }
 
 // A student deletes their own file while the application is not sent, or one that failed the scan (there is nothing to
@@ -216,6 +271,7 @@ export const StudentDocuments: CollectionConfig = {
     useAsTitle: 'originalName',
     defaultColumns: ['originalName', 'docType', 'scanStatus', 'application', 'createdAt'],
     description: 'PDF only, 10 MB at most, 10 per application. A file opens only once the virus scan has passed, and every opening is logged.',
+    components: { beforeListTable: ['/components/FileNotOpen#FileNotOpen'] },
   },
   disableBulkEdit: true,
   disableDuplicate: true,
@@ -229,7 +285,7 @@ export const StudentDocuments: CollectionConfig = {
     // No `mimeTypes`: with a list Payload reads the whole file back from S3 before the scan (research/17 section 8).
     handlers: [openFile],
   },
-  endpoints: [remove],
+  endpoints: [waiting, remove],
   hooks: {
     beforeOperation: [beforeOperation],
     beforeChange: [onCreate],
@@ -256,6 +312,8 @@ export const StudentDocuments: CollectionConfig = {
     system({ name: 'scannedAt', type: 'date' }),
     { ...system({ name: 'uploadedByUser', type: 'relationship', relationTo: 'users', maxDepth: 0 }), access: { create: () => false, update: () => false, read: ({ req }) => isCaseStaff(req) } } as Field,
     system({ name: 'uploadedByAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
+    // Payload's box on the file page makes a link of it, which opens nothing before the scan says clean. (Missing: not asked for.)
+    { name: 'url', type: 'text', hooks: { afterRead: [({ data, value }) => ((data?.scanStatus ?? 'clean') === 'clean' ? value : null)] } },
     // Payload's own two take the date from the request, and the scan job sorts by `createdAt`.
     { ...system({ name: 'createdAt', type: 'date', index: true }), admin: { disableBulkEdit: true, hidden: true } } as Field,
     { ...system({ name: 'updatedAt', type: 'date', index: true }), admin: { disableBulkEdit: true, hidden: true } } as Field,

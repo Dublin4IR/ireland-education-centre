@@ -71,14 +71,18 @@ it('asks first, naming the address; Cancel sends nothing', async () => {
   expect(box.querySelector('button')!.textContent).toBe('Invite to an account')
 })
 
-it("says the server's reason, or that it did not work", async () => {
+it("says the server's reason, or that no answer came and it may have been done", async () => {
   await show()
   answer = async () => Response.json({ errors: [{ message: 'This person is in the company already.' }] }, { status: 409 })
   await press()
   expect(box.querySelector('[role=alert]')!.textContent).toBe('This person is in the company already.')
   answer = async () => Promise.reject(new TypeError('Failed to fetch'))
   await press()
-  expect(box.querySelector('[role=alert]')!.textContent).toBe('That did not work.')
+  const words = 'No answer came from the server. It may have been done all the same: look under Company members before you try again.'
+  expect(box.querySelector('[role=alert]')!.textContent).toBe(words)
+  answer = async () => new Response('<h1>Gateway timeout</h1>', { status: 504 })
+  await press()
+  expect(box.querySelector('[role=alert]')!.textContent).toBe(words)
 })
 
 it('shows nothing on a quote not saved yet', async () => {

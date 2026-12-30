@@ -5,15 +5,18 @@ import {
   initTransaction,
   killTransaction,
   ValidationError,
+  type CollectionAfterChangeHook,
   type CollectionBeforeChangeHook,
   type CollectionBeforeLoginHook,
   type CollectionBeforeOperationHook,
   type PayloadRequest,
 } from 'payload'
 import { cleanEmail } from '../accounts/rules'
-import { checkPresent, isPassword } from '../accounts/tries'
+import { checkPresent, clearVisits, isPassword } from '../accounts/tries'
 import { releaseSlots } from '../consultations/slots'
 import { requireTx } from '../db/tables'
+import { HOW_DATE } from '../facts/dateFormat'
+import { isDate } from '../facts/dates'
 import { logStaffChange } from './resetTotp'
 
 export const MIN_PASSWORD = 12
@@ -56,7 +59,7 @@ type Row = { id: string; role: string; off: boolean; totp_secret: string | null 
 
 // Role, deactivation and the 2-step secret change only here; the database trigger in
 // src/db/staffGuard.ts refuses every other write to them.
-export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
+export const guardStaffChange: CollectionBeforeChangeHook = async ({ context, data, originalDoc, operation, req }) => {
   const { currentPassword } = data
   delete data.currentPassword // never stored, returned or logged
   if (operation === 'create') {
@@ -66,10 +69,14 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, origi
     if (req.url && new URL(req.url, 'http://x').pathname.endsWith('/users/first-register')) data.role = 'admin'
     return data
   }
+  // Payload checks dates only after this, and by then any text would have switched the person off.
+  if (data.deactivatedAt && !isDate(data.deactivatedAt)) throw refuse('deactivatedAt', HOW_DATE, req)
 
   const newPassword = !!data.password
   const newEmail = data.email !== undefined && cleanEmail(data.email) !== cleanEmail(originalDoc.email) // the admin form always sends it
   const staff = req.user?.collection === 'users' ? req.user : null // null: our own server code
+  // For `finishStaffChange`. Set at every save, so that one that was refused leaves nothing to a later one in the same request.
+  context.letIn = staff && staff.id !== originalDoc.id && newPassword ? { id: originalDoc.id, email: data.email ?? originalDoc.email } : null
   if (staff?.id === originalDoc.id && (newPassword || newEmail)) {
     // Payload opened its transaction before this and has only read in it. The try must stay counted when the save is refused,
     // and counting it beside an open transaction takes a second connection. So the transaction ends here and a new one starts.
@@ -122,6 +129,16 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ data, origi
   if (off || !['admin', 'adviser'].includes(next.role)) await releaseSlots(tx, now.id)
   await tx.execute(sql`SELECT set_config('iec.staff_change', 'on', true)`)
   return data
+}
+
+// In the same transaction, once the row is written: a new person needs an id for the log, and see `clearVisits` for the other.
+export const finishStaffChange: CollectionAfterChangeHook = async ({ context, doc, operation, req }) => {
+  if (operation === 'create') {
+    if (req.user) await logStaffChange(req, doc.id, ['created']) // not the first staff member, nor our own server code
+    return
+  }
+  const letIn = context.letIn as Parameters<typeof clearVisits>[3] | null
+  if (letIn) await clearVisits(await requireTx(req), req.payload, 'users', letIn)
 }
 
 // Runs after the password was accepted, on login and on password reset. Same answer as a wrong password.

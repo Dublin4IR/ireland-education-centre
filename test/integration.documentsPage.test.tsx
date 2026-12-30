@@ -1,12 +1,14 @@
 import type { Payload } from 'payload'
-import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { ask, htmlOf, studentBrowser } from './accountPages.helpers'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { ask, htmlOf, openWindow, studentBrowser } from './accountPages.helpers'
 import { ANSWERS, offering } from './applications.helpers'
 import { waiting } from './accounts.helpers'
 import { scan, upload } from './documents.helpers'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { checkScans } from '../src/documents/jobs'
+import { MAX_FILES } from '../src/documents/limits'
+import { seen as storage } from './fakeS3'
 import { text } from '../src/app/(frontend)/account/_lib/text'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -61,4 +63,94 @@ it('signed out goes to sign in; staff and companies see no list', async () => {
   const company = await studentBrowser(payload, { kind: 'company' })
   const seen = await ask(company, '/account/documents')
   expect(seen.status).not.toBe(200)
+})
+
+describe('the upload form in a window', () => {
+  let w: Awaited<ReturnType<typeof openWindow>>
+  beforeAll(async () => {
+    w = await openWindow()
+    vi.stubGlobal('File', w.window.File)
+  })
+  afterAll(() => w.close())
+  const asks = () => {
+    const event = new w.window.Event('beforeunload', { cancelable: true })
+    w.window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const FORM = 'form:has([name="docType"])'
+  const choose = (application: string, name = 'My CV.pdf', type = 'application/pdf') => {
+    w.fill({ application, docType: 'cv' }, FORM)
+    const box = w.$<HTMLInputElement>('[name="file"]')
+    const list = new w.window.DataTransfer()
+    list.items.add(new w.window.File(['%PDF-1.4'], name, { type }) as never)
+    box.files = list.files as never
+    box.dispatchEvent(new w.window.Event('change', { bubbles: true }) as never)
+  }
+  const start = async (s: Awaited<ReturnType<typeof studentBrowser>>) => (await s.post('/applications/start', { offering: await offering(payload) })).id
+  const fill = (application: string, student: string, n: number) =>
+    payload.db.pool.query(
+      `INSERT INTO student_documents (application_id, student_id, doc_type, scan_status, filename, prefix, _objectkey, mime_type, filesize, original_name)
+       SELECT $1, $2, 'cv', 'clean', gen_random_uuid() || '.pdf', 'docs', gen_random_uuid(), 'application/pdf', 10, 'full.pdf' FROM generate_series(1, $3)`,
+      [application, student, n],
+    )
+
+  it('asks before leaving with a file chosen, not without one, and not once it was refused for good', async () => {
+    const s = await studentBrowser(payload)
+    const [full, free] = [await start(s), await start(s)]
+    await fill(full, s.id, MAX_FILES)
+    await w.open(s, '/account/documents')
+    expect(asks()).toBe(false)
+    choose(full)
+    expect(asks()).toBe(true)
+    storage.length = 0
+    w.press(t.button)
+    expect(asks()).toBe(true) // on its way
+    await w.says(/Delete one first/)
+    expect(w.sent).toEqual(['POST /storage-s3-generate-signed-url'])
+    expect(storage).toEqual([])
+    expect(asks()).toBe(false)
+    choose(free) // another try
+    expect(asks()).toBe(true)
+    w.answerWith(async () => new Response('{}', { status: 500 })) // may work later: the file is still wanted
+    w.press(t.button)
+    await w.says(text.form.failed)
+    expect(asks()).toBe(true)
+  })
+
+  it('what was chosen stays when the page is read again after a scan', async () => {
+    const s = await studentBrowser(payload)
+    const application = await start(s)
+    await fill(application, s.id, 1) // by hand: the window's `fetch` reaches our own API only
+    await payload.db.pool.query(`UPDATE student_documents SET scan_status = 'pending' WHERE application_id = $1`, [application])
+    await w.open(s, '/account/documents')
+    choose(application)
+    const box = w.$<HTMLInputElement>('[name="file"]')
+    w.$('[name="docType"]').focus()
+    await payload.db.pool.query(`UPDATE student_documents SET scan_status = 'clean' WHERE application_id = $1`, [application])
+    await w.redraw('/account/documents')
+    await w.says(`full.pdf: ${t.ready}`)
+    expect(w.$('[name="file"]')).toBe(box)
+    expect(box.files).toHaveLength(1)
+    expect(w.$<HTMLSelectElement>(`${FORM} [name="application"]`).value).toBe(application)
+    expect(w.window.document.activeElement).toBe(w.$('[name="docType"]'))
+  })
+})
+
+it('other words after an hour without an answer; the intake in the list and the box; one sentence for a file that did not open', async () => {
+  const s = await studentBrowser(payload)
+  const id = (await s.post('/applications/start', { offering: await offering(payload, { intakeMonth: 9, intakeYear: 2061 }) })).id
+  const file = await upload(s, id, 'cv', 'Slow.pdf')
+  expect(await htmlOf(s, '/account/documents')).toContain(escaped(t.pending))
+  await payload.db.pool.query(`UPDATE student_documents SET created_at = now() - interval '61 minutes' WHERE id = $1`, [file.id])
+  const html = await htmlOf(s, '/account/documents')
+  expect(html).toContain(escaped(t.late))
+  expect(html).not.toContain(escaped(t.pending))
+  expect(html.match(/September 2061/g)).toHaveLength(2)
+  // A box of the browser cuts what is too long, so the intake comes first there.
+  const [{ course_title: course, partner_name: college }] = (await payload.db.pool.query('SELECT course_title, partner_name FROM applications WHERE id = $1', [id])).rows
+  expect(html).toContain(`<option value="${id}">September 2061: ${escaped(`${course}, ${college}`)}</option>`)
+  expect(html).toContain(escaped(`${course}, ${college}, September 2061`))
+  expect(html).not.toContain(escaped(text.done['file-not-open']))
+  expect(await htmlOf(s, '/account/documents?done=file-not-open')).toContain(escaped(text.done['file-not-open']))
+  expect(await htmlOf(s, '/account/documents?done=booked')).not.toContain(text.done.booked)
 })

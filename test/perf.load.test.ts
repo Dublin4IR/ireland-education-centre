@@ -65,3 +65,16 @@ it('loads 10 partners and 2,000 courses within the time and memory budget, and r
   expect(keptMb).toBeLessThan(BUDGET.keptMb)
   expect(peakMb).toBeLessThan(BUDGET.peakMb)
 }, 600_000)
+
+// Publishing also makes the counted link of each course (src/site/courseLink.ts). Measured: 3.4 s on a busy machine, against 1.2 s without the links.
+it('publishes 200 courses with their counted links within the budget', async () => {
+  const name = `${T} Live`
+  const from = performance.now()
+  const [result] = await loadSheet(payload, readSheet(files(simple(name, 200))), { publish: true })
+  const ms = performance.now() - from
+  expect(result.error).toBeUndefined()
+  const { rows } = await payload.db.pool.query('SELECT count(*)::int AS n FROM short_links l JOIN courses c ON c.id = l.course_id JOIN partners p ON p.id = c.partner_id WHERE p.name = $1', [name])
+  expect(rows[0].n).toBe(200)
+  console.info(`publish perf: ${ms.toFixed(0)} ms for 200 courses`)
+  expect(ms).toBeLessThan(10_000)
+}, 60_000)

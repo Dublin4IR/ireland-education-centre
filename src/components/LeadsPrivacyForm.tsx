@@ -9,6 +9,10 @@ type Company = NonNullable<Found['account']>['companies'][number]
 
 const PERSON = '/api/leads/privacy/person'
 const LEADS = '/api/leads/privacy' // quotes and sign-ups alone
+const NO_ANSWER = {
+  find: 'No answer came from the server. Check your connection and press Find again.',
+  done: 'No answer came from the server. It may have been done all the same: reload this page and look at the list "Exports and deletions" before you try again.',
+}
 const day = (at: string | null) => at?.slice(0, 10) ?? 'not known'
 const words = (key: string) => key.replaceAll('_', ' ')
 const UNTIL = 'until the legal period in the retention settings ends (tier 2, counted from the day the application closed)'
@@ -92,11 +96,13 @@ export const LeadsPrivacyForm = () => {
   const running = useRef(false) // the same, but at once: two clicks in one moment cannot both pass
 
   // One request at a time. Returns the answer, or null after saying what went wrong.
+  // An answer without words of ours, such as a time-out on the way, is no answer: an export or a delete may have been done.
   const call = async <T,>(url: string, action: 'find' | 'export' | 'delete', address: string, more: object, read: (res: Response) => Promise<T>) => {
     if (running.current) return null
     running.current = true
     setBusy(true)
     setMessage(null)
+    const noAnswer = action === 'find' ? NO_ANSWER.find : NO_ANSWER.done
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -106,9 +112,9 @@ export const LeadsPrivacyForm = () => {
       })
       if (res.ok) return await read(res)
       const body = await res.json().catch(() => null)
-      setMessage({ kind: 'alert', text: body?.errors?.[0]?.data?.errors?.[0]?.message ?? body?.errors?.[0]?.message ?? 'That did not work.' })
+      setMessage({ kind: 'alert', text: body?.errors?.[0]?.data?.errors?.[0]?.message ?? body?.errors?.[0]?.message ?? noAnswer })
     } catch {
-      setMessage({ kind: 'alert', text: 'That did not work.' }) // no network, or the answer never came
+      setMessage({ kind: 'alert', text: noAnswer })
     } finally {
       running.current = false
       setBusy(false)

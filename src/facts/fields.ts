@@ -2,6 +2,7 @@ import { sql } from '@payloadcms/db-postgres'
 import type { DateFieldValidation, Field, FieldHook, NumberFieldSingleValidation, TextFieldSingleValidation } from 'payload'
 import { adminOnlyField, hasRole } from '../access'
 import { requireTx } from '../db/tables'
+import { KEEP_BOX } from './dates'
 
 // Payload skips every check here while saving a draft and runs them all on publish.
 
@@ -45,9 +46,23 @@ export const reviewDueFrom = (checkedOn: unknown, months: unknown): string | nul
 
 export const https = (name: string, required = false): Field => ({ name, type: 'text', required, validate: httpsUrl })
 
-export const slug = (unique = true): Field => ({ name: 'slug', type: 'text', required: true, unique, validate: slugText })
+export const SLUG_HELP = 'Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.'
+export const slug = (unique = true): Field => ({ name: 'slug', type: 'text', required: true, unique, validate: slugText, admin: { description: SLUG_HELP } })
 
-export const cents = (name: string, required = false): Field => ({ name, type: 'number', required, min: 0, validate: wholeCents })
+// Typed and shown in euro on the staff screens; the database, the API and the loader hold cents.
+const EURO_LABELS: Record<string, string> = { feeNonEuCents: 'Fee for non-EU students (euro)', feeEuCents: 'Fee for EU students (euro)', amountCents: 'Amount (euro)' }
+export const cents = (name: string, required = false): Field => ({
+  name,
+  label: EURO_LABELS[name],
+  type: 'number',
+  required,
+  min: 0,
+  validate: wholeCents,
+  admin: {
+    components: { ...KEEP_BOX, Field: '/components/EuroBox#EuroBox', Cell: '/components/EuroBox#EuroCell', Diff: '/components/EuroBox#EuroDiff' },
+    disableListFilter: true, // Payload's filter box would ask for cents under a label that says euro
+  },
+})
 
 // The field rule below only drops what the request sent. Payload then fills the field from the newest version, which may be
 // a restored old one or older than an archive saved a moment ago, so for anyone but an Admin the live row decides, read

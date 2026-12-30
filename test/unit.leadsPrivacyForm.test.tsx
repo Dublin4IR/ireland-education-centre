@@ -55,6 +55,7 @@ const type = async (value: string) =>
 const click = async (el: HTMLElement | undefined) => act(async () => void el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
 const settled = async (run: () => void) => act(async () => void run())
 
+const NO_ANSWER = 'No answer came from the server. It may have been done all the same: reload this page and look at the list "Exports and deletions" before you try again.'
 const NONE = { account: null, papers: [], caseRecords: [], companyInvites: 0, quoteRequests: [], signups: [] }
 const FOUND = { ...NONE, quoteRequests: [{ id: 'q1', createdAt: '2026-12-01T10:00:00.000Z', status: 'new', stays: false }], signups: [{ id: 's1', pillar: '5', createdAt: '2026-12-02T10:00:00.000Z', confirmed: false }] }
 const start = async (email: string) => {
@@ -163,7 +164,7 @@ describe('the privacy screen', () => {
     await start('a@test.invalid')
     expect(everythingDisabled()).toBe(true)
     await settled(() => calls[0].fail())
-    expect(box.querySelector('[role=alert]')!.textContent).toBe('That did not work.')
+    expect(box.querySelector('[role=alert]')!.textContent).toBe('No answer came from the server. Check your connection and press Find again.')
     expect(input().disabled).toBe(false)
     expect(tick().disabled).toBe(false)
     expect(button(/^Find$/)!.disabled).toBe(false)
@@ -173,9 +174,20 @@ describe('the privacy screen', () => {
     await click(button(/Delete everything/))
     await click(button(/Yes, delete/))
     await settled(() => calls[2].fail())
-    expect(box.querySelector('[role=alert]')!.textContent).toBe('That did not work.')
+    expect(box.querySelector('[role=alert]')!.textContent).toBe(NO_ANSWER)
     expect(text()).toContain('What is held for a@test.invalid')
     expect(button(/Yes, delete/)!.disabled).toBe(false)
+  })
+
+  it('an export or a delete whose answer is lost or broken may have been done, and says so (D-04)', async () => {
+    await start('a@test.invalid')
+    await settled(() => calls[0].answer(200, FOUND))
+    await click(button(/Export as JSON/))
+    await settled(() => calls[1].fail())
+    expect(box.querySelector('[role=alert]')!.textContent).toBe(NO_ANSWER)
+    await click(button(/Export as JSON/))
+    await settled(() => calls[2].answer(504, 'no words of ours'))
+    expect(box.querySelector('[role=alert]')!.textContent).toBe(NO_ANSWER)
   })
 
   it('shows the server\u2019s own words for a refusal and says nothing is held for an empty find', async () => {

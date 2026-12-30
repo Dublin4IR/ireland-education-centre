@@ -63,6 +63,7 @@ export const text = {
     modes: { full_time: 'Full time', part_time: 'Part time', online: 'Online' } as Record<string, string>,
     duration: 'Duration',
     campuses: 'Campuses and intakes',
+    noIntake: 'Campus and intake to be confirmed',
     intake: 'Intake',
     fee: 'Fee for students from outside the EU',
     feeEu: 'Fee for EU students',

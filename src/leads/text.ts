@@ -44,6 +44,10 @@ export const text = {
   wrongLink: 'This link does not work any more. Use the newest email we sent you.',
   trap: 'Leave this empty',
   problems: 'Please check these:',
+  check: 'Please check the boxes with a message.',
+  sending: 'Sending...',
+  noAnswer: 'No answer came, so we do not know if this arrived. What you typed is still here. Check your connection and press the button again.',
+  count: (used: number, most: number) => `${used.toLocaleString('en-IE')} of ${most.toLocaleString('en-IE')} characters`,
   limit: 'Too many tries. Please wait an hour and try again.',
   messages: {
     companyName: 'Enter the company name (at most 200 characters).',

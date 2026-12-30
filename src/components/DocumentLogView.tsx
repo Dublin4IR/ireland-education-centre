@@ -3,6 +3,7 @@ import { Gutter } from '@payloadcms/ui'
 import { DefaultTemplate } from '@payloadcms/next/templates'
 import { hasRole } from '../access'
 import { badFilter, canReadLog, LOG_ROWS, logChoices, readLog, studentByEmail } from '../documents/log'
+import { askLogin } from '../staff/askLogin'
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Europe/Dublin' })
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ''
@@ -10,7 +11,9 @@ const ACTION = { view: 'Opened', upload: 'Uploaded', delete: 'Deleted' }
 
 // The document access log (D-132): Admin with 2-step only. A custom view skips the access rules, so it asks for itself.
 // A plain GET form, so a filter is a link that can be kept.
-export async function DocumentLogView({ initPageResult, params, searchParams = {} }: AdminViewServerProps) {
+export async function DocumentLogView(props: AdminViewServerProps) {
+  askLogin(props, '/admin/document-log')
+  const { initPageResult, params, searchParams = {} } = props
   const { req, permissions, locale, visibleEntities } = initPageResult
   const allowed = canReadLog(req.user)
   const [email, staff, from, to] = ['studentEmail', 'staff', 'from', 'to'].map((k) => one(searchParams[k] as string | string[] | undefined))

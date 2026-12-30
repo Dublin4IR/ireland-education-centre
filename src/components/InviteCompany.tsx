@@ -5,6 +5,9 @@ import { useRef, useState } from 'react'
 
 type Said = { kind: 'status' | 'alert'; text: string } | null
 
+// Also for an answer without words of ours, such as a time-out on the way.
+const NO_ANSWER = 'No answer came from the server. It may have been done all the same: look under Company members before you try again.'
+
 // One POST at a time; the answer, or the server's reason, is shown under the buttons.
 const useCall = () => {
   const [said, setSaid] = useState<Said>(null)
@@ -16,9 +19,9 @@ const useCall = () => {
     try {
       const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const answer = await res.json().catch(() => null)
-      setSaid(res.ok ? { kind: 'status', text: done } : { kind: 'alert', text: answer?.errors?.[0]?.data?.errors?.[0]?.message ?? answer?.errors?.[0]?.message ?? 'That did not work.' })
+      setSaid(res.ok ? { kind: 'status', text: done } : { kind: 'alert', text: answer?.errors?.[0]?.data?.errors?.[0]?.message ?? answer?.errors?.[0]?.message ?? NO_ANSWER })
     } catch {
-      setSaid({ kind: 'alert', text: 'That did not work.' })
+      setSaid({ kind: 'alert', text: NO_ANSWER })
     } finally {
       busy.current = false
     }

@@ -1,3 +1,4 @@
+import { dayInLetters } from '../../../../../accounts/rules'
 import { DeleteAccountForm, DownloadForm, EmailForm, PasswordForm, ProfileForm, SignOut } from '../../_lib/forms'
 import { student } from '../../_lib/session'
 import { text } from '../../_lib/text'
@@ -13,7 +14,7 @@ export default async function ProfilePage() {
       <h1>{t.title}</h1>
       <h2>{t.details}</h2>
       <p>
-        {text.fields.dateOfBirth}: {user.dateOfBirth?.slice(0, 10) ?? text.none}
+        {text.fields.dateOfBirth}: {user.dateOfBirth ? dayInLetters(user.dateOfBirth) : text.none}. {t.birthDateWrong} <a href="/account/messages">{t.birthDateWrite}</a>
       </p>
       <ProfileForm
         id={user.id}

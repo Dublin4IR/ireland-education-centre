@@ -1,12 +1,14 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PASSWORD, api, fakeMail, newAccount, newEmail, waiting } from './accounts.helpers'
-import { staffBrowser } from './applications.helpers'
+import { applicant, staffBrowser } from './applications.helpers'
+import { correct } from './birthDate.helpers'
 import { atOnce, hold, within } from './connections.helpers'
 import { raw } from './documents.helpers'
 import { publish } from './facts.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser, SECRET, code } from './http'
+import { newRow, openPage, saveOn } from './openedVersion.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({
@@ -74,6 +76,16 @@ describe('a visitor asks for reset links', () => {
   })
 })
 
+describe('a student', () => {
+  it('saves answers of one application at once, and none is lost', { timeout: TIME }, async () => {
+    const s = await applicant(payload)
+    const id = await s.start()
+    const keys = ['nationality', 'qualification', 'qualificationGrade', 'workExperience', 'studyGaps', 'note']
+    await finishes(Array.from({ length: CALLS }, (_, i) => () => s.answer(id, { [keys[i % keys.length]]: 'x' })))
+    expect(Object.keys((await s.read(id)).answers).sort()).toEqual([...keys].sort())
+  })
+})
+
 describe('staff', () => {
   // A real 1 x 1 picture, uploaded by the person who then saves.
   const logo = async (editor: Browser) => {
@@ -100,6 +112,25 @@ describe('staff', () => {
     await finishes(rows.map(({ id }) => () => editor.send('PATCH', `/courses/${id}?depth=3`, { title: 'New' })))
   })
 
+  it('save intakes, and move courses that have some', { timeout: TIME }, async () => {
+    const editor = await staffBrowser(payload, 'editor')
+    const rows = await inTurn(CALLS, () => publish(payload, 'offerings'))
+    await finishes(rows.map(({ id }) => () => editor.send('PATCH', `/offerings/${id}`, { feeNonEuCents: 5 })))
+    const { id: partner } = await publish(payload, 'partners')
+    await finishes(rows.map(({ course }) => () => editor.send('PATCH', `/courses/${course}`, { partner })), 400)
+  })
+
+  // F3 and F4: the check of the opened version and the lock on a quote happen inside the save's own transaction.
+  it('save from an open page: content, a draft, a quote, a company', { timeout: TIME }, async () => {
+    const admin = await staffBrowser(payload, 'admin')
+    for (const [slug, status] of [['partners', 'published'], ['courses', 'draft'], ['quote-requests', 'published'], ['companies', 'published']] as const) {
+      const places = await inTurn(CALLS, () => newRow(payload, slug))
+      const opened = await inTurn(CALLS, (i) => openPage(admin, places[i]))
+      await finishes(places.map((place, i) => () => saveOn(admin, place, 'New', opened[i], status)))
+      await finishes(places.map((place, i) => () => saveOn(admin, place, 'Old page', opened[i], status)), 409)
+    }
+  })
+
   it('change staff rows', { timeout: TIME }, async () => {
     const admin = await staffBrowser(payload, 'admin')
     const people = await inTurn(CALLS, () => newStaff(payload, 'editor'))
@@ -124,6 +155,15 @@ describe('staff', () => {
     const admin = await staffBrowser(payload, 'admin')
     const people = await inTurn(CALLS, () => newStaff(payload, 'editor'))
     await finishes(people.map(({ id }) => () => admin.send('POST', `/users/${id}/reset-2fa`, {})))
+  })
+
+  it('correct a date of birth, and are refused', { timeout: TIME }, async () => {
+    const admin = await staffBrowser(payload, 'admin')
+    const ids = await inTurn(CALLS, async () => (await applicant(payload)).sent())
+    waiting.length = 0
+    await finishes(ids.map((id) => () => correct(admin, id, '2000-01-31', '2000-01-30')))
+    await finishes(ids.map((id) => () => correct(admin, id, '2000-01-31', '2000-01-29')), 409)
+    expect(mail).toEqual([])
   })
 
   it('refresh a session', { timeout: TIME }, async () => {

@@ -35,7 +35,8 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const statuses = await statusLabels(payload)
   const label = (key: string) => statuses.find((s) => s.key === key)?.label ?? key
   // ponytail: the newest 50 steps, as the collection gives them; a real application has about ten.
-  const steps = (application.history?.docs ?? []).flatMap((e) => (typeof e === 'object' ? [{ id: e.id, status: e.toStatus, at: e.createdAt }] : [])).reverse()
+  // The same status twice, after the first step: a correction of the birth date, which is no step.
+  const steps = (application.history?.docs ?? []).flatMap((e) => (typeof e === 'object' && (e.fromStatus !== e.toStatus || e.toStatus === 'started') ? [{ id: e.id, status: e.toStatus, at: e.createdAt }] : [])).reverse()
   const answers = (application.answers ?? {}) as Answers
   const isDraft = !application.submittedAt && !application.closedAt
   return (

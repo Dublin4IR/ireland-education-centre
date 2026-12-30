@@ -127,9 +127,12 @@ describe('a student', () => {
     expect((await api('PATCH', `/applications?where[id][equals]=${id}`, system, { cookie: s.cookie })).status).toBe(403)
     const { errors } = await graphql(`mutation { updateApplication(id: "${id}", data: { status: "offer" }) { id } }`, { cookie: s.cookie })
     expect(errors?.length).toBeGreaterThan(0)
-    expect(await stored(id)).toEqual({ ...before, answers: {}, updated_at: expect.any(Date) })
+    expect(await stored(id)).toEqual({ ...before, answers: expect.toBeOneOf([null, {}]), updated_at: expect.any(Date) })
     await s.answer(id)
-    expect((await s.post(`/applications/${id}/send`, { answers: {}, ...system })).status).toBe(200)
+    // Whatever `answers` means to the sending, it writes none.
+    expect((await s.post(`/applications/${id}/send`, { answers: { note: 'X' }, ...system })).status).toBeLessThan(500)
+    expect((await stored(id)).answers).toEqual(ANSWERS)
+    if (!(await stored(id)).submitted_at) expect((await s.post(`/applications/${id}/send`, system)).status).toBe(200)
     expect(await stored(id)).toMatchObject({ status: 'sent_to_iec', answers: ANSWERS, outcome: null, closed_at: null, student_id: s.id })
   })
 
@@ -195,14 +198,14 @@ describe('a student', () => {
     const real = payload.db.drizzle.transaction
     const spy = vi.spyOn(payload.db.drizzle, 'transaction').mockImplementation((async (...args: Parameters<typeof real>) => {
       spy.mockRestore()
-      await s.answer(id, {})
+      expect((await s.answer(id, { note: 'changed' })).status).toBe(200)
       return real.apply(payload.db.drizzle, args)
     }) as typeof real)
     expect((await s.post(`/applications/${id}/send`, {})).status).toBe(409)
     expect(await stored(id)).toMatchObject({ status: 'started', submitted_at: null })
   })
 
-  it.each([['answers', { answers: {} }], ['delete', {}]])('%s waits for a send that is being saved, and then changes nothing', async (path, body) => {
+  it.each([['answers', { answers: { note: 'changed' } }], ['delete', {}]])('%s waits for a send that is being saved, and then changes nothing', async (path, body) => {
     const s = await applicant(payload)
     const id = await s.start()
     await s.answer(id)

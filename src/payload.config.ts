@@ -14,7 +14,7 @@ import { messageChecks, Messages } from './collections/Messages'
 import { QuoteRequests, quoteIndexes } from './collections/QuoteRequests'
 import { SavedItems, savedItemChecks } from './collections/SavedItems'
 import { Signups, signupIndexes } from './collections/Signups'
-import { documentChecks, guardUploadLink, keepCreatesOffStorage, StudentDocuments } from './collections/StudentDocuments'
+import { answerBrowsers, documentChecks, guardUploadLink, keepCreatesOffStorage, StudentDocuments } from './collections/StudentDocuments'
 import { Users } from './collections/Users'
 import { addFormRate } from './db/formRate'
 import { guardStaleWrites } from './db/staleWrites'
@@ -22,6 +22,7 @@ import { staffTables } from './db/tables'
 import { orphanFiles, scanCheck } from './documents/jobs'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
+import { dateBoxes } from './facts/dates'
 import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
@@ -33,6 +34,8 @@ import { countsEndpoint, privacyEndpoint } from './leads/endpoints'
 import { personPrivacyEndpoint } from './leads/person'
 import { logger } from './logger'
 import { imageStorage } from './media/storage'
+import { endedLogin } from './saves/endedLogin'
+import { judgeSaves } from './saves/openedVersion'
 import { siteUrl } from './siteUrl'
 import { goEndpoint } from './site/go'
 import { searchEndpoint } from './site/search'
@@ -49,25 +52,34 @@ const env = (name: string): string => {
   return value
 }
 
+const totp: Parameters<typeof payloadTotp>[0] = { collection: 'users', forceSetup: true, forceWhiteBackgroundOnQrCode: true, totp: { issuer: 'IEC' } }
+
 const config = buildConfig({
   admin: {
     user: 'users',
     avatar: 'default', // the other choice sends a hash of each staff email to gravatar.com
+    toast: { duration: 10_000 }, // a refusal says what to do next, and 4 seconds are too short to read that
     meta: { defaultOGImageType: 'off' }, // or /api/og draws a picture with any visitor's text
     importMap: { baseDir: dirname },
     components: {
+      logout: { Button: '/components/SignOut#LogOut' },
       views: {
+        // The add-on's own keys, so ours take the place of its two pages.
+        VerifyTOTP: { Component: { path: '/components/TotpPages#VerifyTotp', serverProps: { pluginOptions: totp } }, path: '/verify-totp', exact: true },
+        SetupTOTP: { Component: { path: '/components/TotpPages#SetupTotp', serverProps: { pluginOptions: totp } }, path: '/setup-totp', exact: true },
         counts: { Component: '/components/CountsView#CountsView', path: '/counts' },
         leadsPrivacy: { Component: '/components/LeadsPrivacyView#LeadsPrivacyView', path: '/leads-privacy' },
         documentLog: { Component: '/components/DocumentLogView#DocumentLogView', path: '/document-log' },
+        signInLog: { Component: '/components/SignInLogView#SignInLogView', path: '/sign-in-log' },
         stoppedRuns: { Component: '/components/StoppedRunsView#StoppedRunsView', path: '/stopped-runs' },
       },
-      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink', '/components/DocumentLogView#DocumentLogLink', '/components/StoppedRunsView#StoppedRunsLink'],
+      afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink', '/components/DocumentLogView#DocumentLogLink', '/components/SignInLogView#SignInLogLink', '/components/StoppedRunsView#StoppedRunsLink'],
     },
   },
   collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers, StudentDocuments],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob, countsEndpoint, privacyEndpoint, personPrivacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],
+  hooks: { afterError: [endedLogin] },
   jobs: {
     tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
@@ -90,7 +102,7 @@ const config = buildConfig({
   plugins: [
     documentStorage,
     imageStorage,
-    payloadTotp({ collection: 'users', forceSetup: true, forceWhiteBackgroundOnQrCode: true, totp: { issuer: 'IEC' } }), // must stay last (G13)
+    payloadTotp(totp), // must stay last (G13)
   ],
 })
 
@@ -125,6 +137,8 @@ export default config.then((c) => {
     }))
   }
   for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
+  judgeSaves(c)
+  dateBoxes(c)
   bindTotpToSession(own('users'))
   guardTotpCodes(c.endpoints)
   // payload-totp's own hook reads without `req`: a second connection, while a save holds the first. Enough saves at once
@@ -143,5 +157,6 @@ export default config.then((c) => {
   for (const { auth } of [own('users'), own('accounts')]) auth.forgotPassword = { ...auth.forgotPassword, minRequestInterval: 0 }
   guardUploadLink(c.endpoints as never)
   keepCreatesOffStorage(own('student-documents') as never)
+  answerBrowsers(own('student-documents') as never)
   return c
 })

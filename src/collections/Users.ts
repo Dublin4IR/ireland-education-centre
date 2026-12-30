@@ -1,10 +1,10 @@
 import type { CollectionConfig, Field } from 'payload'
 import { adminOnly, adminOnlyField, adminOrSelf, denyAll, isStaff } from '../access'
 import { staffForgotPassword } from '../accounts/endpoints'
-import { COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites, sameAnswer } from '../accounts/tries'
+import { clearAfterUnlock, COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites, sameAnswer } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 import { resetTotp } from '../staff/resetTotp'
-import { checkPasswordLength, guardStaffChange, onePersonAtATime, refuseDeactivated, refuseOwnUnlock } from '../staff/rules'
+import { checkPasswordLength, finishStaffChange, guardStaffChange, onePersonAtATime, refuseDeactivated, refuseOwnUnlock } from '../staff/rules'
 
 const log = signInLog({ table: 'users', column: 'user_id' })
 
@@ -27,8 +27,10 @@ export const Users: CollectionConfig = {
   hooks: {
     beforeOperation: [refuseOtherSites, refuseOwnUnlock, checkPasswordLength, onePersonAtATime, countVisitor, log.beforeOperation, countTry],
     beforeChange: [guardStaffChange],
+    afterChange: [finishStaffChange],
     beforeLogin: [refuseDeactivated],
     afterLogin: [log.afterLogin, giveBackVisit],
+    afterOperation: [clearAfterUnlock],
     afterError: [sameAnswer],
   },
   endpoints: [resetTotp, staffForgotPassword],

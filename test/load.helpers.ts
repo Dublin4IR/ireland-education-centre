@@ -59,6 +59,8 @@ export const purge = async (payload: Payload, ...prefixes: string[]) => {
   const K = `(SELECT id FROM campuses WHERE partner_id IN ${P})`
   await q(`DELETE FROM _offerings_v WHERE parent_id IN (SELECT id FROM offerings WHERE course_id IN ${C})`)
   await q(`DELETE FROM offerings WHERE course_id IN ${C}`)
+  await q(`DELETE FROM _short_links_v WHERE version_course_id IN ${C}`)
+  await q(`DELETE FROM short_links WHERE course_id IN ${C}`) // publishing a course makes one
   await q(`DELETE FROM _courses_v WHERE parent_id IN ${C}`)
   await q(`DELETE FROM courses WHERE partner_id IN ${P}`)
   await q(`DELETE FROM _campuses_v WHERE parent_id IN ${K}`)

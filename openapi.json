@@ -2025,7 +2025,7 @@
           "Applications"
         ],
         "summary": "Save the answers so far",
-        "description": "Only before it is sent. Send the whole set each time: it replaces what was stored. Any question may be left out.",
+        "description": "Only before it is sent. Send the answers that changed: an empty one is cleared, and a question that is left out keeps its stored answer. The name or score of an English test needs a stored or sent `englishTest: taken`.",
         "security": [
           {
             "login": []
@@ -2138,9 +2138,18 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "An empty object: `{}`.",
+                "description": "`{}`, or the answers that the page shows.",
                 "required": [],
-                "properties": {}
+                "properties": {
+                  "answers": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/ApplicationAnswers"
+                      }
+                    ],
+                    "description": "Every answer the page shows. It is sent only when these are the stored ones. Nothing here is stored."
+                  }
+                }
               }
             }
           }
@@ -2190,7 +2199,7 @@
             }
           },
           "409": {
-            "description": "It was already sent or was changed just now, or the intake takes no applications any more.",
+            "description": "It was already sent, it is not what `answers` says or was changed just now, or the intake takes no applications any more.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2281,6 +2290,124 @@
           },
           "409": {
             "description": "It was already sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/applications/{id}/birth-date": {
+      "post": {
+        "operationId": "correctBirthDate",
+        "tags": [
+          "Staff"
+        ],
+        "summary": "Correct a student's date of birth",
+        "description": "For a sent application of an account that still exists. Changes the date on the account and adds one row to the history of the application, without the date. No email goes out.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "dateOfBirth",
+                  "was"
+                ],
+                "properties": {
+                  "dateOfBirth": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "The right date. 18 or older today in Ireland, and from 1900 on.",
+                    "examples": [
+                      "2000-04-03"
+                    ]
+                  },
+                  "was": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "The date it has now, as the Admin saw it.",
+                    "examples": [
+                      "2000-03-04"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Corrected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, one of the two is not a real date, the new date is the same as `was`, or the student would be younger than 18.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an Admin who passed 2-step in this login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The date is not `was` any more, the application was not sent, or the account was deleted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3881,6 +4008,10 @@
                     "type": "string",
                     "format": "uuid",
                     "description": "The newest message of the student that the Adviser has seen. It and the older ones are marked as read."
+                  },
+                  "as": {
+                    "type": "string",
+                    "description": "The member of staff the page was made for. Somebody else is refused. It never chooses who sends."
                   }
                 }
               }
@@ -4269,8 +4400,8 @@
         "tags": [
           "Leads"
         ],
-        "summary": "Counts of quote requests and sign-ups",
-        "description": "Numbers only: no names, no money. Admin, Adviser, Editor and Sales who passed 2-step. Clicks are added when they are counted.",
+        "summary": "Counts of quote requests, sign-ups, clicks, accounts and applications",
+        "description": "Numbers only: no names, no money. Admin, Adviser, Editor and Sales who passed 2-step.",
         "security": [
           {
             "login": [],
@@ -4287,7 +4418,9 @@
                   "required": [
                     "quotesByStatus",
                     "signupsByPillar",
-                    "clicksByKind"
+                    "clicksByKind",
+                    "accountsByKind",
+                    "applicationsByStatus"
                   ],
                   "properties": {
                     "quotesByStatus": {
@@ -4351,6 +4484,29 @@
                           }
                         },
                         "additionalProperties": false
+                      }
+                    },
+                    "accountsByKind": {
+                      "type": "object",
+                      "required": [
+                        "student",
+                        "company"
+                      ],
+                      "properties": {
+                        "student": {
+                          "type": "integer"
+                        },
+                        "company": {
+                          "type": "integer"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "applicationsByStatus": {
+                      "type": "object",
+                      "description": "Every status of the site settings, 0 when no application has it, and any older status that an application still has.",
+                      "additionalProperties": {
+                        "type": "integer"
                       }
                     }
                   },
@@ -4649,7 +4805,7 @@
           "Public site"
         ],
         "summary": "Follow a counted link",
-        "description": "Visitors use `/go/<slug>`, which the site hands to this endpoint. Counts one click for the day (link, page, day: no cookie, no address, no personal data), then forwards to the stored https address plus the link's tag. A slug that is not stored, is badly formed, or belongs to a course or partner that has left the public site goes to the home page and is not counted. Browsers that say they are bots are forwarded but not counted, and so are clicks after the 20th in a clock hour from one address on one link. That limit keeps a keyed hash of the address, never the address itself, and the nightly clean-up deletes it once it is a day old.",
+        "description": "Visitors use `/go/<slug>`, which the site hands to this endpoint. Counts one click for the day (link, page, day: no cookie, no address, no personal data), then forwards to the stored https address plus the link's tag; for a course link that is the course's official address as it is now. A slug that is not stored, is badly formed, or belongs to a course or partner that has left the public site goes to the home page and is not counted. Browsers that say they are bots are forwarded but not counted, and so are clicks after the 20th in a clock hour from one address on one link. That limit keeps a keyed hash of the address, never the address itself, and the nightly clean-up deletes it once it is a day old.",
         "security": [],
         "parameters": [
           {
@@ -4827,6 +4983,15 @@
                     "examples": [
                       1000
                     ]
+                  },
+                  "application": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The application the file is for. When it is given, the rules of the create are checked now, before the file is sent. The create checks them again."
+                  },
+                  "docType": {
+                    "type": "string",
+                    "description": "What the file is, as in the create. Needed with `application`."
                   }
                 }
               }
@@ -4878,7 +5043,7 @@
             }
           },
           "400": {
-            "description": "Not a PDF, or not a JSON object.",
+            "description": "Not a PDF, not a JSON object, or an `application` without a known `docType`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4908,7 +5073,7 @@
             }
           },
           "404": {
-            "description": "Not the documents collection.",
+            "description": "Not the documents collection, or the application does not exist or is somebody else's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4942,6 +5107,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooMany"
+          },
+          "409": {
+            "description": "The application has 10 files, is closed, or takes no enrolment proof yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -5082,6 +5257,59 @@
         }
       }
     },
+    "/student-documents/waiting": {
+      "get": {
+        "operationId": "waitingDocuments",
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Which own files still wait for their virus check",
+        "description": "For the open documents page, which asks again and again. Students only. Not logged and not counted.",
+        "security": [
+          {
+            "login": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ids of the files that wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "waiting"
+                  ],
+                  "properties": {
+                    "waiting": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not a student, or a page made for another student.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/student-documents/{id}/delete": {
       "post": {
         "operationId": "deleteDocument",
@@ -5193,7 +5421,7 @@
           "Documents"
         ],
         "summary": "Open a file",
-        "description": "The only way to a file (TRD T1-29). Its student, or an Adviser or Admin with 2-step, and only once the virus scan passed. Each link handed out is written to the access log. Forwards to a storage link that lasts 5 minutes.",
+        "description": "The only way to a file (TRD T1-29). Its student, or an Adviser or Admin with 2-step, and only once the virus scan passed. Each link handed out is written to the access log. Forwards to a storage link that lasts 5 minutes. A person who opens the address in a browser (`Accept` with `text/html`, and `Sec-Fetch-Mode: navigate` where the browser sends it) gets no 403 or 404, but a 302 to the list of documents, or to the sign-in page.",
         "security": [
           {
             "login": []
@@ -5214,7 +5442,7 @@
         ],
         "responses": {
           "302": {
-            "description": "To a link that lasts 5 minutes.",
+            "description": "To a link that lasts 5 minutes; for a person in a browser also to a page of ours when the file cannot be opened.",
             "headers": {
               "Location": {
                 "schema": {
@@ -7347,6 +7575,13 @@
             "description": "Staff only, never sent to a student."
           },
           "loadedStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Staff only, never sent to a student."
+          },
+          "label": {
             "type": [
               "string",
               "null"

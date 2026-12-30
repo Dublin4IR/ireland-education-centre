@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 // and Payload's components need a browser build, so they are passthrough stubs.
 vi.mock('@payloadcms/next/templates', () => ({ DefaultTemplate: ({ children }: { children: unknown }) => children }))
 vi.mock('@payloadcms/ui', () => ({ Gutter: ({ children }: { children: unknown }) => children }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => undefined }) }))
+vi.mock('next/navigation', async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: () => undefined }) }))
 
 const { StoppedRunsView, StoppedRunsLink } = await import('../src/components/StoppedRunsView')
 
@@ -21,7 +21,6 @@ const render = async (user: object | null) => {
 const admin = { collection: 'users', role: 'admin', _strategy: 'totp' }
 
 const OTHERS: [string, object | null][] = [
-  ['a visitor', null],
   ['a student', { collection: 'accounts', kind: 'student', _strategy: 'local-jwt' }],
   ['a company', { collection: 'accounts', kind: 'company', _strategy: 'local-jwt' }],
   ['admin without 2-step', { ...admin, _strategy: 'local-jwt' }],
@@ -29,6 +28,12 @@ const OTHERS: [string, object | null][] = [
   ...['adviser', 'editor', 'sales', 'builder', 'teacher', 'fineanswer'].map((role): [string, object] => [role, { ...admin, role }]),
 ]
 describe('the stopped clean-ups page', () => {
+  it('a visitor: is sent to the sign-in page with the page asked for, and nothing is read', async () => {
+    execute.mockClear()
+    await expect(render(null)).rejects.toMatchObject({ digest: 'NEXT_REDIRECT;replace;/admin/login?redirect=%2Fadmin%2Fstopped-runs;307;' })
+    expect(execute).not.toHaveBeenCalled()
+    expect(renderToStaticMarkup(StoppedRunsLink({ user: null }))).toBe('')
+  })
   for (const [name, user] of OTHERS) {
     it(`${name}: is told no, and nothing is read`, async () => {
       execute.mockClear()

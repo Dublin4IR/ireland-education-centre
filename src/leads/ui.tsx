@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import { text } from './text'
 
-// Plain building blocks for the lead pages: no styling, no JavaScript. The form posts to our own endpoint, which
-// answers with a redirect back to the page (src/leads/endpoints.ts).
+// Plain building blocks for the lead pages and their forms (forms.tsx): no styling, and no JavaScript of their own.
 
 type Query = Record<string, string | string[] | undefined>
 const list = (value: string | string[] | undefined) => (Array.isArray(value) ? value : value ? [value] : [])
@@ -36,11 +35,16 @@ export const Trap = () => (
   </div>
 )
 
-export const Field = ({ name, label, children }: { name: string; label: string; children: ReactNode }) => (
+// Why a box was refused. The box names it in `aria-describedby`, so it is read out with the box.
+export const Wrong = ({ name, error }: { name: string; error?: string }) =>
+  error ? <strong id={`${name}-wrong`} style={{ display: 'block' }}>{error}</strong> : null
+
+export const Field = ({ name, label, error, children }: { name: string; label: string; error?: string; children: ReactNode }) => (
   <p>
     <label htmlFor={name}>{label}</label>
     <br />
     {children}
+    <Wrong name={name} error={error} />
   </p>
 )
 

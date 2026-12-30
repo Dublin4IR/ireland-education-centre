@@ -2,6 +2,8 @@ import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { check, uniqueIndex } from '@payloadcms/db-postgres/drizzle/pg-core'
 import {
   APIError,
+  Forbidden,
+  UnauthorizedError,
   ValidationError,
   type Access,
   type CollectionAfterChangeHook,
@@ -14,11 +16,12 @@ import {
   type Payload,
   type PayloadRequest,
 } from 'payload'
-import { accountId, advisers, denyAll, hasRole } from '../access'
+import { accountId, advisers, denyAll, hasRole, verifiedStaffField } from '../access'
 import { emails } from '../accounts/emails'
 import { post, signedInStudent } from '../accounts/endpoints'
-import { dublinToday } from '../accounts/rules'
-import { missing, readAnswers, text, type Answers } from '../applications/answers'
+import { correctionError, dublinToday, isRealDay } from '../accounts/rules'
+import { missing, readAnswers, sameAnswers, text, type Answers } from '../applications/answers'
+import { addLabel, applicationLabel, askLabel } from '../applications/label'
 import { requireTx } from '../db/tables'
 import { dropDocuments } from '../documents/files'
 import { removeFiles } from '../documents/storage'
@@ -193,14 +196,22 @@ const onDraft = (path: string, handler: (req: PayloadRequest, draft: Draft, body
 const unsent = ({ id, student }: Draft) => sql`id = ${id} AND student_id = ${student} AND submitted_at IS NULL AND closed_at IS NULL`
 
 const save = onDraft('/:id/answers', async ({ payload }, draft, body) => {
-  const { answers, errors } = readAnswers(body.answers)
-  if (Object.keys(errors).length) throw refuse(errors)
-  const { rowCount } = await payload.db.drizzle.execute(sql`UPDATE applications SET answers = ${JSON.stringify(answers)}::jsonb, updated_at = now() WHERE ${unsent(draft)}`)
-  if (!rowCount) throw alreadySent()
+  await payload.db.drizzle.transaction(async (tx) => {
+    await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${draft.student} FOR UPDATE`) // the account first, as everywhere
+    // Read again under the lock: another tab may have saved other answers since.
+    const { rows } = await tx.execute<{ answers: Answers | null }>(sql`SELECT answers FROM applications WHERE ${unsent(draft)} FOR UPDATE`)
+    if (!rows[0]) throw alreadySent()
+    const { answers, errors } = readAnswers(body.answers, rows[0].answers ?? {})
+    if (Object.keys(errors).length) throw refuse(errors)
+    await tx.execute(sql`UPDATE applications SET answers = ${JSON.stringify(answers)}::jsonb, updated_at = now() WHERE id = ${draft.id}`)
+  })
   return Response.json({ message: 'Your answers are saved.' })
 })
 
-const send = onDraft('/:id/send', async ({ payload }, draft) => {
+// `answers`, when given: what the page showed at the press. A student must not send what they did not see.
+const changedElsewhere = () => new APIError('This application was changed in another tab or on another device. Look at the answers, then press Send again.', 409)
+const send = onDraft('/:id/send', async ({ payload }, draft, body) => {
+  if (body.answers !== undefined && !sameAnswers(body.answers, draft.answers ?? {})) throw changedElsewhere()
   const gaps = missing(draft.answers ?? {})
   if (Object.keys(gaps).length) throw refuse(gaps)
   if (!(await openOffering(payload, draft.offering))) throw new APIError('This course intake takes no applications any more. You can delete this application.', 409)
@@ -214,7 +225,7 @@ const send = onDraft('/:id/send', async ({ payload }, draft) => {
     if (rowCount) await addEvent(tx, { id: draft.id, from: 'started', to: 'sent_to_iec', account: draft.student })
     return Boolean(rowCount)
   })
-  if (!sent) throw new APIError('This application was changed just now. Reload and try again.', 409)
+  if (!sent) throw changedElsewhere()
   tellStudent(payload, draft.id, 'sent_to_iec')
   later(payload, async () => {
     const { docs } = await payload.find({ collection: 'users', where: { role: { equals: 'admin' }, deactivatedAt: { exists: false } }, pagination: false, depth: 0 })
@@ -238,6 +249,32 @@ const remove = onDraft('/:id/delete', async ({ payload }, draft) => {
   if (!files) throw alreadySent()
   await removeFiles(payload, files)
   return Response.json({ message: 'Your application was deleted.' })
+})
+
+// An Admin puts right what the student mistyped, after a look at the passport (B4). The date itself is in no message and no log.
+const correctBirthDate = post('/:id/birth-date', async (req, { dateOfBirth, was }) => {
+  if (!req.user) throw new UnauthorizedError(req.t)
+  // Not `totpAccess`, as elsewhere: this file is read before the config, and the add-on needs that first.
+  if (!hasRole(req.user, 'admin') || !verifiedStaffField({ req } as never)) throw new Forbidden(req.t)
+  const id = String(req.routeParams?.id)
+  if (!UUID.test(id)) throw new APIError('Not found.', 404)
+  if (!isRealDay(was)) throw new APIError('Send the date it has now as `was`.', 400)
+  const wrong = correctionError(dateOfBirth, was)
+  if (wrong) throw new APIError(wrong, 400)
+  await req.payload.db.drizzle.transaction(async (tx) => {
+    const { rows: found } = await tx.execute<{ student: string | null }>(sql`SELECT student_id AS student FROM applications WHERE id = ${id}`)
+    if (!found[0]) throw new APIError('Not found.', 404)
+    // The account first, as everywhere, then the application as it is now.
+    const { rows: accounts } = await tx.execute<{ day: string }>(sql`
+      SELECT to_char(date_of_birth AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day FROM accounts WHERE id = ${found[0].student} FOR UPDATE`)
+    const { rows: applications } = await tx.execute<{ status: string }>(sql`SELECT status FROM applications WHERE id = ${id} AND submitted_at IS NOT NULL FOR UPDATE`)
+    if (!accounts[0] || !applications[0]) throw new APIError('The student has not sent this application yet, or deleted their account.', 409)
+    if (accounts[0].day !== was) throw new APIError('The date of birth was changed meanwhile, so nothing was saved. Reload the page and look.', 409)
+    await tx.execute(sql`UPDATE accounts SET date_of_birth = ${`${dateOfBirth}T00:00:00.000Z`}, updated_at = now() WHERE id = ${found[0].student}`)
+    const { status } = applications[0]
+    await addEvent(tx, { id, from: status, to: status, user: req.user!.id, note: 'Date of birth corrected' })
+  })
+  return Response.json({ message: 'The date of birth is corrected.' })
 })
 
 // The words for each status key, in order. Students may not read the rest of the staff list (closing, outcome).
@@ -291,16 +328,17 @@ const component = (name: string) => `/components/Applications#${name}`
 export const Applications: CollectionConfig = {
   slug: 'applications',
   admin: {
-    useAsTitle: 'studentName',
-    defaultColumns: ['studentName', 'courseTitle', 'partnerName', 'status', 'submittedAt'],
+    useAsTitle: 'label',
+    defaultColumns: ['label', 'status', 'submittedAt'],
     listSearchableFields: ['studentName', 'studentEmail', 'courseTitle', 'partnerName'],
     components: { beforeListTable: [component('StatusFilter')] },
   },
   disableBulkEdit: true, // each change is a decision about one student and sends an email
   access: { create: denyAll, read: staffOrOwn('student'), update: advisers, delete: denyAll, readVersions: denyAll, unlock: denyAll },
-  endpoints: [statuses, start, save, send, remove],
-  hooks: { beforeChange: [guard], afterChange: [firstEvent] },
+  endpoints: [statuses, start, save, send, remove, correctBirthDate],
+  hooks: { beforeOperation: [askLabel], beforeChange: [guard], afterChange: [firstEvent], afterRead: [addLabel] },
   fields: [
+    applicationLabel,
     {
       name: 'status',
       type: 'text', // a key from the site settings, checked in `guard`
@@ -337,6 +375,8 @@ export const Applications: CollectionConfig = {
     system({ name: 'offering', type: 'relationship', relationTo: 'offerings', maxDepth: 0, admin: { hidden: true } }),
     copied('studentName'),
     copied('studentEmail', { index: true }),
+    // Only drawn: the date stays on the account, and no API gives it with the application (B3).
+    system({ name: 'birthDate', type: 'ui', admin: { components: { Field: '/components/BirthDateField#BirthDateField' }, disableListColumn: true } }),
     copied('partnerName'),
     copied('courseTitle'),
     copied('campusName'),
@@ -354,7 +394,7 @@ export const Applications: CollectionConfig = {
       on: 'application',
       defaultSort: '-createdAt',
       defaultLimit: 50,
-      admin: { allowCreate: false, defaultColumns: ['createdAt', 'fromStatus', 'toStatus', 'note', 'byName'] },
+      admin: { allowCreate: false, defaultColumns: ['createdAt', 'fromStatus', 'toStatus', 'note', 'byName'], components: { Field: '/components/HistoryField#HistoryField' } },
     },
     // Payload's own column, named here because staff could PATCH it otherwise.
     system({ name: 'createdAt', type: 'date', index: true, admin: { disableBulkEdit: true, hidden: true } }),

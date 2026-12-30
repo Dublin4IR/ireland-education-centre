@@ -49,7 +49,10 @@ function answer(request: NextRequest, csp: string) {
   const headers = new Headers(request.headers)
   headers.set('content-security-policy', csp)
   const response = NextResponse.next({ request: { headers } })
-  // payload-totp reads the path from this header; without it the 2-step pages redirect forever (its README).
-  response.headers.append('x-pathname', request.nextUrl.pathname)
+  // payload-totp reads the path from this header; without it the 2-step pages redirect forever (its README). It is also its way
+  // back after the code, so the query goes with it; not on its own two pages, which it knows by the path alone.
+  const { pathname, search } = request.nextUrl
+  const asked = pathname.startsWith('/admin/') && !/^\/admin\/(verify|setup)-totp$/.test(pathname)
+  response.headers.append('x-pathname', asked ? pathname + search : pathname)
   return response
 }

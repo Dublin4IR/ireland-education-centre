@@ -189,8 +189,7 @@ describe('course cards', () => {
       await make(payload, 'offerings', { course: c.id, campus: hidden.id, intakeMonth: 1, intakeYear: 2028, feeNonEuCents: 100 })
       courses.push(c)
     }
-    const link = await op(payload, 'create', 'short-links', { slug: `go-${k}`, targetUrl: 'https://u.test.invalid/c', kind: 'partner_course', course: courses[0].id })
-    return { k, slug: `u-${k}`, link }
+    return { k, slug: `u-${k}`, partner: partner.id }
   }
   const statements = async (run: () => Promise<unknown>) => {
     const spy = vi.spyOn(payload.db.pool, 'query')
@@ -210,9 +209,30 @@ describe('course cards', () => {
     const page = await document(PartnerPage, { params: { slug: w.slug }, searchParams: {} })
     expect(page).toContain(`Campus ${w.k}, Town`)
     expect(page).not.toContain(`Hidden ${w.k}`)
-    expect(page).toContain(`/go/${w.link.slug}?from=/universities/${w.slug}`) // the course with a counted link
-    expect(page.match(/Official course page/g)).toHaveLength(3) // the other two go straight to the official page
-    expect(page).toContain('href="https://u.test.invalid/c"')
+    // Publishing made each course its own counted link, so none goes straight to the official page.
+    expect(new Set(page.match(new RegExp(`/go/c-${w.k}-\\d-[0-9a-f]{8}\\?from=/universities/${w.slug}`, 'g'))).size).toBe(3)
+    expect(page.match(/Official course page/g)).toHaveLength(3)
+    expect(page).not.toContain('href="https://u.test.invalid/c"')
+  })
+
+  it('a course without a public intake says so in the list and on its page, and only that course', async () => {
+    const TBC = 'Campus and intake to be confirmed'
+    const w = await world(1)
+    expect(await document(PartnerPage, { params: { slug: w.slug }, searchParams: {} })).not.toContain(TBC)
+    expect(await document(CoursePage, { params: { partner: w.slug, course: `c-${w.k}-0` } })).not.toContain(TBC)
+    const bare = await make(payload, 'courses', { partner: w.partner, title: `Bare ${w.k}`, slug: `bare-${w.k}`, level: 'master', officialUrl: 'https://u.test.invalid/b' })
+    const hidden = await make(payload, 'campuses', { partner: w.partner, name: `Hidden2 ${w.k}` }, true)
+    await make(payload, 'offerings', { course: bare.id, campus: hidden.id, intakeMonth: 1, intakeYear: 2028, feeNonEuCents: 100 }) // of an unpublished campus: still nothing to show
+    for (const [Page, props] of [
+      [PartnerPage, { params: { slug: w.slug }, searchParams: {} }],
+      [CoursesPage, { searchParams: { partner: w.slug } }],
+      [CoursePage, { params: { partner: w.slug, course: `bare-${w.k}` } }],
+    ] as const) {
+      const page = await document(Page as never, props)
+      expect(page).toContain(`Bare ${w.k}`)
+      expect(page.split(TBC)).toHaveLength(2) // once: the course with an intake does not say it
+      expect(page).not.toContain(`Hidden2 ${w.k}`)
+    }
   })
 
   it('cost the same number of queries for 2 courses as for 12', async () => {

@@ -1,23 +1,70 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { arrive, dropSent, hereOn, keepTyped, onLook, signedOut, typedAt, type Page } from '../../../../typed'
 import { signInPath } from './next'
 import { text } from './text'
 
 // `saved`: it failed, but what was typed is stored.
 export type Answer = { ok: true; res: Response } | { ok: false; status: number; message: string; errors: Record<string, string>; saved?: boolean }
 
-// The student this page was made for, kept from the first draw. Not read again from props: after `router.refresh()` the
-// layout brings the id of whoever is signed in now, and the typed text is still the old student's. The server only
-// refuses when it differs from the session (PAGE_HEADER in src/accounts/endpoints.ts).
-let pageFor: string | undefined
-export const ForStudent = ({ id }: { id?: string }) => {
-  useState(() => void (pageFor = id))
+// Whose page this is (src/typed.ts), from when it was loaded. After `router.refresh()` the layout brings the id of whoever is signed
+// in now: is that somebody else, the page is loaded anew. The server only refuses when the id differs from the session
+// (PAGE_HEADER in src/accounts/endpoints.ts).
+let page: Page | undefined
+// Something worked that leads to another page: no form here asks before leaving, and none keeps a text any more.
+let leaving = false
+const useHere = () => useSyncExternalStore(onLook, () => hereOn(page), () => 'mine' as const)
+export const isMine = () => hereOn(page) === 'mine'
+
+// First on every page of somebody who is signed in. `login`: loginOf() that person.
+export const ForStudent = ({ id, login }: { id?: string; login?: number }) => {
+  const here = useHere()
+  // Before the effects of the forms, which look at what is kept.
+  useLayoutEffect(() => {
+    if (page) return void (page.who !== id && loadAnew())
+    leaving = false
+    page = id ? arrive(id, login) : undefined
+    if (page?.old) loadAnew()
+  }, [id, login])
+  useLayoutEffect(() => () => void (page = undefined), [])
+  // With something typed the page stays: its owner may still copy it.
+  useEffect(() => {
+    if (here !== 'mine' && !leaving && ![...document.forms].some((form) => changed(form).size)) loadAnew()
+  }, [here])
+  if (here === 'mine') return null
+  return (
+    <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 1, padding: '0.5em 1em', border: '2px solid', background: 'Canvas', color: 'CanvasText' }}>
+      <p>
+        {text.form[here]}{' '}
+        {here === 'out' ? <a href={signInPath(window.location.pathname + window.location.search)} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
+      </p>
+    </div>
+  )
+}
+const loadAnew = () => {
+  leaving = true
+  window.location.reload()
+}
+// Signing out here, or deleting the account, also ends every text kept in this tab.
+export const leaveHere = (): void => signedOut(page?.login)
+
+// Ends what the tab keeps of one form (src/typed.ts).
+export const dropKept = (place?: string): void => {
+  if (place) keepTyped(page, place, {})
+}
+
+// First in a form with one box `body`: a text that was sent after all is not put back into it.
+export const NotIfSent = ({ place, newest }: { place: string; newest?: string }) => {
+  useEffect(() => {
+    dropSent(page, place, newest)
+    // Once: only what was kept before this page can have been sent already.
+  }, [])
   return null
 }
 
-export const forStudent = (): Record<string, string> => (pageFor ? { 'x-iec-student': pageFor } : {})
+export const forStudent = (): Record<string, string> => (page ? { 'x-iec-student': page.who } : {})
 
 // One call to our own API. Never throws.
 export const call = async (path: string, body: unknown, method = 'POST'): Promise<Answer> =>
@@ -41,7 +88,7 @@ const sessionState = async () => {
   return !page?.ok ? 'down' : page.redirected ? 'other' : 'ended'
 }
 
-const Errors = createContext<Record<string, string>>({})
+export const Errors = createContext<Record<string, string>>({})
 // A signed-in form: the browser must not fill it again with what an earlier student typed ("Back" after somebody else
 // signed in). Fields lose their autocomplete token there, on purpose, for shared computers (WCAG 1.3.5 is waived for it).
 const Signed = createContext(false)
@@ -61,26 +108,41 @@ const loaded = (field: Control) =>
     : 'options' in field
       ? (([...field.options].find((o) => o.defaultSelected) ?? field.options[0])?.value ?? '')
       : field.defaultValue.trim()
-const changed = (form: HTMLFormElement | null) =>
-  new Set(controls(form).filter((field) => valueOf(field) !== (stored.get(field) ?? loaded(field))).map((field) => field.name))
+const isChanged = (field: Control) => valueOf(field) !== (stored.get(field) ?? loaded(field))
+const changed = (form: HTMLFormElement | null) => new Set(controls(form).filter(isChanged).map((field) => field.name))
+// What may be kept in the tab (src/typed.ts): texts and choices, never a tick or a file. Passwords are no `controls`.
+const texts = (form: HTMLFormElement) => controls(form).filter((field) => !isTick(field) && field.type !== 'file')
 // From what was sent, not from the fields: someone may have typed on meanwhile.
 const markStored = (form: HTMLFormElement, sent: FormData) => {
   for (const field of controls(form)) stored.set(field, isTick(field) ? sent.getAll(field.name).includes(field.value) : String(sent.get(field.name) ?? '').trim())
 }
 
+// Empties the form, but what was typed while it was on its way stays.
+const empty = (form: HTMLFormElement, sent: FormData) => {
+  const typed = texts(form).flatMap((field) => (field.value === sent.get(field.name) ? [] : [[field, field.value] as const]))
+  form.reset()
+  for (const [field, value] of typed) field.value = value
+}
+
+const Place = createContext<string | undefined>(undefined) // the `keep` of the form around a field
+const Shut = createContext(false) // the fields take no typing: the page is not of whoever is here now
 const never = () => () => undefined
+// The scripts are ready.
+const useReady = () => useSyncExternalStore(never, () => true, () => false)
 
 type Props = {
   // `changed`: the names of the fields the student changed. Null: there was nothing to send.
   run: (data: FormData, pressed: string, changed: Set<string>) => Promise<Answer> | null
   button: string
-  second?: { value: string; label: string } // another way to submit; `pressed` is its value
+  second?: { value: string; label: string } // another way to submit; `pressed` is its value. The fields take no typing meanwhile: the page goes away after it
   about?: string // what the button is about, for screen readers, when a page has many of them
   open?: boolean // works without signing in
   lost?: string // `open`, and it works only once: what to say, with a link to sign in, when the answer did not arrive
   ask?: (pressed: string) => string | undefined // a question to confirm first
   onError?: ReactNode // shown with every error
   warn?: boolean // ask before leaving with something changed that is not saved
+  keep?: string // keep what is typed in this browser tab until it is saved, under this name
+  back?: string // what to say when such a text is in the form again
   clear?: boolean // empty the fields after it worked
   // After it worked: go to a page, show something in place of the form, or stay and say `said`.
   go?: string | ((answer: Record<string, unknown>, pressed: string) => string | undefined)
@@ -89,44 +151,57 @@ type Props = {
   children?: ReactNode
 }
 
-export const Form = ({ run, button, second, about, open, lost, ask, onError, warn, clear, go, after, said, children }: Props) => {
+export const Form = ({ run, button, second, about, open, lost, ask, onError, warn, keep, back: backSays = text.form.kept, clear, go, after, said, children }: Props) => {
   const router = useRouter()
   const form = useRef<HTMLFormElement>(null)
   const result = useRef<HTMLDivElement>(null)
   const busy = useRef(false) // not state: a second press can come before React draws again
-  const leaving = useRef(false)
   const [sending, setSending] = useState(false)
+  const [locked, setLocked] = useState(false) // takes no typing
   const [done, setDone] = useState('') // what to say
+  const [back, setBack] = useState(false) // holds a text kept from before
   // Pressed before the scripts are ready, the browser would send the form itself, and the text would be lost.
-  const ready = useSyncExternalStore(never, () => true, () => false)
+  const ready = useReady()
+  const shut = useHere() !== 'mine'
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState<{ message: string; signIn?: string } | null>(null)
 
   useEffect(() => {
     if (!warn) return
     const leave = (event: BeforeUnloadEvent) => {
-      if (!leaving.current && changed(form.current).size) event.preventDefault()
+      if (!leaving && changed(form.current).size) event.preventDefault()
     }
     window.addEventListener('beforeunload', leave)
     return () => window.removeEventListener('beforeunload', leave)
   }, [warn])
+  // The fields have put back what was kept: their effects run before this one.
+  useEffect(() => {
+    if (!keep) return
+    const before = Object.keys(typedAt(page, keep)).length > 0
+    keepNow(form.current!) // also what was typed before the scripts were ready
+    setBack(before && changed(form.current).size > 0)
+  }, [keep])
   // To the first wrong field, whose error is read out with it; or to what took the place of the form.
   useEffect(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), [errors])
   useEffect(() => result.current?.focus(), [done])
 
-  const leave = (to: string) => {
-    leaving.current = true
-    window.location.assign(to)
+  // What differs from the stored values now, in place of what was kept.
+  const keepNow = (el: HTMLFormElement) => {
+    if (!keep || leaving) return
+    keepTyped(page, keep, Object.fromEntries(texts(el).filter(isChanged).map((field) => [field.name, field.value])))
+    if (!changed(el).size) setBack(false)
   }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!isMine()) return // ForStudent says why
     const el = event.currentTarget
     const pressed = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value ?? ''
     const question = busy.current ? undefined : ask?.(pressed)
     if (busy.current || (question && !window.confirm(question))) return
     busy.current = true
     setSending(true)
+    setLocked(pressed !== '' && pressed === second?.value)
     setDone('')
     setProblem(null)
     setErrors({})
@@ -135,30 +210,44 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
     if (!answer) {
       busy.current = false
       setSending(false)
+      setLocked(false)
       setDone(text.form.nothing)
       return router.refresh()
     }
     for (const field of el.querySelectorAll<HTMLInputElement>('input[type=password]')) field.value = ''
 
     const to = answer.ok && typeof go === 'function' ? go(await answer.res.json().catch(() => ({})), pressed) : go
-    if (answer.ok && to) return leave(to as string) // stays busy until the page is gone
+    if (answer.ok && to) {
+      dropKept(keep)
+      leaving = true
+      return window.location.assign(to as string) // stays busy until the page is gone
+    }
     const refused = !answer.ok && !open && (answer.status === 401 || answer.status === 403)
     const state = refused ? await sessionState() : 'down'
     const ended = state === 'ended'
     busy.current = false
     setSending(false)
+    setLocked(false)
     if (answer.ok) {
-      if (clear) el.reset()
+      if (clear) empty(el, data)
       else markStored(el, data)
+      keepNow(el)
       setDone(said ?? text.form.saved)
       return router.refresh()
     }
-    if (answer.saved) markStored(el, data)
-    if (refused && state === 'other') return setProblem({ message: text.form.otherSession })
+    if (answer.saved) {
+      markStored(el, data)
+      keepNow(el)
+    }
+    if (refused && state === 'other') {
+      // Made for somebody else, says the server: closed, also where the browser holds no mark. (A 401 can be the database, for the right person.)
+      if (page && answer.status === 403) page.old = true
+      return setProblem({ message: text.form.otherSession })
+    }
     if (refused && !ended) return setProblem({ message: text.form.notNow })
     if (ended) {
       const signIn = signInPath(window.location.pathname + window.location.search)
-      return changed(el).size ? setProblem({ message: text.form.signedOut, signIn }) : leave(signIn)
+      return changed(el).size ? setProblem({ message: text.form.signedOut, signIn }) : window.location.assign(signIn)
     }
     // An error about something this form has no field for still has to be seen.
     const rest = Object.entries(answer.errors).filter(([name]) => !el.elements.namedItem(name))
@@ -181,14 +270,25 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
   }
   // method="post": should the browser ever send it by itself, the fields must not be in the address.
   return (
-    <form ref={form} method="post" autoComplete={open ? undefined : 'off'} onSubmit={submit}>
+    <form ref={form} method="post" autoComplete={open ? undefined : 'off'} onSubmit={submit} onInput={(event) => keepNow(event.currentTarget)}>
+      {keep ? <div role="status">{back ? <p>{backSays}</p> : null}</div> : null}
       <Signed value={!open}>
-        <Errors value={errors}>{children}</Errors>
+        <Place value={keep}>
+          <Errors value={errors}>
+            <Shut value={shut}>
+              <div inert={locked} style={locked ? { opacity: 0.7 } : undefined}>
+                {children}
+              </div>
+            </Shut>
+          </Errors>
+        </Place>
       </Signed>
       <div role="alert">
         {problem ? (
           <p>
-            {problem.message} {problem.signIn ? <a href={problem.signIn}>{text.signIn.title}</a> : null}
+            {problem.message}{' '}
+            {/* A signed-in form keeps its text, so signing in happens in another tab. `noopener`: that one gets no copy of what this one keeps. */}
+            {problem.signIn ? open ? <a href={problem.signIn}>{text.signIn.title}</a> : <a href={problem.signIn} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
           </p>
         ) : null}
         {problem ? onError : null}
@@ -219,15 +319,20 @@ type FieldProps = {
   required?: boolean
   minLength?: number
   maxLength?: number
+  count?: { max: number; of: (value: string) => number } // shows how much of the limit is used (textarea); `run` refuses more
   inputMode?: 'numeric'
   autoComplete?: string
   children?: ReactNode // the options of a select
 }
 
 // A label, its control, and its hint and error tied to it.
-export const Field = ({ name, label, hint, type = 'text', value = '', checked, children, ...rest }: FieldProps) => {
+export const Field = ({ name, label, hint, type = 'text', value = '', checked, count, children, ...rest }: FieldProps) => {
   const error = useContext(Errors)[name]
   const signed = useContext(Signed)
+  const place = useContext(Place)
+  const shut = useContext(Shut) // its text can still be copied
+  const early = !useReady() && type === 'textarea' && value !== '' // React puts the saved text back into such a box when it starts
+  const [typed, setTyped] = useState(value) // of a counted field
   const id = useId()
   // The page was read again and the stored value is another one: show it, unless the student changed this field.
   const control = useRef<Control>(null)
@@ -243,25 +348,48 @@ export const Field = ({ name, label, hint, type = 'text', value = '', checked, c
     if (valueOf(field) === old) {
       if (isTick(field)) field.checked = !!checked
       else field.value = value
+      setTyped(field.value)
     }
     stored.set(field, next)
   }, [value, checked])
-  const described = [hint && `${id}h`, error && `${id}e`].filter(Boolean).join(' ') || undefined
+  // What this person typed here before. Not over something typed before the scripts were ready.
+  useEffect(() => {
+    const field = control.current
+    if (!field) return
+    const kept = place && !isTick(field) && type !== 'password' && type !== 'file' && !isChanged(field) ? typedAt(page, place)[name] : undefined
+    if (kept !== undefined) {
+      const before = field.value
+      field.value = kept
+      if ('options' in field && field.selectedIndex < 0) field.value = before // no such choice any more
+    }
+    setTyped(field.value)
+    // The event comes before the form is empty.
+    const emptied = () => queueMicrotask(() => setTyped(field.value))
+    field.form?.addEventListener('reset', emptied)
+    return () => field.form?.removeEventListener('reset', emptied)
+  }, [name, place, type])
+  const described = [hint && `${id}h`, count && `${id}m`, error && `${id}e`].filter(Boolean).join(' ') || undefined
   const common = { ...rest, autoComplete: signed && type !== 'password' ? 'off' : rest.autoComplete, id, name, 'aria-describedby': described, 'aria-invalid': error ? true : undefined }
   const size = { display: 'block', width: '100%', maxWidth: '30em', boxSizing: 'border-box' } as const
   return (
     <div style={{ margin: '1em 0' }}>
-      {type === 'checkbox' ? <input {...common} ref={ref} type="checkbox" autoComplete="off" defaultChecked={checked} /> : null} <label htmlFor={id}>{label}</label>
-      {type === 'textarea' ? <textarea {...common} ref={ref} rows={5} defaultValue={value} style={size} /> : null}
+      {type === 'checkbox' ? <input {...common} ref={ref} type="checkbox" autoComplete="off" defaultChecked={checked} disabled={shut} /> : null} <label htmlFor={id}>{label}</label>
+      {type === 'textarea' ? <textarea {...common} ref={ref} rows={5} defaultValue={value} readOnly={early || shut} style={early ? { ...size, opacity: 0.7 } : size} onInput={(event) => setTyped(event.currentTarget.value)} /> : null}
       {type === 'select' ? (
-        <select {...common} ref={ref} defaultValue={value} style={size}>
+        <select {...common} ref={ref} defaultValue={value} disabled={shut} style={size}>
           {children}
         </select>
       ) : null}
       {type === 'checkbox' || type === 'textarea' || type === 'select' ? null : (
-        <input {...common} ref={ref} type={type} defaultValue={type === 'password' ? undefined : value} style={size} />
+        <input {...common} ref={ref} type={type} defaultValue={type === 'password' ? undefined : value} readOnly={shut} disabled={shut && type === 'file'} style={size} />
       )}
       {hint ? <div id={`${id}h`}>{hint}</div> : null}
+      {/* Only the limit is tied to the field: a number that changes at every key must not be read out. */}
+      {count ? (
+        <div>
+          {text.form.used(count.of(typed))} <span id={`${id}m`}>{text.form.atMost(count.max)}</span>
+        </div>
+      ) : null}
       {error ? <div id={`${id}e`}>{error}</div> : null}
     </div>
   )

@@ -204,8 +204,10 @@ describe('internal fields', () => {
   })
 
   it('a filter through a link does not reveal an unpublished row', async () => {
-    const shared = await op(payload, 'create', 'campuses', { ...(await makeRow(payload, 'campuses')), name: 'HiddenCampus' }, { draft: true })
-    const o = await publish(payload, 'offerings', { campus: shared.id })
+    const row = await makeRow(payload, 'offerings')
+    const { partner } = await payload.findByID({ collection: 'courses', id: row.course as string, depth: 0 })
+    const shared = await op(payload, 'create', 'campuses', { ...(await makeRow(payload, 'campuses')), partner, name: 'HiddenCampus' }, { draft: true })
+    const o = await publish(payload, 'offerings', { ...row, campus: shared.id })
     expect((await rest('GET', `offerings?where[id][equals]=${o.id}&where[campus.name][equals]=HiddenCampus`)).text).not.toContain(o.id)
     const res = await rest('GET', `offerings/${o.id}?depth=2&draft=true`)
     expect(res.status).toBe(200)

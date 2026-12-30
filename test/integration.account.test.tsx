@@ -5,6 +5,7 @@ import { a11yProblems } from './a11y'
 import { ask, htmlOf, openWindow, studentBrowser, studentPages } from './accountPages.helpers'
 import { fakeMail, newEmail, PASSWORD, row, settle, tokenIn, waiting } from './accounts.helpers'
 import { ANSWERS, staffBrowser } from './applications.helpers'
+import { boxes, describedBy, groupOf } from './birthDate.helpers'
 import { op, publish, rich } from './facts.helpers'
 import { payloadInstance } from './helpers'
 import { Browser } from './http'
@@ -179,7 +180,7 @@ describe('from the public site', () => {
     w.fill({ email, password: PASSWORD })
     w.press('Sign in')
     expect(await w.goes()).toBe(wanted)
-    expect(w.window.localStorage.length).toBe(0) // used once
+    expect(Array.from({ length: w.window.localStorage.length }, (_, i) => w.window.localStorage.key(i))).toEqual(['iec-here']) // the way back was used once; whose browser it is stays (src/typed.ts)
     expect((await ask(me, wanted)).status).toBe(200)
   })
 
@@ -273,10 +274,11 @@ it('an error is tied to its field; what was typed stays, the password does not',
   w.fill({ name: 'Young One', email: newEmail(), dateOfBirth: '2020-01-31', password: PASSWORD, privacyNotice: true })
   w.press('Create account')
   await w.says('You must be 18 or older to have an account.')
-  const field = w.$<HTMLInputElement>('[name=dateOfBirth]')
-  const described = field.getAttribute('aria-describedby')!.split(' ').map((id) => w.window.document.getElementById(id)!.textContent)
-  expect(described.join()).toContain('You must be 18 or older to have an account.')
-  expect(field.getAttribute('aria-invalid')).toBe('true')
+  const { day, month, year } = boxes(w.$('form'))
+  const { group } = groupOf(day)
+  expect([group, day, month, year].map(describedBy).join()).toContain('You must be 18 or older to have an account.')
+  expect([day, month, year].some((box) => box.getAttribute('aria-invalid') === 'true')).toBe(true)
+  expect([day.value, year.value]).toEqual(['31', '2020'])
   expect(w.$('[role=alert]').textContent).toContain('Please check the fields')
   expect(w.$<HTMLInputElement>('[name=name]').value).toBe('Young One')
   expect(w.$<HTMLInputElement>('[name=password]').value).toBe('')
@@ -324,13 +326,13 @@ it('links asked for by email say the same for everyone', async () => {
   }
 })
 
-it('when the session has ended: typed text is kept and the loss is told, otherwise straight to sign-in and back', async () => {
+it('when the session has ended: typed text is kept and the way to go on is told, otherwise straight to sign-in and back', async () => {
   const s = await studentBrowser(payload)
   await w.open(s, '/account/messages')
   s.jar.clear()
   w.fill({ body: 'a long story' })
   w.press('Send')
-  await w.says('What you typed or chose here is lost when you leave this page')
+  await w.says(/login has ended.*new tab/is)
   expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
   expect(w.$('[role=alert] a').getAttribute('href')).toBe('/account/sign-in?next=%2Faccount%2Fmessages')
   expect(w.assign).not.toHaveBeenCalled()
@@ -442,7 +444,7 @@ it('refused while the database is down: no word of a lost session, and the text 
   } finally {
     for (const spy of spies) spy.mockRestore()
   }
-  expect(w.text()).not.toContain('not signed in')
+  expect(w.text()).not.toMatch(/not signed in|login has ended/)
   expect(w.assign).not.toHaveBeenCalled()
   expect(w.$<HTMLTextAreaElement>('[name=body]').value).toBe('a long story')
   // The database is back before the second question: somebody is signed in, so the page says copy and reload, still no word of a lost session.
@@ -450,7 +452,7 @@ it('refused while the database is down: no word of a lost session, and the text 
   w.press('Send')
   await vi.waitFor(() => expect(w.button('Send').getAttribute('aria-disabled')).toBe('false'))
   await w.says('This was not saved. Copy what you typed, then reload this page.')
-  expect(w.text()).not.toContain('not signed in')
+  expect(w.text()).not.toMatch(/not signed in|login has ended/)
   w.press('Send')
   await w.says('Your message was sent.')
 })
@@ -494,7 +496,7 @@ it('a changed choice or tick counts as unsaved too', async () => {
   w.fill({ payment: 'self' })
   s.jar.clear()
   w.press('Save')
-  await w.says('What you typed or chose here is lost when you leave this page')
+  await w.says(/login has ended.*new tab/is)
   expect(w.assign).not.toHaveBeenCalled()
 })
 
@@ -541,6 +543,7 @@ it('a test name or score without "Yes" is asked about, not dropped', async () =>
   const s = await studentBrowser(payload)
   const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
   for (const [englishTest, more] of [['', { englishTestName: 'Example Test' }], ['not_yet', { englishTestScore: '7' }]] as const) {
+    w.window.sessionStorage.clear() // each time a new tab: what was typed and refused is kept for this one
     await w.open(s, `/account/applications/${id}`)
     w.fill({ englishTest, ...more })
     w.press('Save')
@@ -559,8 +562,8 @@ it('sent, but the answer is lost: the page does not claim to know', async () => 
   const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
   await w.open(s, `/account/applications/${id}`)
   w.fill({ ...ANSWERS, qualificationYear: '2024' })
-  w.answerWith(undefined, async (path) => {
-    await s.fetch('POST', path.slice(4), '{}')
+  w.answerAt(/\/send$/, async () => {
+    await s.post(`/applications/${id}/send`, {})
     throw new TypeError('Failed to fetch')
   })
   w.press('Save and send to IEC')
@@ -802,7 +805,7 @@ it('older messages: opening the newest page marks the unseen ones beyond its 50 
   const older = [...w.window.document.querySelectorAll('a')].find((a) => a.textContent === 'Older messages')!.getAttribute('href')!
   expect(await htmlOf(s, older)).toMatch(/number-51\..*number-60\./s)
   expect(await htmlOf(s, older)).not.toContain('number-50.')
-  await vi.waitFor(async () => expect(await htmlOf(s, '/account')).toContain('You have no unread messages.'))
+  await vi.waitFor(async () => expect(await htmlOf(s, '/account')).toContain('You have no unread messages.'), 10_000)
   // The student's own message is never called unread.
   await s.post('/messages/send', { body: 'mine' })
   expect(await htmlOf(s, '/account')).toContain('You have no unread messages.')

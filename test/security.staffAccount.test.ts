@@ -70,6 +70,21 @@ describe('who may', () => {
     expect([await logged(payload, u.id), await logged(payload, away.id)]).toEqual([[], []])
   })
 
+  it('text that is no date switches nobody off and leaves somebody away as they are; the box says how to type a date', async () => {
+    const [here, away] = [await staffBrowser(payload, 'editor'), await newStaff(payload, 'adviser')]
+    expect((await patch(boss, away.id, OFF)).status).toBe(200)
+    const before = [await identity(payload, here.id), await identity(payload, away.id)]
+    // The first two are what the date box sends when it cannot read what was typed.
+    for (const deactivatedAt of [{ typed: 'x' }, { typed: '31/02/2027' }, 'x', true, 1, [], {}, ['2027-01-01'], `'; DROP TABLE users; --`])
+      for (const { id } of [here, away]) {
+        const res = await patch(boss, id, { name: 'Changed with it', deactivatedAt })
+        refusedOn('deactivatedAt', res, JSON.stringify(deactivatedAt))
+        expect(JSON.stringify(res.body)).toContain('25 Jun 2027')
+      }
+    expect([await identity(payload, here.id), await identity(payload, away.id)]).toEqual(before)
+    expect(await here.strategy(), 'still signed in').toBe('totp')
+  })
+
   it('nobody resets themselves, also with the id in capitals: the password stays', async () => {
     for (const id of [boss.id, boss.id.toUpperCase()]) {
       const { status, body } = await reset(boss, id)
@@ -78,6 +93,23 @@ describe('who may', () => {
     expect(await login(boss.email)).toBe(200)
     expect(await boss.strategy()).toBe('totp')
   })
+})
+
+it('L7 only an Admin with 2-step makes a person; the others make neither a person nor a log row', async () => {
+  const callers: [string, Browser][] = [['a visitor', new Browser()]]
+  for (const role of ROLES) if (role !== 'admin') callers.push([role, await staffBrowser(payload, role)])
+  const passwordOnly = new Browser()
+  await passwordOnly.login((await newStaff(payload, 'admin')).email)
+  callers.push(['an Admin without 2-step', passwordOnly])
+  const count = async () => (await q('SELECT (SELECT count(*) FROM users)::int AS people, (SELECT count(*) FROM totp_reset_log)::int AS log'))[0]
+  const before = await count()
+  for (const [name, b] of callers) expect((await b.send('POST', '/users', { name: 'n', role: 'admin', email: newEmail(), password: PASSWORD })).status, name).toBe(403)
+  expect(await count()).toEqual(before)
+
+  // Nor can the request say who made the person, or what is logged.
+  const { status, body } = await boss.send('POST', '/users', { name: 'n', role: 'editor', email: newEmail(), password: PASSWORD, reset_by: 'x', resetBy: 'x', action: 'code', createdBy: 'x' })
+  expect(status).toBe(201)
+  expect(await logged(payload, body.doc.id)).toEqual([{ by: boss.id, action: 'created' }])
 })
 
 describe('K1 the password of a reset', () => {
