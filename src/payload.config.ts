@@ -63,6 +63,7 @@ const config = buildConfig({
     importMap: { baseDir: dirname },
     components: {
       logout: { Button: '/components/SignOut#LogOut' },
+      providers: ['/components/BackAgain#BackAgain'],
       views: {
         // The add-on's own keys, so ours take the place of its two pages.
         VerifyTOTP: { Component: { path: '/components/TotpPages#VerifyTotp', serverProps: { pluginOptions: totp } }, path: '/verify-totp', exact: true },
