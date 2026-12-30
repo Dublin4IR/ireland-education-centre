@@ -178,7 +178,7 @@ describe('staff change the status', () => {
   it('the note can be typed on the staff screen, and the copied details cannot', () => {
     const fields = payload.collections.applications.config.fields as { name: string; admin?: { readOnly?: boolean }; access?: { update?: () => unknown } }[]
     const open = fields.filter((f) => !f.admin?.readOnly && f.access?.update?.() !== false).map((f) => f.name)
-    expect(open).toEqual(['status', 'statusNote', 'history', 'updatedAt']) // Payload sets the last itself
+    expect(open).toEqual(['studentLinks', 'status', 'statusNote', 'history', 'updatedAt']) // the first is only drawn, Payload sets the last itself
   })
 
   it('a closed one can be corrected to another ending, and keeps its first closing date', async () => {

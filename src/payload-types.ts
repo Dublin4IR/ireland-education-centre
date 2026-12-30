@@ -804,6 +804,7 @@ export interface StudentDocument {
    * The name shown to the student, such as "Offer letter". The stored file gets a random name.
    */
   originalName?: string | null;
+  studentName?: string | null;
   student?: (string | null) | Account;
   scanStatus: 'pending' | 'clean' | 'infected' | 'rejected';
   scannedAt?: string | null;
@@ -1555,6 +1556,7 @@ export interface StudentDocumentsSelect<T extends boolean = true> {
   application?: T;
   docType?: T;
   originalName?: T;
+  studentName?: T;
   student?: T;
   scanStatus?: T;
   scannedAt?: T;

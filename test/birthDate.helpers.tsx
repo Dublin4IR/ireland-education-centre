@@ -61,6 +61,7 @@ export const panel = {
   Button: ({ children, onClick, disabled, type = 'button' }: ButtonProps) => <button type={type} onClick={onClick} disabled={disabled}>{children}</button>,
   toast: { success: (text: string) => void page.toasts.push(text), error: (text: string) => void page.toasts.push(text) },
   useConfig: () => ({ config: { routes: { api: '/api', admin: '/admin' } } }),
+  useFormFields: () => undefined,
   useDocumentInfo: () => ({ id: page.id }),
   withCondition: (Component: unknown) => Component,
 }

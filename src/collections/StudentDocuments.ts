@@ -16,6 +16,7 @@ import {
 } from 'payload'
 import { accountId, denyAll, hasRole } from '../access'
 import { post, refuseOtherPage, signedInStudent, tooMany } from '../accounts/endpoints'
+import { askStudentName } from '../applications/label'
 import { signInPath } from '../app/(frontend)/account/_lib/next'
 import { isAdviser } from '../consultations/endpoints'
 import { overLimit } from '../db/formRate'
@@ -263,12 +264,14 @@ export const documentChecks: PostgresAdapter['afterSchemaInit'][number] = ({ sch
 
 // Set by the hooks above or by the scan job, never from a request (doc 07 4.10).
 const system = (field: object): Field => ({ ...field, access: { create: () => false, update: () => false }, admin: { readOnly: true } }) as Field
+const person = (field: object): Field => ({ ...system(field), admin: { hidden: true, disableListColumn: true, disableListFilter: true } }) as Field // `StudentFile` shows who
 const atCreate = (field: object): Field => ({ ...field, access: { update: () => false } }) as Field
 
 export const StudentDocuments: CollectionConfig = {
   slug: 'student-documents',
   admin: {
     useAsTitle: 'originalName',
+    listSearchableFields: ['originalName', 'studentName'],
     defaultColumns: ['originalName', 'docType', 'scanStatus', 'application', 'createdAt'],
     description: 'PDF only, 10 MB at most, 10 per application. A file opens only once the virus scan has passed, and every opening is logged.',
     components: { beforeListTable: ['/components/FileNotOpen#FileNotOpen'] },
@@ -287,8 +290,10 @@ export const StudentDocuments: CollectionConfig = {
   },
   endpoints: [waiting, remove],
   hooks: {
-    beforeOperation: [beforeOperation],
+    beforeOperation: [beforeOperation, askStudentName],
     beforeChange: [onCreate],
+    // Payload fills `studentName` in after it has asked the field's own read rule.
+    afterRead: [({ doc, req }) => (isCaseStaff(req) ? doc : { ...doc, studentName: undefined })],
     afterChange: [
       // The student from what `onCreate` set: `doc` is trimmed to the caller's `?select=`.
       async ({ data, doc, operation, req }) => {
@@ -299,7 +304,7 @@ export const StudentDocuments: CollectionConfig = {
   },
   fields: [
     // Not `required`: deleting the application would blank it rather than fail (G4). `onCreate` asks for it.
-    atCreate({ name: 'application', type: 'relationship', relationTo: 'applications', maxDepth: 0 }),
+    atCreate({ name: 'application', type: 'relationship', relationTo: 'applications', maxDepth: 0, admin: { components: { Field: '/components/ApplicationBox#ApplicationBox' } } }),
     atCreate({
       name: 'docType',
       type: 'select',
@@ -307,11 +312,22 @@ export const StudentDocuments: CollectionConfig = {
       options: DOC_TYPES.map((value) => ({ value, label: label(value) })),
     }),
     atCreate({ name: 'originalName', type: 'text', maxLength: MAX_NAME, admin: { description: 'The name shown to the student, such as "Offer letter". The stored file gets a random name.' } }),
-    system({ name: 'student', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
+    // An Adviser may not read accounts, so Payload's boxes for the three people showed "Untitled - ID". This shows their names.
+    { name: 'people', type: 'ui', admin: { components: { Field: '/components/StudentFile#StudentFile' }, disableListColumn: true } },
+    // For the search and the column of the list. Nothing is stored: it is the name on the application.
+    {
+      name: 'studentName',
+      type: 'text',
+      label: 'Student',
+      virtual: 'application.studentName',
+      access: { read: ({ req }) => isCaseStaff(req), create: () => false, update: () => false },
+      admin: { condition: () => false },
+    },
+    person({ name: 'student', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
     system({ name: 'scanStatus', type: 'select', required: true, defaultValue: 'pending', options: [...SCAN] }),
     system({ name: 'scannedAt', type: 'date' }),
-    { ...system({ name: 'uploadedByUser', type: 'relationship', relationTo: 'users', maxDepth: 0 }), access: { create: () => false, update: () => false, read: ({ req }) => isCaseStaff(req) } } as Field,
-    system({ name: 'uploadedByAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
+    { ...person({ name: 'uploadedByUser', type: 'relationship', relationTo: 'users', maxDepth: 0 }), access: { create: () => false, update: () => false, read: ({ req }) => isCaseStaff(req) } } as Field,
+    person({ name: 'uploadedByAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
     // Payload's box on the file page makes a link of it, which opens nothing before the scan says clean. (Missing: not asked for.)
     { name: 'url', type: 'text', hooks: { afterRead: [({ data, value }) => ((data?.scanStatus ?? 'clean') === 'clean' ? value : null)] } },
     // Payload's own two take the date from the request, and the scan job sorts by `createdAt`.

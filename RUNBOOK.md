@@ -101,6 +101,8 @@ that makes the student younger than 18 is refused: IEC cannot keep that account,
 Advisers and Admins work at `/admin/collections/consultation-slots` and `/admin/collections/messages`.
 
 - **Open times:** a date, a start, an end (Irish time) and one Google Meet link. The server makes one time per 30 minutes.
+  Only the link of one meeting is taken (`https://meet.google.com/abc-defg-hij`): in Google Meet, New meeting, Create a
+  meeting for later, copy the link. `/new` and `/landing` are refused. Links stored before 30 Dec 2026 stay.
   They share the link, so let students in one by one. To correct a time that nobody booked, withdraw it and open it again;
   the same link is fine until the first meeting with it starts.
 - **Each block needs a new Meet link.** From the start of a meeting the site refuses its link for new times, whoever opens
@@ -254,7 +256,8 @@ To switch on, in Vercel (production only) set:
   `/admin/document-log`.
 
 Who: the student their own files; Advisers and Admins with 2-step every student's; nobody else. A student deletes a file
-until the application is sent; after that only staff. A person whose link does not open lands on the documents list with one
+until the application is sent; after that only staff, with "Delete this file" on the file's page. The site does not tell the
+student: write to them why. A person whose link does not open lands on the documents list with one
 sentence, or on the sign-in page; a program gets JSON. Every upload, opening and delete is in `/admin/document-log`
 (Admin with 2-step). A student's own lines are kept as long as the file. The lines of staff stay when the file is deleted,
 without its name, and end together with the delete line: the sign-in log period (12 months) after the delete, not after
