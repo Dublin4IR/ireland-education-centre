@@ -108,7 +108,7 @@ it('M4: a used, a replaced and an invented confirm link: the same words, with a 
   expect(linkTo('Sign in')).toBeUndefined()
 })
 
-it('M5: too many tries says an hour and not the 10 minutes; a wrong password the 10 minutes and not an hour', async () => {
+it('M5: a wrong password and too many tries say the same true sentence, and never 10 minutes', async () => {
   const { email } = await studentBrowser(payload)
   const visitor = new Browser()
   const say = async (words: string) => {
@@ -117,10 +117,11 @@ it('M5: too many tries says an hour and not the 10 minutes; a wrong password the
     await w.says(words)
   }
   await w.open(visitor, '/account/sign-in')
-  await say('sign-in pauses for 10 minutes')
-  expect(main()).not.toContain('an hour')
+  await say('you may have to wait up to an hour. A new password works at once.')
+  expect(main()).not.toMatch(/Too many tries|10 minutes/)
   for (let i = 0; i < 9; i++) await visitor.send('POST', '/accounts/login', { email, password: 'wrong-password-123' })
   await say('Please wait an hour')
+  expect(main()).toContain('you may have to wait up to an hour. A new password works at once.')
   expect(main()).not.toContain('10 minutes')
 })
 

@@ -88,6 +88,7 @@ export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }
         </>
       }
     >
+      <p>{text.signUp.intro}</p>
       <Field name="name" label={f.name} autoComplete="name" maxLength={100} required />
       <Email />
       <BirthDate />
@@ -157,35 +158,27 @@ export const ConfirmEmailForm = ({ token }: { token: string }) => (
 )
 
 // The server gives one answer for a wrong password, an unknown address, a locked account and one not confirmed, so the
-// two sentences below are there for each of them. Too many tries is another answer, with a wait of its own (an hour), so the
-// 10 minutes are not said beside it.
-export const SignInForm = ({ next }: { next: string }) => {
-  const [hour, setHour] = useState(false)
-  const run = async (d: FormData) => {
-    const answer = await andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))
-    setHour(!answer.ok && answer.status === 429)
-    return answer
-  }
-  return (
-    <Form
-      open
-      button={text.signIn.button}
-      run={run}
-      go={(answer) => nextFor(cameIn(answer)?.kind, next)}
-      onError={
-        <>
-          {hour ? null : <p>{text.signIn.paused}</p>}
-          <p>
-            {text.signIn.confirmed} <a href="/account/confirm">{text.signIn.resend}</a>
-          </p>
-        </>
-      }
-    >
-      <Email />
-      <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
-    </Form>
-  )
-}
+// two sentences below are there for each of them, and for too many tries. The wait is the rest of the clock hour after 10
+// wrong tries from one address (src/db/formRate.ts), or 10 minutes after 20 from anywhere (src/accounts/tries.ts).
+export const SignInForm = ({ next }: { next: string }) => (
+  <Form
+    open
+    button={text.signIn.button}
+    run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
+    go={(answer) => nextFor(cameIn(answer)?.kind, next)}
+    onError={
+      <>
+        <p>{text.signIn.paused}</p>
+        <p>
+          {text.signIn.confirmed} <a href="/account/confirm">{text.signIn.resend}</a>
+        </p>
+      </>
+    }
+  >
+    <Email />
+    <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
+  </Form>
+)
 
 // ---- Profile ----
 

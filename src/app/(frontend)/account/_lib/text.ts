@@ -110,7 +110,7 @@ export const text = {
     button: 'Sign in',
     students: 'This page is for students and companies.',
     staff: 'IEC staff: sign in here',
-    paused: 'After 20 wrong tries, sign-in pauses for 10 minutes.',
+    paused: 'After 10 wrong tries you may have to wait up to an hour. A new password works at once.',
     confirmed: 'Have you confirmed your email?',
     resend: 'Send the link again',
     forgot: 'Forgot your password?',
@@ -252,7 +252,7 @@ export const text = {
   questionHints: {
     qualificationYear: 'Four digits, for example 2024.',
     englishTestName: `Only if you have taken one. Not in the list? Choose "Another test". ${ETS_LINE}`,
-    englishTestScore: 'Only if you have taken one. As it stands on your result, for example 7.5, 110 or B2.',
+    englishTestScore: 'Only if you have taken one. If your test gives a number, write only that number, for example 7.5. If not, write the level or grade.',
     workExperience: 'If you have none, write "None".',
     studyGaps: 'If you have none, write "None".',
     payment: 'Never write bank details here.',
