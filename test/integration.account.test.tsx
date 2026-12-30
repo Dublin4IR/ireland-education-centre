@@ -263,7 +263,7 @@ it('sign-up says the same for an address that has an account', async () => {
     w.fill({ name: 'A', email: address, dateOfBirth: '2000-01-31', password: PASSWORD, privacyNotice: true, marketingConsent: true })
     w.press('Create account')
     await w.says('Check your email')
-    says.push(w.text())
+    says.push(w.text()!.replace(address, 'the typed address'))
   }
   expect(says[0]).toBe(says[1])
   await vi.waitFor(() => expect(w.window.document.activeElement!.textContent).toContain('Check your email')) // read out
@@ -673,7 +673,7 @@ it('profile: details, consent, password, email, the download and signing out', a
   expect(await row(payload, s.email)).toMatchObject({ level_wanted: null, marketing_consent: false })
 
   await w.open(s, '/account/profile')
-  const form = (button: string) => `form:nth-of-type(${[...w.window.document.querySelectorAll('form')].findIndex((f) => f.textContent!.includes(button)) + 1})`
+  const form = (button: string) => `main > form:nth-of-type(${[...w.window.document.querySelectorAll('main > form')].findIndex((f) => f.textContent!.includes(button)) + 1})`
   w.fill({ currentPassword: 'wrong-password-123', newPassword: 'another-password-22' }, form('Change password'))
   w.press('Change password')
   await w.says('The current password is not right.')

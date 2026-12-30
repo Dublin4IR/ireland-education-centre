@@ -1,8 +1,6 @@
 import { notFound } from 'next/navigation'
 import { UUID } from '../../../../../collections/SavedItems'
 import { membersOf, membershipsOf } from '../../../../../companies/data'
-import { loginOf } from '../../../../../typed'
-import { ForStudent } from '../../_lib/Form'
 import { one, type Query } from '../../_lib/next'
 import { companyPerson } from '../../_lib/session'
 import { Time } from '../../_lib/Time'
@@ -26,7 +24,6 @@ export default async function MembersPage({ searchParams }: { searchParams: Quer
   const now = new Date()
   return (
     <>
-      <ForStudent id={user.id} login={loginOf(user)} />
       <p>
         <a href="/account/company">{m.back}</a>
       </p>

@@ -1,5 +1,8 @@
 // Sign-up rules with no database or framework in them (T1-24). Each returns a message, or null when fine.
 
+// The one refusal that says so: the page and the login are of two people (refuseOtherPage). The page closes on these words alone.
+export const OTHER_PAGE = 'This page was made for somebody else. Reload it.'
+
 export const dublinToday = (now: Date): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Dublin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 

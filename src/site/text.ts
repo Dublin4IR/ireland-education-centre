@@ -6,6 +6,8 @@ export const text = {
   footerLabel: 'Footer',
   comingSoon: 'Coming soon',
   signIn: 'Sign in',
+  yourAccount: 'Your account',
+  staffArea: 'Staff area',
   bookConsultation: 'Book a free consultation',
   save: 'Save',
   apply: 'Apply',

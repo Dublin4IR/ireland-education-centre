@@ -170,6 +170,23 @@ describe('a page of one person never keeps the text of another', () => {
     expect(box('body').readOnly).toBe(true)
   })
 
+  // F2: a filter of the network, the storage or a rule of Payload.
+  it.each([
+    ['a page of a filter', () => new Response('<h1>Blocked</h1>', { status: 403 }), /did not work/],
+    ['words of something else', () => Response.json({ errors: [{ message: 'You are not allowed to do that.' }] }, { status: 403 }), /not allowed to do that/],
+  ])('a 403 that is not our own answer (%s): the page stays open with its text, and says that it did not work', async (_, answer, says) => {
+    await w.open(a, '/account/messages')
+    w.fill({ body: 'typed-by-a' })
+    w.answerWith(async () => answer())
+    w.press('Send')
+    await w.says(says)
+    expect(w.text()).not.toMatch(/somebody else|reload this page/i)
+    expect(box('body').value).toBe('typed-by-a')
+    expect(box('body').readOnly).toBe(false)
+    w.press('Send')
+    await w.says('Your message was sent.')
+  })
+
   it('a sign-in that worked, but its answer was cut: the open pages of the one before are closed all the same', async () => {
     const before = signedIn(a.id, 1)
     await w.open(new Browser(), '/account/sign-in')

@@ -12,6 +12,12 @@ export const Done = ({ what, when }: { what: string | undefined; when: Partial<R
     </p>
   ) : null
 
+// Why somebody who pressed "Book", "Save" or "Apply" is asked for an account first.
+export const Why = ({ next }: { next: string }) => {
+  const why = text.why[next.split('?')[0]]
+  return why ? <p>{why}</p> : null
+}
+
 // Typed text with its line breaks, which cannot widen the page on a phone.
 export const Typed = ({ children }: { children: ReactNode }) => <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{children}</div>
 

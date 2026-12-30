@@ -40,10 +40,10 @@ it('a write from another site changes nothing', async () => {
   expect((await patch(OWN)).status).toBe(200)
 })
 
-it('the admin panel sends students home and lets staff and visitors through', async () => {
+it('the admin panel sends students to a page that says who they are, and lets staff and visitors through', async () => {
   const { cookie } = await signIn((await newAccount(payload)).email)
   const open = (c: string) => keepAccountsOutOfAdmin(new Headers({ cookie: c, origin: OWN }))
-  await expect(open(cookie)).rejects.toMatchObject({ digest: expect.stringContaining(';/;') })
+  await expect(open(cookie)).rejects.toMatchObject({ digest: expect.stringContaining(';/account/staff-only;') })
   await expect(open('')).resolves.toBeUndefined()
   const staff = new Browser()
   await staff.login((await newStaff(payload, 'editor')).email)

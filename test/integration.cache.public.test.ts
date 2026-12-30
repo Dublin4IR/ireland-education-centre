@@ -10,6 +10,7 @@ import { CoursePage, document, make, word } from './public.helpers'
 // A cache that behaves like Next's unstable_cache for what matters here: the key is the key parts plus the arguments,
 // a stored answer is returned as it is, and a call that throws stores nothing.
 const store = vi.hoisted(() => new Map<string, unknown>())
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({
   unstable_cache:
     (fn: (...a: unknown[]) => Promise<unknown>, keys: string[]) =>
