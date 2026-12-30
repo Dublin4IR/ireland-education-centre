@@ -5409,7 +5409,7 @@
             "$ref": "#/components/responses/NotJson"
           },
           "503": {
-            "description": "Uploads are switched off: the storage is not set up yet.",
+            "description": "The storage did not confirm the delete: the file is still in the list, try again. Or uploads are switched off: the storage is not set up yet.",
             "content": {
               "application/json": {
                 "schema": {

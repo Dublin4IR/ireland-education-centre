@@ -1,10 +1,10 @@
 import { openStaffPage } from './r4b.form.helpers' // first, for its fake browser
 import type { Payload } from 'payload'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { waiting } from './accounts.helpers'
 import { applicant, staffBrowser } from './applications.helpers'
 import { open, removeDoc, scan, upload, type Who } from './documents.helpers'
-import { objects } from './fakeS3'
+import { breakS3, objects } from './fakeS3'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
 
@@ -28,6 +28,7 @@ beforeAll(async () => {
   admin = await staffBrowser(payload, 'admin')
   student = await applicant(payload, { name: 'Ngozi Fakename' })
 })
+afterEach(() => breakS3())
 afterAll(() => payload.destroy())
 
 const q = async (text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows
@@ -104,6 +105,36 @@ describe('the server part', () => {
     const answers = await Promise.all([removeDoc(adviser, id), removeDoc(admin, id), removeDoc(adviser, id)])
     expect(answers.map((a) => a.status).sort()).toEqual([200, 404, 404])
     expect((await logOf(id)).filter((l) => l.action === 'delete')).toHaveLength(1)
+  })
+})
+
+// Found by the last check of this round: the row went, the screen said "deleted", and the passport was still stored.
+describe('a storage that does not delete the file', () => {
+  it.each([['refuses', 403], ['is broken', 500], ['cuts the line', 0]])('%s: the file stays in the list, nobody is told that it is gone, and it can be tried again', async (_, status) => {
+    const { id, key } = await file()
+    const log = await logOf(id)
+    breakS3({ when: (line) => line === `DELETE ${key}`, status })
+    const page = await openStaffPage(payload, adviser, 'student-documents', id)
+    try {
+      await page.click(page.buttons(/^delete this file/i)[0])
+      await page.until(() => expect(page.sent.map((s) => s.status)).toEqual([503]))
+      await page.until(() => expect(page.words()).toMatch(/not deleted.*try again/i))
+      expect(page.words()).not.toContain(key)
+    } finally {
+      await page.close()
+    }
+    expect([await there(id), objects.has(key), await logOf(id)]).toEqual([true, true, log])
+    breakS3()
+    expect((await removeDoc(adviser, id)).status).toBe(200)
+    expect([await there(id), objects.has(key), (await logOf(id)).filter((l) => l.action === 'delete').length]).toEqual([false, false, 1])
+  })
+
+  it('a student hears the same about a file of their own', async () => {
+    const own = await upload(student, await student.start(), 'cv', 'My CV.pdf')
+    breakS3({ when: (line) => line === `DELETE ${own.key}`, status: 500 })
+    const answer = await removeDoc(student, own.id)
+    expect([answer.status, await there(own.id)]).toEqual([503, true])
+    expect(answer.json.errors[0].message).toMatch(/not deleted.*try again/i)
   })
 })
 

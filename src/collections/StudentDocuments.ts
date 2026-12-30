@@ -23,7 +23,7 @@ import { overLimit } from '../db/formRate'
 import { requireTx } from '../db/tables'
 import { MAX_BYTES, MAX_FILES } from '../documents/limits'
 import { accessLog, dropDocuments, logAccess, type Actor } from '../documents/files'
-import { documentsOn, removeFiles } from '../documents/storage'
+import { documentsOn, removeNow } from '../documents/storage'
 import type { StudentDocument } from '../payload-types'
 import { UUID } from './SavedItems'
 
@@ -233,7 +233,7 @@ const remove = post('/:id/delete', async (req) => {
   const id = String(req.routeParams?.id)
   const notFound = new APIError('Not found.', 404)
   if (!UUID.test(id)) throw notFound
-  const keys = await req.payload.db.drizzle.transaction(async (tx) => {
+  const gone = await req.payload.db.drizzle.transaction(async (tx) => {
     const { rows: [first] } = await tx.execute<{ student_id: string | null }>(sql`SELECT student_id FROM student_documents WHERE id = ${id}`)
     if (!first) return null
     await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${first.student_id} FOR UPDATE`) // the account first, as everywhere
@@ -242,10 +242,11 @@ const remove = post('/:id/delete', async (req) => {
       FROM student_documents d LEFT JOIN applications a ON a.id = d.application_id WHERE d.id = ${id} FOR UPDATE OF d`)
     if (!doc || (student && doc.student_id !== student)) return null
     if (student && doc.sent && !doc.failed) throw new APIError('This application was sent, so the file stays. Write to your adviser if it has to go.', 409)
-    return dropDocuments(tx, sql`id = ${id}`, actorOf(req))
+    const [key] = await dropDocuments(tx, sql`id = ${id}`, actorOf(req))
+    await removeNow(req.payload, key) // throws: the row and the log are as before
+    return true
   })
-  if (!keys) throw notFound
-  await removeFiles(req.payload, keys)
+  if (!gone) throw notFound
   return Response.json({ message: 'The file was deleted.' })
 })
 
