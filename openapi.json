@@ -4851,7 +4851,7 @@
           "Public site"
         ],
         "summary": "Search partners, courses, scholarships and guide pages",
-        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first. At most 120 searches in a clock hour from one address, the search page included.",
+        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first. Words that fit every row (Ireland, course, degree, programme, student, study) count only when nothing else is typed. Of the other words the first ten are looked at. When nothing has all the other words, the hits are those with the most of them, and `closest` is true. At most 120 searches in a clock hour from one address, the search page included.",
         "security": [],
         "parameters": [
           {
@@ -4874,9 +4874,14 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "hits"
+                    "hits",
+                    "closest"
                   ],
                   "properties": {
+                    "closest": {
+                      "type": "boolean",
+                      "description": "true: nothing has all of the words, and the hits are the closest. false: every hit has all of them, or there are no hits."
+                    },
                     "hits": {
                       "type": "array",
                       "maxItems": 30,

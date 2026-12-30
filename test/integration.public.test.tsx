@@ -28,6 +28,11 @@ afterAll(async () => {
   await payload.destroy()
 })
 
+// What has all the words that count: the closest ones are no answer to that.
+const exact = async (q: string) => {
+  const { hits, closest } = await search(payload, q)
+  return closest ? [] : hits
+}
 const everyWord = Object.values
 const hiddenWords = () => everyWord(s.hidden)
 
@@ -55,16 +60,16 @@ describe('what a visitor can reach', () => {
   })
 
   it('search finds the live row, and no hidden row by its own word', async () => {
-    expect((await search(payload, s.live.course)).map((h) => h.href)).toEqual([`/courses/${s.slug(s.live.partner)}/${s.slug(s.live.course)}`])
-    expect((await search(payload, s.live.partner)).map((h) => h.kind)).toContain('partners')
-    expect((await search(payload, s.live.scholarship)).map((h) => h.kind)).toEqual(['scholarships'])
-    expect((await search(payload, s.live.guide)).map((h) => h.kind)).toEqual(['guide-pages'])
-    for (const w of hiddenWords()) expect(await search(payload, w), w).toEqual([])
+    expect((await exact(s.live.course)).map((h) => h.href)).toEqual([`/courses/${s.slug(s.live.partner)}/${s.slug(s.live.course)}`])
+    expect((await exact(s.live.partner)).map((h) => h.kind)).toContain('partners')
+    expect((await exact(s.live.scholarship)).map((h) => h.kind)).toEqual(['scholarships'])
+    expect((await exact(s.live.guide)).map((h) => h.kind)).toEqual(['guide-pages'])
+    for (const w of hiddenWords()) expect(await search(payload, w), w).toEqual({ hits: [], closest: false })
   })
 
   describe('ordinary words find something (Q1)', () => {
     const k = `q${uid().replace(/\W/g, '').slice(0, 8)}`
-    const titles = async (q: string) => (await search(payload, q)).map((h) => h.title)
+    const titles = async (q: string) => (await exact(q)).map((h) => h.title)
     let college: { id: string; name?: unknown }
     beforeAll(async () => {
       college = await publish(payload, 'partners', { name: `Lough ${k} University`, slug: `lough-${k}` })
@@ -85,7 +90,8 @@ describe('what a visitor can reach', () => {
       ['comp', 'MSc Computer Science'],
       ['Computing MASTER’S', 'MSc Computer Science'],
       ['IT', 'Higher Diploma IT'],
-      ['it courses diploma', undefined],
+      ['it courses diploma', 'Higher Diploma IT'],
+      ['it law diploma', undefined],
       ['law of the business', 'Business and Law'],
     ])('%s', async (q, title) => {
       const found = await titles(`${q} ${k}`)
@@ -98,8 +104,45 @@ describe('what a visitor can reach', () => {
       expect((await titles(`universi ${k}`)).sort()).toEqual([`BSc Biotechnology ${k}`, `Business and Law ${k}`, `Higher Diploma IT ${k}`, `Lough ${k} University`, `MSc Computer Science ${k}`])
       expect(await titles(`biotechnolog ${k}`)).toHaveLength(1)
     })
+    // R1: words that fit every row on this site rule nothing out.
+    it.each([
+      ['computer science in ireland', 'MSc Computer Science'],
+      ['Irish master degree', 'MSc Computer Science'],
+      ['business course for students', 'Business and Law'],
+      ['study biotechnology programme', 'BSc Biotechnology'],
+      ['postgraduate', 'MSc Computer Science'],
+      ['Post-graduate degrees', 'MSc Computer Science'],
+      ['undergraduate law', 'Business and Law'],
+      ['b.sc. biotechnology', 'BSc Biotechnology'],
+    ])('%s: everyday words', async (q, title) => {
+      expect(await titles(`${q} ${k}`)).toEqual([`${title} ${k}`])
+    })
+    it('undergraduate finds the bachelors', async () => {
+      expect((await titles(`undergraduate ${k}`)).sort()).toEqual([`BSc Biotechnology ${k}`, `Business and Law ${k}`])
+    })
+    it.each([['visa ireland', '/visa'], ['student visa', '/visa'], ['cost of living in ireland', '/calculator']])('%s finds our own page', async (q, href) => {
+      expect(await exact(q)).toContainEqual({ kind: 'pages', title: expect.any(String), href })
+    })
+    it('a word that fits every row still finds its own rows when it is typed alone', async () => {
+      const course = await publish(payload, 'courses', { partner: college.id, title: `Irish Folklore${k}`, slug: 'folklore', level: 'short', subject: 'x' })
+      expect(await titles('irish')).toContain(`Irish Folklore${k}`)
+      expect(await titles('irish student')).toEqual([])
+      await op(payload, 'update', 'courses', { archivedAt: new Date().toISOString() }, { id: course.id })
+      expect(await titles('irish')).not.toContain(`Irish Folklore${k}`)
+    })
+    it('when nothing has all the words, those with the most of them come, and only those', async () => {
+      const found = await search(payload, `law zzzq bachelor's ${k}`)
+      expect(found).toEqual({ closest: true, hits: [expect.objectContaining({ title: `Business and Law ${k}` })] })
+      // Small words take no place among the ten that are looked at.
+      const long = await search(payload, `I would like to study a course of the business and law in Cork at ${k}`)
+      expect(long).toEqual({ closest: true, hits: [expect.objectContaining({ title: `Business and Law ${k}` })] })
+      expect(await search(payload, 'visa requirements')).toEqual({ closest: true, hits: expect.arrayContaining([expect.objectContaining({ href: '/visa' })]) })
+      expect((await search(payload, `computer science masters ${k}`)).closest).toBe(false)
+      expect(await search(payload, 'zzzq zzzqq')).toEqual({ hits: [], closest: false })
+      expect(await search(payload, 'zzzq ireland')).toEqual({ hits: [], closest: false })
+    })
     it.each([['visa', '/visa'], ['cost', '/calculator'], ['insurance', '/essentials']])('%s finds our own page', async (q, href) => {
-      expect(await search(payload, q)).toContainEqual({ kind: 'pages', title: expect.any(String), href })
+      expect(await exact(q)).toContainEqual({ kind: 'pages', title: expect.any(String), href })
     })
     it('two letters are no beginning, common words alone find nothing', async () => {
       for (const q of [`co ${k}`, `bi ${k}`, 'the of', 's']) expect(await titles(q), q).toEqual([])
@@ -117,6 +160,10 @@ describe('what a visitor can reach', () => {
         for (const w of words) expect((await titles(w)).length, `${w}, while it is on the site`).toBeGreaterThan(0)
         await op(payload, 'update', 'partners', data, { id: p.id })
         for (const w of words) expect(await titles(w), w).toEqual([])
+        // Beside a word that is there, it answers exactly as a word that is nowhere.
+        for (const w of [`Secret${i}${k}`, `Town${i}${k}`, `Plain${i}${k}`]) for (const beside of ['masters', `business ${k}`, 'visa', 'ireland']) {
+          expect(await search(payload, `${w} ${beside}`), `${w} ${beside}`).toEqual(await search(payload, `zzzq${i}${k} ${beside}`))
+        }
       }
     })
   })
@@ -129,9 +176,19 @@ describe('what a visitor can reach', () => {
     expect(await at(s.live.course)).not.toContain('See all courses')
   })
 
+  it('the page says when nothing has all the words, and only then', async () => {
+    const at = async (q: string) => document(routes(s).find(([path]) => path === '/search')![1], { searchParams: { q } })
+    const said = 'Nothing has all of your words. These come closest.'
+    const near = await at(`${s.live.course} zzzqqq`)
+    expect(near).toContain(said)
+    expect(near).toContain(`/${s.slug(s.live.course)}"`)
+    expect(near).not.toContain('Nothing found.')
+    for (const q of [s.live.course, `${s.live.course} in ireland`, 'zzzqqq', 'zzzqqq zzzq']) expect(await at(q), q).not.toContain(said)
+  })
+
   it('search takes odd input without an error', async () => {
     for (const q of ['"', '-', '&', '|', '!!', "'; DROP TABLE courses; --", '<script>alert(1)</script>', 'a'.repeat(100), ':* & |', '\\', "½ é's :*", 'a b c d e f g h i j k l m', '\u0000x', '%_%', '\u{1F600} ok']) {
-      await expect(search(payload, q), q).resolves.toBeInstanceOf(Array)
+      await expect(search(payload, q), q).resolves.toMatchObject({ hits: expect.any(Array) })
     }
   })
 

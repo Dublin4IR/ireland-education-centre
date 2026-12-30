@@ -118,15 +118,19 @@ it('the campus filter finds all 250 master courses of the university with 2,000 
 })
 
 it('search by a rare word uses the full-text index and stays within budget', async () => {
-  const { plans } = await measure('search rare', () => search(payload, 'paramedic'), { pages: 1200, ms: 150 })
+  const { plans } = await measure('search rare', async () => (await search(payload, 'paramedic')).hits, { pages: 1200, ms: 150 })
   expect(plans.join(' ')).toContain('courses_search_gin')
 })
 // Level, college and city join at the time of the question: every course of a level or a college is looked at.
 it.each(['perf masters', "bachelor's", 'perf university', 'it course', 'sub cou per uni mas dip sho bac pau xyz perf'])('search by the words of a level or a college stays within budget: %s', async (q) => {
   await measure(`search ${q}`, async () => (await search(payload, q), true), { pages: 25_000, ms: 150 })
 })
+// Nothing has these words, but every course has a word that begins like most of them, so each row is counted for each word.
+it.each(['couq perq subq uniq masq dipq shoq bacq couqq perqq', 'zzqa zzqb zzqc zzqd zzqe zzqf zzqg zzqh zzqi zzqj', 'it zzqa zzqb zzqc zzqd zzqe zzqf zzqg zzqh zzqi', 'perf course zzqa', 'masters in ireland', 'a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 5 6 7 8 9 pe co su ma ba di sh un'])('search by words that nothing has, or not all, stays within budget: %s', async (q) => {
+  await measure(`search ${q}`, async () => (await search(payload, q), true), { pages: 25_000, ms: 150 })
+})
 it('search by a word in many rows stays within budget', async () => {
-  await measure('search common', () => search(payload, 'course'), { pages: 25_000, ms: 150 })
+  await measure('search common', async () => (await search(payload, 'course')).hits, { pages: 25_000, ms: 150 })
 })
 
 // Doc 06 section 10: the counted link answers in under 50 ms of database time (the lookup, the checks and the one update).
