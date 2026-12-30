@@ -14,9 +14,9 @@ describe('A9 the number of tries', () => {
     expect([text, company, spec].flatMap(strings).filter(saysFive)).toEqual([])
   })
 
-  it('the pages and openapi.json say 20', () => {
-    expect(text.signIn.paused).toContain('20 wrong tries')
-    expect(spec.paths['/accounts/login'].post.responses[401].description).toMatch(/\b20 wrong tries/)
+  it('the sign-in page and openapi.json say 10 for one device, openapi.json also the lock at 20', () => {
+    expect(text.signIn.paused).toContain('10 wrong tries')
+    expect(spec.paths['/accounts/login'].post.responses[401].description).toMatch(/\b10 wrong tries.*\b20 wrong tries/)
     expect(spec.paths['/accounts/confirm'].post.description).toMatch(/\b20 tries/)
   })
 })

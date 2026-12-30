@@ -206,7 +206,7 @@ describe('from the public site', () => {
     await w.open(new Browser(), '/account/sign-in')
     w.fill({ email: s.email, password: 'wrong-password-123' })
     w.press('Sign in')
-    await w.says('After 20 wrong tries')
+    await w.says('After 10 wrong tries')
     expect(left()).toContain('/courses') // nobody signed in
     w.fill({ password: PASSWORD })
     w.press('Sign in')
@@ -255,14 +255,26 @@ describe('from the public site', () => {
   })
 })
 
+it('the account home without an open application leads to the courses, and with one to that', async () => {
+  const s = await studentBrowser(payload)
+  const page = await htmlOf(s, '/account')
+  expect(page).toContain('You have no open applications.')
+  expect(hrefs(page, 'See all courses')).toEqual(['/courses'])
+  expect(await a11yProblems(page)).toEqual([])
+  await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  expect(hrefs(await htmlOf(s, '/account'), 'See all courses')).toEqual([])
+})
+
 it('sign-up says the same for an address that has an account', async () => {
   const { email } = await studentBrowser(payload)
   const says: (string | null)[] = []
   for (const address of [email, newEmail()]) {
     await w.open(new Browser(), '/account/sign-up')
+    expect(w.text()).toContain('All fields are needed.')
     w.fill({ name: 'A', email: address, dateOfBirth: '2000-01-31', password: PASSWORD, privacyNotice: true, marketingConsent: true })
     w.press('Create account')
     await w.says('Check your email')
+    expect(w.text(), 'about a form that is gone').not.toContain('All fields are needed.')
     says.push(w.text()!.replace(address, 'the typed address'))
   }
   expect(says[0]).toBe(says[1])
@@ -299,7 +311,7 @@ it('the sign-in error always adds both sentences', async () => {
     await w.open(new Browser(), '/account/sign-in')
     w.fill({ email: address, password })
     w.press('Sign in')
-    await w.says('After 20 wrong tries, sign-in pauses for 10 minutes.')
+    await w.says('After 10 wrong tries you may have to wait up to an hour. A new password works at once.')
     expect(w.$('[role=alert]').textContent).toContain('Have you confirmed your email? Send the link again')
     expect(w.$('[role=alert] a').getAttribute('href')).toBe('/account/confirm')
     expect(w.$<HTMLInputElement>('[name=email]').value).toBe(address)
@@ -314,6 +326,7 @@ it('the sign-in form says so when this address has tried too often, also with th
   w.fill({ email, password: PASSWORD })
   w.press('Sign in')
   await w.says('Too many tries. Please wait an hour and try again.')
+  expect(w.$('[role=alert]').textContent).toContain('A new password works at once.') // the way on
   expect(w.assign).not.toHaveBeenCalled()
 })
 

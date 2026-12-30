@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { isListed, missing, readAnswers, sameAnswers, TEST_NAMES, testName, type Answers } from '../src/applications/answers'
+import { text } from '../src/app/(frontend)/account/_lib/text'
 import { ANSWERS } from './applications.helpers'
 
 const errors = (input: unknown) => Object.keys(readAnswers(input).errors)
@@ -49,6 +50,14 @@ it('F4: seven tests give a number, the others a level or a pass; no fixed ranges
   expect([testName(' toefl  IBT '), testName('ielts academic'), testName(' Mine '), isListed('IELTS')]).toEqual(['TOEFL iBT® test', 'IELTS Academic', 'Mine', false])
   expect(sameAnswers({ englishTestName: 'IELTS Academic' }, { englishTestName: 'ielts academic' })).toBe(true)
   expect(sameAnswers({ englishTestName: 'IELTS UKVI' }, { englishTestName: 'ielts academic' })).toBe(false)
+})
+
+it('the hint under "Your score" gives no example that the check refuses, whatever the test', () => {
+  const examples = text.questionHints.englishTestScore!.match(/\d+(\.\d+)?|\b[ABC][12]\b/g)!
+  expect(examples.length).toBeGreaterThan(0)
+  for (const englishTestName of [...TEST_NAMES, 'Linguaskill']) {
+    for (const englishTestScore of examples) expect(errors({ englishTest: 'taken', englishTestName, englishTestScore }), `${englishTestName}: ${englishTestScore}`).toEqual([])
+  }
 })
 
 it('F3: what was stored before the rules stays, stops no other answer, and is asked for again at the sending', () => {

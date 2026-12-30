@@ -150,8 +150,6 @@ describe('a reset that fails clears nothing', () => {
 })
 
 describe('the sentence on the sign-in page is the true one', () => {
-  const HOUR = /\b(an|one|1) hour\b/i
-  const MINUTES = /10 minutes/
   const said = async (ip: string, who: Someone, password: string) => {
     const browser = Object.assign(new Browser(), { address: ip })
     const tab = await openWindow()
@@ -168,23 +166,29 @@ describe('the sentence on the sign-in page is the true one', () => {
     }
   }
 
-  // red on the base: it says an hour and 10 minutes
-  it('too many tries from here: an hour, and nothing about 10 minutes', async () => {
-    const [who, ip] = [await student(), anyAddress()]
+  // The page cannot tell a locked login from a wrong password without telling who has an account. So one sentence stands under both,
+  // and under a wrong password for an address that has no account: it must be true for each.
+  const SENTENCE = 'After 10 wrong tries you may have to wait up to an hour. A new password works at once.'
+  it('too many tries from here, a locked login and an address without an account: up to an hour, and nothing about 20 or 10 minutes', async () => {
+    const [who, locked, ip] = [await student(), await student(), anyAddress()]
     await useUp(who, ip)
-    const text = await said(ip, who, PASSWORD)
-    expect(text).toMatch(HOUR)
-    expect(text).not.toMatch(MINUTES)
+    expect(statuses(await wrong(locked, 20))).toEqual({ 401: 20 })
+    const [here, lock, nobody] = [await said(ip, who, PASSWORD), await said(anyAddress(), locked, PASSWORD), await said(anyAddress(), { slug: 'accounts', email: newEmail() }, PASSWORD)]
+    for (const text of [here, lock]) {
+      expect(text).toContain(SENTENCE)
+      expect(text).not.toMatch(/10 minutes|\b20\b/)
+    }
+    expect(here).toContain('Too many tries.')
+    expect(nobody).toBe(lock)
   })
 
-  // green on the base. The server must not say that a login is locked (that tells who has an account), so the sentence about 10
-  // minutes stands under every wrong password, the same for an address that has no account.
-  it('a locked login: 10 minutes, and nothing about an hour; the same words for an address without an account', async () => {
-    const who = await student()
-    expect(statuses(await wrong(who, 20))).toEqual({ 401: 20 })
-    const locked = await said(anyAddress(), who, PASSWORD)
-    expect(locked).toMatch(MINUTES)
-    expect(locked).not.toMatch(HOUR)
-    expect(await said(anyAddress(), { slug: 'accounts', email: newEmail() }, PASSWORD)).toBe(locked)
+  it('"at once" also holds where the whole address is used up: the reset itself signs the person in', async () => {
+    const [who, ip] = [await student(), anyAddress()]
+    await useUp(who, ip)
+    await Promise.all(Array.from({ length: 40 }, () => signIn({ slug: 'accounts', email: newEmail() }, WRONG, { ip })))
+    const browser = new Browser()
+    const { status, cookies } = await reset(await link(who), NEW, { ip, browser })
+    expect([status, cookies.length]).toEqual([200, 1])
+    expect(await from(who, ip, NEW), 'the address is still used up').toBe(429)
   })
 })

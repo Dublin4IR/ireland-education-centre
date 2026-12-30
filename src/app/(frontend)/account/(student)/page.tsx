@@ -58,7 +58,9 @@ export default async function AccountPage() {
           ))}
         </ul>
       ) : (
-        <p>{text.home.noApplications}</p>
+        <p>
+          {text.home.noApplications} <a href="/courses">{text.start.courses}</a>
+        </p>
       )}
       <h2>{text.home.messages}</h2>
       <p>

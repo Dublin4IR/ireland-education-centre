@@ -13,7 +13,6 @@ export default async function SignUpPage({ searchParams }: { searchParams: Query
     <>
       <h1>{text.signUp.title}</h1>
       <Why next={next} />
-      <p>{text.signUp.intro}</p>
       <SignUpForm next={next} privacy={hasNotice ? '/pages/privacy' : undefined} />
       <p>
         <a href={withNext('/account/sign-in', next)}>{text.signUp.have}</a>

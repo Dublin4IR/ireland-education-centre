@@ -542,7 +542,7 @@
             }
           },
           "401": {
-            "description": "Wrong password, unknown email, locked, or not confirmed yet. All four give the same text, so the page must mention the 10 minute lock after 20 wrong tries and offer to send the confirmation link again.",
+            "description": "Wrong password, unknown email, locked, or not confirmed yet. All four give the same text, so the page must say that after 10 wrong tries one may have to wait up to an hour (this address, see 429; the lock of 10 minutes comes after 20 wrong tries from anywhere) and that a new password works at once, and offer to send the confirmation link again.",
             "content": {
               "application/json": {
                 "schema": {
