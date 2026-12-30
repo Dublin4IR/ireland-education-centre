@@ -6,6 +6,9 @@ import { arrive, dropSent, hereOn, keepTyped, onLook, signedOut, typedAt, type P
 import { signInPath } from './next'
 import { text } from './text'
 
+// A browser that translates the page puts every loose text into an element of its own, and React then cannot find or change it.
+// So on these pages a text that changes without a reload, beside other things, has a <span> to itself: React can replace what is in it.
+
 // `saved`: it failed, but what was typed is stored.
 export type Answer = { ok: true; res: Response } | { ok: false; status: number; message: string; errors: Record<string, string>; saved?: boolean }
 
@@ -37,7 +40,7 @@ export const ForStudent = ({ id, login }: { id?: string; login?: number }) => {
   return (
     <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 1, padding: '0.5em 1em', border: '2px solid', background: 'Canvas', color: 'CanvasText' }}>
       <p>
-        {text.form[here]}{' '}
+        <span>{text.form[here]}</span>{' '}
         {here === 'out' ? <a href={signInPath(window.location.pathname + window.location.search)} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
       </p>
     </div>
@@ -286,7 +289,7 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
       <div role="alert">
         {problem ? (
           <p>
-            {problem.message}{' '}
+            <span>{problem.message}</span>{' '}
             {/* A signed-in form keeps its text, so signing in happens in another tab. `noopener`: that one gets no copy of what this one keeps. */}
             {problem.signIn ? open ? <a href={problem.signIn}>{text.signIn.title}</a> : <a href={problem.signIn} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
           </p>
@@ -387,7 +390,7 @@ export const Field = ({ name, label, hint, type = 'text', value = '', checked, c
       {/* Only the limit is tied to the field: a number that changes at every key must not be read out. */}
       {count ? (
         <div>
-          {text.form.used(count.of(typed))} <span id={`${id}m`}>{text.form.atMost(count.max)}</span>
+          <span>{text.form.used(count.of(typed))}</span> <span id={`${id}m`}>{text.form.atMost(count.max)}</span>
         </div>
       ) : null}
       {error ? <div id={`${id}e`}>{error}</div> : null}

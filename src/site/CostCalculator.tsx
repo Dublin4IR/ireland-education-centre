@@ -63,7 +63,7 @@ export function CostCalculator({ figures }: { figures: CostRow[] }) {
             <tr key={`${l.category}-${i}`}>
               <th scope="row">{t.categories[l.category] ?? l.category}</th>
               <td>{l.figure ? money(l.monthlyCents!) : t.missing}</td>
-              <td>{l.figure ? <Fact meta={l.figure} /> : null}</td>
+              <td>{l.figure ? <Fact key={l.figure.id} meta={l.figure} /> : null}</td>
             </tr>
           ))}
         </tbody>
@@ -73,9 +73,11 @@ export function CostCalculator({ figures }: { figures: CostRow[] }) {
         {result.monthlyCents === null || result.yearlyCents === null ? (
           t.noFigures
         ) : (
-          <>
-            <strong>{t.total}:</strong> {money(result.monthlyCents)} {t.perMonth}, {money(result.yearlyCents)} {t.perYear}. {result.incomplete ? t.incomplete : ''}
-          </>
+          <span>
+            <strong>{t.total}:</strong>{' '}
+            {/* One text in one element: a browser that translates the page takes loose texts away from React. */}
+            <span>{`${money(result.monthlyCents)} ${t.perMonth}, ${money(result.yearlyCents)} ${t.perYear}.${result.incomplete ? ` ${t.incomplete}` : ''}`}</span>
+          </span>
         )}
       </p>
       <p>{t.estimate}</p>

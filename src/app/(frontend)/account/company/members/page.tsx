@@ -47,15 +47,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Quer
           {people.map((p) => (
             <tr key={p.id}>
               <td style={{ overflowWrap: 'anywhere' }}>
-                {p.name ?? m.notJoined} {p.you ? m.you : null}
+                <span>{p.name ?? m.notJoined}</span> {p.you ? m.you : null}
               </td>
               <td style={{ overflowWrap: 'anywhere' }}>{p.email}</td>
               <td>{m.roles[p.role]}</td>
               <td>
                 {p.joined ? m.joined : p.expiresAt && new Date(p.expiresAt) > now ? (
-                  <>
+                  <span>
                     {m.waiting} <Time at={p.expiresAt} />
-                  </>
+                  </span>
                 ) : (
                   m.expired
                 )}
