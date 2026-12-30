@@ -7,6 +7,8 @@ const refuse = (message: string, init?: ResponseInit) => Response.json({ ok: fal
 const usedUp = () => refuse('This code has been used already. Please wait for the next code in your app.')
 // In place of the add-on's words, which tell people at the sign-in to scan a QR code again, and of Payload's, which end at "locked".
 const WRONG = 'This code is not right. Wait for the next code. Check that your phone sets its time by itself (automatic date and time). If it keeps failing, ask an Admin.'
+// At the setup the usual cause is another one: the app still shows the entry of before, with codes that belong to nothing now.
+const WRONG_AT_SETUP = "This code is not right. Usual cause: your phone's app still has an old IEC entry. Delete it, scan the code on this page, and type the new code. Not that? Wait for the next code, and check that your phone sets its time by itself (automatic date and time). If it keeps failing, ask an Admin."
 const LOCKED = 'Locked after 5 wrong codes. Wait 10 minutes, or ask another Admin to press "Force Unlock" on your page. Until then your password will be refused as well.'
 
 // A code as payload-totp reads it: a text of exactly six plain digits. It takes no spaces, wide digits or numbers.
@@ -40,7 +42,7 @@ const once =
     req.user = { ...user, _strategy: 'totp' } as typeof user
     const answer = await handler(req)
     const { ok, message } = (await answer.clone().json()) as { ok?: boolean; message?: string }
-    if (message === req.t('totpPlugin:setup:incorrectCode' as never)) return refuse(WRONG)
+    if (message === req.t('totpPlugin:setup:incorrectCode' as never)) return refuse(isSetup ? WRONG_AT_SETUP : WRONG)
     if (message === req.t('error:userLocked')) return refuse(LOCKED)
     if (!ok) return answer
 
