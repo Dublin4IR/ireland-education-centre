@@ -19,6 +19,7 @@ export const text = {
   lastUpdated: 'Last updated',
   back: 'Back to the home page',
   noResults: 'Nothing found.',
+  allCourses: 'See all courses',
   home: {
     line: 'Study in Ireland with people who know the way.',
     numbers: 'In numbers',
@@ -125,7 +126,7 @@ export const text = {
     tooLong: 'Please use a shorter search.',
     tooMany: 'Too many searches. Please wait an hour and try again.',
     empty: 'Type a word to search.',
-    kinds: { partners: 'University', courses: 'Course', scholarships: 'Scholarship', 'guide-pages': 'Guide' } as Record<string, string>,
+    kinds: { partners: 'University', courses: 'Course', scholarships: 'Scholarship', 'guide-pages': 'Guide', pages: 'Page' } as Record<string, string>,
   },
   notFound: { title: 'Page not found', body: 'We could not find that page.' },
   error: { title: 'Something went wrong', body: 'Please try again in a moment.', retry: 'Try again' },

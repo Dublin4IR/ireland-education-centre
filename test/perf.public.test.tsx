@@ -121,6 +121,10 @@ it('search by a rare word uses the full-text index and stays within budget', asy
   const { plans } = await measure('search rare', () => search(payload, 'paramedic'), { pages: 1200, ms: 150 })
   expect(plans.join(' ')).toContain('courses_search_gin')
 })
+// Level, college and city join at the time of the question: every course of a level or a college is looked at.
+it.each(['perf masters', "bachelor's", 'perf university', 'it course', 'sub cou per uni mas dip sho bac pau xyz perf'])('search by the words of a level or a college stays within budget: %s', async (q) => {
+  await measure(`search ${q}`, async () => (await search(payload, q), true), { pages: 25_000, ms: 150 })
+})
 it('search by a word in many rows stays within budget', async () => {
   await measure('search common', () => search(payload, 'course'), { pages: 25_000, ms: 150 })
 })
