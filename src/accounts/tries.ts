@@ -81,6 +81,13 @@ export const clearAfterUnlock: CollectionAfterOperationHook = async ({ args, col
   return result
 }
 
+// A new password by the link in the email. Payload runs this only after it committed the new one. Not the tries of the 2-step codes:
+// whoever reads the mailbox of a colleague could guess codes without end.
+export const clearAfterReset: CollectionAfterOperationHook = async ({ collection, operation, req, result }) => {
+  if (operation === 'resetPassword' && req.user?.email) await clearSignIns(req.payload.db.drizzle, req.payload, [passwordsOf(collection.slug as Login, cleanEmail(req.user.email))])
+  return result
+}
+
 // The 20th try sets the lock before it is checked; a try while locked is not counted (no row comes back) and not compared.
 const countOne = (login: Login, who: ReturnType<typeof sql>) => sql`
   UPDATE ${sql.identifier(login)} SET

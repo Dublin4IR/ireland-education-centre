@@ -107,6 +107,54 @@ describe('the tries of that person are over', () => {
   })
 })
 
+// M5: the link in the email does the same for the login it belongs to, and for nothing else.
+describe('a new password by the link in the email', () => {
+  const linkFor = (p: { email: string }, slug: Slug) => payload.forgotPassword({ collection: slug, data: { email: p.email }, disableEmail: true })
+  const choose = async (slug: Slug, token: string, password = NEW) => (await new Browser().send('POST', `/${slug}/reset-password`, { token, password })).status
+
+  it.each(['accounts', 'users'] as const)('%s: works at once, from every address that had used up its tries', async (slug) => {
+    const p = slug === 'users' ? await enrolled(payload) : await newAccount(payload)
+    const [home, office] = [anyAddress(), anyAddress()]
+    await useUp(p, home, slug)
+    await useUp(p, office, slug)
+    expect(await choose(slug, await linkFor(p, slug))).toBe(200)
+    expect([await from(p.email, home, NEW, slug), await from(p.email, office, NEW, slug)]).toEqual([200, 200])
+  })
+
+  it('the total of the address and the tries of everybody else stay', async () => {
+    const [p, other, home] = [await newAccount(payload), await newAccount(payload), anyAddress()]
+    await useUp(other, home, 'accounts')
+    await useUp(p, home, 'accounts')
+    const total = async () => Math.max(...(await q('SELECT count FROM form_rate')).map((r) => r.count as number))
+    expect(await total()).toBe(20)
+    expect(await choose('accounts', await linkFor(p, 'accounts'))).toBe(200)
+    expect(await total()).toBe(20)
+    expect(await from(other.email, home, PASSWORD, 'accounts')).toBe(429)
+  })
+
+  it('a reset that fails clears nothing', async () => {
+    const [p, home] = [await newAccount(payload), anyAddress()]
+    await useUp(p, home, 'accounts')
+    const token = await linkFor(p, 'accounts')
+    const before = await q('SELECT * FROM form_rate ORDER BY key_hash')
+    expect(await choose('accounts', 'not-a-link')).toBe(403)
+    expect(await choose('accounts', token, 'short')).toBe(400)
+    expect(await q('SELECT * FROM form_rate ORDER BY key_hash')).toEqual(before)
+    expect(await from(p.email, home, PASSWORD, 'accounts')).toBe(429)
+  })
+
+  // Or whoever reads the mailbox of a colleague could guess 2-step codes without end.
+  it('staff: the used up tries of 2-step codes stay', async () => {
+    const [p, home] = [await enrolled(payload), anyAddress()]
+    const before = await session(p.email)
+    for (let i = 0; i < 10; i++) await enter(before, wrongCode(), { ip: home })
+    expect(await choose('users', await linkFor(p, 'users'))).toBe(200)
+    const b = new Browser()
+    expect((await b.login(p.email, NEW)).status).toBe(200)
+    expect((await enter(b, wrongCode(), { ip: home })).status).toBe(429)
+  })
+})
+
 describe('what stays', () => {
   it.each(WAYS)('%s: the 50 of the address', async (_, run) => {
     const [p, ip] = [await enrolled(payload), anyAddress()]
