@@ -567,7 +567,9 @@ export function LegalView({ page }: { page: PageDoc }) {
 }
 
 export type Hit = { kind: string; title: string; href: string }
-export function SearchView({ q, hits, message }: { q: string; hits: Hit[]; message?: string }) {
+// `closest`: nothing has all the words, and these have the most of them.
+export type Found = { hits: Hit[]; closest: boolean }
+export function SearchView({ q, hits, closest, message }: { q: string; hits: Hit[]; closest?: boolean; message?: string }) {
   return (
     <>
       <h1>{text.search.title}</h1>
@@ -578,6 +580,7 @@ export function SearchView({ q, hits, message }: { q: string; hits: Hit[]; messa
         <button type="submit">{text.search.go}</button>
       </form>
       {message ? <p>{message}</p> : null}
+      {closest ? <p>{text.search.closest}</p> : null}
       {q && !message ? (
         hits.length ? (
           <ul>

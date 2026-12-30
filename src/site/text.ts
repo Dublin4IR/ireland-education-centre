@@ -127,6 +127,7 @@ export const text = {
     go: 'Search',
     tooLong: 'Please use a shorter search.',
     tooMany: 'Too many searches. Please wait an hour and try again.',
+    closest: 'Nothing has all of your words. These come closest.',
     empty: 'Type a word to search.',
     kinds: { partners: 'University', courses: 'Course', scholarships: 'Scholarship', 'guide-pages': 'Guide', pages: 'Page' } as Record<string, string>,
   },

@@ -4,18 +4,23 @@ import { tooMany } from '../accounts/endpoints'
 import { overLimit } from '../db/formRate'
 import { cleanQuery } from './rules'
 import { text } from './text'
-import type { Hit } from './views'
+import type { Found, Hit } from './views'
 
 // D-180: Postgres full-text search over the stored columns (site/tables.ts), through one query of our own.
 // Payload cannot run that query, so it does not check who may see a row. Two guards instead: the SQL names the same
 // visibility the collections' access rules do, and every id it returns is then read back through the real rules
 // (overrideAccess: false), so a row the rules hide can never be shown, whatever the SQL says.
 //
-// Every word typed must be in the row: in any form of it ("masters"), or from 3 letters on as the beginning of a word
-// ("biotech"). A course also has the words of its level, its college and the cities of that college's campuses. They join here
-// and not in the stored column, which can only hold its own row. The index still finds the courses by their own words.
+// The answer is the rows with the most of the typed words: all of them, or else the closest ones, and then `closest` says so.
+// A word that only a hidden row has counts as a word that nothing has. A row has a word in any form of it ("masters"), or
+// from 3 letters on as the beginning of a word ("biotech"). A course also has the words of its level, its college and the
+// cities of that college's campuses. They join here and not in the stored column, which can only hold its own row. The
+// index still finds the courses by their own words.
 type SQL = ReturnType<typeof sql>
 const LIMIT = 30
+// Every row here is a course or a college in Ireland for students: these words count only when nothing else is typed.
+const EVERYWHERE = /^(ireland|irish|courses?|degrees?|program(me)?s?|students?|study|studying)$/
+const ALSO: Record<string, string> = { bachelor: 'undergraduate', master: 'postgraduate' } // what else a level is called
 const MAX_WORDS = 10 // the rest is not looked at, so that a long text costs no more than a short one
 
 // Pages of our own that are no rows. In the database's hands too, so that one rule decides what matches.
@@ -32,16 +37,15 @@ const PAGES = [
 const values = (rows: string[][]) => sql.join(rows.map((row) => sql`(${sql.join(row.map((v) => sql`${v}::text`), sql`, `)})`), sql`, `)
 // Lower case, one space around each word.
 const plain = (words: SQL) => sql`' ' || lower(regexp_replace(${words}, '[^[:alnum:]]+', ' ', 'g')) || ' '`
-const matches = (search: SQL, words: SQL) => sql`NOT EXISTS (SELECT 1 FROM w WHERE NOT (
-  ${search} @@ w.stem OR (length(w.word) >= 3 AND strpos(${words}, ' ' || w.word) > 0) OR (w.word = 'it' AND strpos(${words}, ' it ') > 0)))`
+const isWord = sql`(word = 'it' OR numnode(to_tsquery('english', word)) > 0)` // "of" and "the" are no words to look for; "it" is, for information technology
 
-export const search = async (payload: Payload, q: string): Promise<Hit[]> => {
-  const typed = [...new Set(q.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, MAX_WORDS)
-  if (!typed.length) return []
+export const search = async (payload: Payload, q: string): Promise<Found> => {
+  const typed = [...new Set(q.normalize('NFC').toLowerCase()
+    .replace(/\b(\p{L})\.(?=\p{L})|\b(post|under)[ -]+(?=grad)/gu, '$1$2') // "b.sc" and "post-graduate" are one word
+    .match(/[\p{L}\p{N}]+/gu) ?? [])]
+  if (!typed.length) return { hits: [], closest: false }
   // For the index: the courses with any of the words, or with a word that begins with the same 3 letters.
-  const maybe = sql`(to_tsquery('english', ${typed.join(' | ')}) || to_tsquery('simple', ${typed.map((word) => `${[...word].slice(0, 3).join('')}:*`).join(' | ')}))`
-  const best = sql`(to_tsquery('english', ${typed.join(' | ')}) || to_tsquery('simple', ${typed.map((word) => `${word}:*`).join(' | ')}))`
-  const it = typed.includes('it') // a stored column leaves this word out
+  const anyOf = (list: string[], letters?: number) => sql`(to_tsquery('english', ${list.join(' | ')}) || to_tsquery('simple', ${list.map((word) => `${[...word].slice(0, letters).join('')}:*`).join(' | ')}))`
   const colleges = sql`colleges AS MATERIALIZED (
       SELECT p.id, p.search, to_tsvector('english', t.words) AS all_words, ${plain(sql`t.words`)} AS plain
       FROM partners p JOIN ( -- the cities in one go: college by college reads four times the pages
@@ -50,34 +54,40 @@ export const search = async (payload: Payload, q: string): Promise<Hit[]> => {
         WHERE pa._status = 'published' AND pa.archived_at IS NULL GROUP BY pa.id
       ) t ON t.id = p.id
     ), levels AS MATERIALIZED (
-      SELECT level, to_tsvector('english', label) AS all_words, ${plain(sql`label`)} AS plain FROM (VALUES ${values(Object.entries(text.courses.levels))}) l (level, label)
+      SELECT level, to_tsvector('english', label) AS all_words, ${plain(sql`label`)} AS plain FROM (VALUES ${values(Object.entries(text.courses.levels).map(([level, label]) => [level, `${label} ${ALSO[level] ?? ''}`]))}) l (level, label)
     )`
   // Asked first, so that a search without the word of a college or a level never reads every course.
-  const { rows: near } = await payload.db.drizzle.execute<{ college: string | null; level: string | null }>(sql`
-    WITH ${colleges} SELECT id AS college, NULL AS level FROM colleges WHERE all_words @@ ${maybe} UNION ALL SELECT NULL, level FROM levels WHERE all_words @@ ${maybe}`)
+  const { rows: near } = await payload.db.drizzle.execute<{ college: string | null; level: string | null; word: string | null }>(sql`
+    WITH ${colleges} SELECT id AS college, NULL AS level, NULL AS word FROM colleges WHERE all_words @@ ${anyOf(typed, 3)} UNION ALL SELECT NULL, level, NULL FROM levels WHERE all_words @@ ${anyOf(typed, 3)}
+    UNION ALL SELECT NULL, NULL, word FROM unnest(string_to_array(${typed.join(' ')}, ' ')) word WHERE ${isWord}`)
+  const real = near.flatMap((n) => n.word ?? [])
+  const telling = real.filter((word) => !EVERYWHERE.test(word))
+  const words = (telling.length ? telling : real).slice(0, MAX_WORDS)
+  if (!words.length) return { hits: [], closest: false }
+  const best = anyOf(words)
   const oneOf = (column: SQL, found: (string | null)[]) => (found.some(Boolean) ? sql` OR ${column} IN (${sql.join(found.filter(Boolean).map((v) => sql`${v}`), sql`, `)})` : sql``)
-  const candidates = it ? sql`true` : sql`(c.search @@ ${maybe}${oneOf(sql`c.partner_id`, near.map((n) => n.college))}${oneOf(sql`c.level`, near.map((n) => n.level))})`
+  const candidates = words.includes('it') ? sql`true` /* a stored column leaves this word out */ : sql`(c.search @@ ${anyOf(words, 3)}${oneOf(sql`c.partner_id`, near.map((n) => n.college))}${oneOf(sql`c.level`, near.map((n) => n.level))})`
 
-  const { rows } = await payload.db.drizzle.execute<{ kind: string; id: string }>(sql`
-    WITH w AS MATERIALIZED ( -- "of" and "the" are no words to look for; "it" is, for information technology
-      SELECT word, to_tsquery('english', word) AS stem FROM unnest(string_to_array(${typed.join(' ')}, ' ')) word
-      WHERE word = 'it' OR numnode(to_tsquery('english', word)) > 0
-    ), ${colleges}
-    SELECT kind, id FROM (
-      SELECT 'partners' AS kind, co.id::text AS id, ts_rank(co.search, ${best}) AS rank FROM colleges co WHERE ${matches(sql`co.all_words`, sql`co.plain`)}
+  // How many of the words the row has.
+  const has = (search: SQL, all: SQL) => sql.join(words.map((word) => sql`(${search} @@ to_tsquery('english', ${word})${word === 'it' ? sql` OR strpos(${all}, ' it ') > 0` : word.length >= 3 ? sql` OR strpos(${all}, ${` ${word}`}) > 0` : sql``})::int`), sql` + `)
+
+  const { rows: found } = await payload.db.drizzle.execute<{ kind: string; id: string; has: number }>(sql`
+    WITH ${colleges}
+    SELECT kind, id, has FROM (
+      SELECT 'partners' AS kind, co.id::text AS id, ts_rank(co.search, ${best}) AS rank, ${has(sql`co.all_words`, sql`co.plain`)} AS has FROM colleges co
       UNION ALL
-      SELECT 'courses', c.id::text, ts_rank(c.search, ${best}) FROM courses c JOIN colleges co ON co.id = c.partner_id JOIN levels l ON l.level = c.level::text,
+      SELECT 'courses', c.id::text, ts_rank(c.search, ${best}), ${has(sql`t.all_words`, sql`t.plain`)} FROM courses c JOIN colleges co ON co.id = c.partner_id JOIN levels l ON l.level = c.level::text,
         LATERAL (SELECT c.search || co.all_words || l.all_words AS all_words, ${plain(sql`concat_ws(' ', c.title, c.subject)`)} || co.plain || l.plain AS plain OFFSET 0) t -- once for each course
-        WHERE c._status = 'published' AND c.archived_at IS NULL AND ${candidates} AND ${matches(sql`t.all_words`, sql`t.plain`)}
+        WHERE c._status = 'published' AND c.archived_at IS NULL AND ${candidates}
       UNION ALL
-      SELECT 'scholarships', s.id::text, ts_rank(s.search, ${best}) FROM scholarships s
-        WHERE s._status = 'published' AND ${matches(sql`s.search`, plain(sql`concat_ws(' ', s.title, s.amount_text, s.who_can_apply)`))}
+      SELECT 'scholarships', s.id::text, ts_rank(s.search, ${best}), ${has(sql`s.search`, sql`t.plain`)} FROM scholarships s,
+        LATERAL (SELECT ${plain(sql`concat_ws(' ', s.title, s.amount_text, s.who_can_apply)`)} AS plain OFFSET 0) t WHERE s._status = 'published'
       UNION ALL
-      SELECT 'guide-pages', g.id::text, ts_rank(g.search, ${best}) FROM guide_pages g WHERE g._status = 'published' AND ${matches(sql`g.search`, plain(sql`g.title`))}
+      SELECT 'guide-pages', g.id::text, ts_rank(g.search, ${best}), ${has(sql`g.search`, sql`t.plain`)} FROM guide_pages g, LATERAL (SELECT ${plain(sql`g.title`)} AS plain OFFSET 0) t WHERE g._status = 'published'
       UNION ALL
-      SELECT 'pages', p.href, ts_rank(p.search, ${best}) FROM (SELECT href, to_tsvector('english', title || ' ' || more) AS search, ${plain(sql`title || ' ' || more`)} AS plain FROM (VALUES ${values(PAGES)}) v (href, title, more)) p
-        WHERE ${matches(sql`p.search`, sql`p.plain`)}
-    ) r WHERE EXISTS (SELECT 1 FROM w) ORDER BY rank DESC, id LIMIT ${LIMIT}`)
+      SELECT 'pages', p.href, ts_rank(p.search, ${best}), ${has(sql`p.search`, sql`p.plain`)} FROM (SELECT href, to_tsvector('english', title || ' ' || more) AS search, ${plain(sql`title || ' ' || more`)} AS plain FROM (VALUES ${values(PAGES)}) v (href, title, more) OFFSET 0) p
+    ) r WHERE has > 0 ORDER BY has DESC, rank DESC, id LIMIT ${LIMIT}`)
+  const rows = found.filter((r) => r.has === found[0].has)
   const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id)
   const read = async <T>(collection: 'partners' | 'courses' | 'scholarships' | 'guide-pages', select: Record<string, true>): Promise<T[]> => {
     const found = ids(collection)
@@ -99,7 +109,8 @@ export const search = async (payload: Payload, q: string): Promise<Hit[]> => {
   for (const s of scholarships) hits.set(s.id, { kind: 'scholarships', title: s.title, href: '/scholarships' })
   for (const g of guides) hits.set(g.id, { kind: 'guide-pages', title: g.title, href: `/guide#${g.slug}` })
   for (const [href, title] of PAGES) hits.set(href, { kind: 'pages', title, href })
-  return rows.flatMap((r) => hits.get(r.id) ?? []) // the SQL's order: best match first
+  const shown = rows.flatMap((r) => hits.get(r.id) ?? []) // the SQL's order: best match first
+  return { hits: shown, closest: shown.length > 0 && rows[0].has < words.length }
 }
 
 // One allowance for the endpoint and the page.
@@ -112,6 +123,6 @@ export const searchEndpoint: Endpoint = {
     const q = cleanQuery(new URL(req.url ?? 'http://localhost').searchParams.get('q'))
     if (!q) return Response.json({ errors: [{ message: 'Send q: one to 100 characters.' }] }, { status: 400 })
     if (await searchedTooMuch(req)) return tooMany()
-    return Response.json({ hits: await search(req.payload, q) }, { headers: { 'Cache-Control': 'no-store' } })
+    return Response.json(await search(req.payload, q), { headers: { 'Cache-Control': 'no-store' } })
   },
 }

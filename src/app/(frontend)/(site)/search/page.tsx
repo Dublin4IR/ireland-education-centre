@@ -15,5 +15,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   if (!clean) return <SearchView q="" hits={[]} message={text.search.tooLong} />
   const payload = await getPayload({ config })
   if (await searchedTooMuch({ headers: await headers(), payload })) return <SearchView q={clean} hits={[]} message={text.search.tooMany} />
-  return <SearchView q={clean} hits={await search(payload, clean)} />
+  return <SearchView q={clean} {...await search(payload, clean)} />
 }

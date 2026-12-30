@@ -211,6 +211,19 @@ describe('/api/search', () => {
   it('never answers a hidden row, even by its exact word', async () => {
     for (const w of Object.values(s.hidden)) expect(JSON.parse((await visit(`/search?q=${w}`)).text).hits, w).toEqual([])
   })
+  it('a hidden word beside a live one answers as a word that is nowhere, through the endpoint', async () => {
+    const ask = async (q: string) => (await visit(`/search?q=${encodeURIComponent(q)}`)).text
+    const nowhere = await ask(`zzzqqq ${s.live.course}`)
+    expect(JSON.parse(nowhere)).toMatchObject({ closest: true, hits: [{ kind: 'courses' }] })
+    for (const w of Object.values(s.hidden)) expect(await ask(`${w} ${s.live.course}`), w).toBe(nowhere)
+  })
+  it('hostile words beside a live one are only words', async () => {
+    for (const bad of ["'; DROP TABLE courses;--", ':* & | !', "' OR 1=1 --", '\\', '$1 $2', '<script>', "zz'::tsquery"]) {
+      const res = await visit(`/search?q=${encodeURIComponent(`${bad} ${s.live.course}`)}`)
+      expect(res.status, bad).toBe(200)
+      expect(JSON.parse(res.text).hits.map((h: { kind: string }) => h.kind), bad).toContain('courses')
+    }
+  })
 })
 
 describe('hostile content is shown as text', () => {
