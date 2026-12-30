@@ -306,7 +306,7 @@ export interface Campus {
   address?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -345,7 +345,7 @@ export interface Partner {
   archivedAt?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -392,7 +392,7 @@ export interface CostFigure {
   period: 'week' | 'month' | 'year';
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -429,7 +429,7 @@ export interface Course {
   archivedAt?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -450,7 +450,7 @@ export interface Essential {
   disclosureText?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -512,7 +512,7 @@ export interface GuidePage {
   };
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -539,7 +539,7 @@ export interface Offering {
   applicationDeadline?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -593,7 +593,7 @@ export interface Scholarship {
   deadline?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
@@ -628,7 +628,7 @@ export interface VisaStep {
   officialUrl?: string | null;
   sourceUrl: string;
   /**
-   * The day you compared this with the college's page. Today or earlier.
+   * The day you compared this with the page in Source Url. Today or earlier.
    */
   checkedOn: string;
   reviewEveryMonths: number;
