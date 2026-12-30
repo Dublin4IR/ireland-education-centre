@@ -88,7 +88,7 @@ export const archivedAt: Field = {
 // The shared fact columns (doc 07 section 3). No source or no checked date means no publishing (T1-07).
 export const factFields = (reviewEveryMonths = 6): Field[] => [
   { ...https('sourceUrl', true), admin: { position: 'sidebar' } } as Field,
-  { name: 'checkedOn', type: 'date', required: true, validate: notInFuture, admin: { position: 'sidebar' } },
+  { name: 'checkedOn', type: 'date', required: true, validate: notInFuture, admin: { position: 'sidebar', description: "The day you compared this with the college's page. Today or earlier." } },
   {
     name: 'reviewEveryMonths',
     type: 'number',

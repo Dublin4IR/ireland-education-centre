@@ -62,8 +62,75 @@ describe('what a visitor can reach', () => {
     for (const w of hiddenWords()) expect(await search(payload, w), w).toEqual([])
   })
 
+  describe('ordinary words find something (Q1)', () => {
+    const k = `q${uid().replace(/\W/g, '').slice(0, 8)}`
+    const titles = async (q: string) => (await search(payload, q)).map((h) => h.title)
+    let college: { id: string; name?: unknown }
+    beforeAll(async () => {
+      college = await publish(payload, 'partners', { name: `Lough ${k} University`, slug: `lough-${k}` })
+      await publish(payload, 'campuses', { partner: college.id, name: 'Main', city: 'Cork' })
+      await op(payload, 'create', 'campuses', { ...(await makeRow(payload, 'campuses')), partner: college.id, name: 'Planned', city: `Hidden${k}`, _status: 'draft' }, { draft: true })
+      const course = (title: string, level: string, subject: string) => publish(payload, 'courses', { partner: college.id, title: `${title} ${k}`, slug: title.toLowerCase().replaceAll(' ', '-'), level, subject })
+      await course('MSc Computer Science', 'master', 'Computing')
+      await course('Business and Law', 'bachelor', 'Business')
+      await course('BSc Biotechnology', 'bachelor', 'Science')
+      await course('Higher Diploma IT', 'diploma', 'Skills')
+    })
+
+    // `k` keeps the rows of other files out.
+    it.each([
+      ['computer science masters', 'MSc Computer Science'],
+      ['cork business', 'Business and Law'],
+      ['biotech', 'BSc Biotechnology'],
+      ['comp', 'MSc Computer Science'],
+      ['Computing MASTER’S', 'MSc Computer Science'],
+      ['IT', 'Higher Diploma IT'],
+      ['it courses diploma', undefined],
+      ['law of the business', 'Business and Law'],
+    ])('%s', async (q, title) => {
+      const found = await titles(`${q} ${k}`)
+      if (title) expect(found).toEqual([`${title} ${k}`])
+      else expect(found).toEqual([])
+    })
+    it("bachelor's, a city, a college name, and the beginning of a word that its stem cuts off", async () => {
+      expect((await titles(`bachelor's ${k}`)).sort()).toEqual([`BSc Biotechnology ${k}`, `Business and Law ${k}`])
+      expect(await titles(`Cork ${k}`)).toHaveLength(5)
+      expect((await titles(`universi ${k}`)).sort()).toEqual([`BSc Biotechnology ${k}`, `Business and Law ${k}`, `Higher Diploma IT ${k}`, `Lough ${k} University`, `MSc Computer Science ${k}`])
+      expect(await titles(`biotechnolog ${k}`)).toHaveLength(1)
+    })
+    it.each([['visa', '/visa'], ['cost', '/calculator'], ['insurance', '/essentials']])('%s finds our own page', async (q, href) => {
+      expect(await search(payload, q)).toContainEqual({ kind: 'pages', title: expect.any(String), href })
+    })
+    it('two letters are no beginning, common words alone find nothing', async () => {
+      for (const q of [`co ${k}`, `bi ${k}`, 'the of', 's']) expect(await titles(q), q).toEqual([])
+    })
+    it('the city of a campus that is not on the site finds nothing', async () => {
+      expect(await titles(`Hidden${k}`)).toEqual([])
+    })
+    it('a hidden college: its name, its city and its courses find nothing, archived or a draft', async () => {
+      const hide = [{ archivedAt: new Date().toISOString() }, { _status: 'draft' }]
+      for (const [i, data] of hide.entries()) {
+        const p = await publish(payload, 'partners', { name: `Secret${i}${k}`, slug: `secret-${i}-${k}` })
+        await publish(payload, 'campuses', { partner: p.id, name: 'Main', city: `Town${i}${k}` })
+        await publish(payload, 'courses', { partner: p.id, title: `Plain${i}${k}`, slug: 'plain', level: 'master', subject: 'x' })
+        const words = [`Secret${i}${k}`, `Town${i}${k}`, `Plain${i}${k}`, `Plain${i}${k} masters`]
+        for (const w of words) expect((await titles(w)).length, `${w}, while it is on the site`).toBeGreaterThan(0)
+        await op(payload, 'update', 'partners', data, { id: p.id })
+        for (const w of words) expect(await titles(w), w).toEqual([])
+      }
+    })
+  })
+
+  it('"Nothing found." leads on: all courses, and a consultation (Q2)', async () => {
+    const at = async (q: string) => document(routes(s).find(([path]) => path === '/search')![1], { searchParams: { q } })
+    const none = await at('zzzqqq')
+    expect(none).toMatch(/Nothing found\.\s*<a href="\/courses">See all courses<\/a>/)
+    expect(none).toMatch(/<a href="\/account\/consultations">Book a consultation<\/a>/)
+    expect(await at(s.live.course)).not.toContain('See all courses')
+  })
+
   it('search takes odd input without an error', async () => {
-    for (const q of ['"', '-', '&', '|', '!!', "'; DROP TABLE courses; --", '<script>alert(1)</script>', 'a'.repeat(100), ':* & |', '\\']) {
+    for (const q of ['"', '-', '&', '|', '!!', "'; DROP TABLE courses; --", '<script>alert(1)</script>', 'a'.repeat(100), ':* & |', '\\', "½ é's :*", 'a b c d e f g h i j k l m', '\u0000x', '%_%', '\u{1F600} ok']) {
       await expect(search(payload, q), q).resolves.toBeInstanceOf(Array)
     }
   })

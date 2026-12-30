@@ -275,7 +275,7 @@ describe('a person with an account', () => {
       'They cannot be deleted here', '1 invitation(s) to a company', 'cannot be opened (virus check: pending)',
     ]) expect(text(), words).toContain(words)
     const links = [...box.querySelectorAll('a')]
-    expect(links.map((a) => [a.getAttribute('href'), a.target, a.rel])).toEqual([['/api/student-documents/file/f%201.pdf', '_blank', 'noreferrer'], ['/api/student-documents/file/p.pdf', '_blank', 'noreferrer']])
+    expect(links.map((a) => [a.getAttribute('href'), a.target, a.rel])).toEqual([['/api/student-documents/file/f%201.pdf?staff=1', '_blank', 'noreferrer'], ['/api/student-documents/file/p.pdf?staff=1', '_blank', 'noreferrer']])
     expect(links[0].getAttribute('aria-label')).toContain('passport photo page')
     expect(box.querySelector('b'), 'a file name is text').toBeNull()
     expect(calls.map((c) => c.url), 'nothing is opened or asked by itself').toEqual(['/api/leads/privacy/person'])

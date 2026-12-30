@@ -350,13 +350,16 @@ describe('L4 what a refused code says', () => {
     }
   })
 
-  it('a wrong one at the setup: the same facts', async () => {
+  it('a wrong one at the setup: the usual cause first, an old entry in the app, then the same facts; no lock', async () => {
     const browser = await session((await newStaff(payload, 'editor')).email)
     for (const headers of LANGUAGES) {
       const { status, body } = await enter(browser, wrongCode(), { ...SETUP, headers })
       expect([status, body.ok]).toEqual([200, false])
       explains(body.message, JSON.stringify(headers))
+      expect(body.message).toMatch(/old IEC entry.*delete it.*scan the code on this page.*type the new code/i)
     }
+    for (let i = 0; i < 6; i++) await enter(browser, wrongCode(), SETUP)
+    expect(await enter(browser, code(), SETUP)).toEqual(OK)
   })
 
   it('the lock after 5 wrong ones: 10 minutes, the button of another Admin, and that the password is refused too', async () => {

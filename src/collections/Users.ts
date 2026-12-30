@@ -64,6 +64,7 @@ export const Users: CollectionConfig = {
       type: 'date',
       access: { create: adminOnlyField, update: adminOnlyField },
       admin: {
+        condition: (_, __, { operation }) => operation !== 'create', // it would be dropped (guardStaffChange)
         position: 'sidebar',
         description: 'Set any date when a person leaves: access stops at once and the time of saving is stored. To let them back in, clear it and set a new password ("Change Password") in the same save.',
       },

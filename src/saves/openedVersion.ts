@@ -1,8 +1,10 @@
 import { sql } from '@payloadcms/db-postgres'
-import { APIError, type CollectionBeforeOperationHook, type GlobalBeforeOperationHook, type SanitizedConfig, type Where } from 'payload'
+import { type CollectionBeforeOperationHook, type GlobalBeforeOperationHook, type SanitizedConfig, type Where } from 'payload'
 import * as facts from '../collections/facts'
 import { requireTx } from '../db/tables'
 import { isUuid } from '../site/rules'
+import { judgeStaff } from '../staff/rules'
+import { changed, iso } from './changed'
 
 // A staff form sends with each save the `updatedAt` its page was opened with (src/components/OpenedVersion.tsx), as
 // `openedVersion` next to the fields. When the row has changed since, the save is refused, so nobody undoes a colleague's
@@ -12,10 +14,8 @@ import { isUuid } from '../site/rules'
 // Saves by staff here hold the row from before Payload reads it. Payload writes whole rows back, and an invite or the nightly
 // job may change a column staff cannot (`company`, `mainContactAccount`, `emptySince`) between the two.
 const LOCKED = ['quote-requests', 'companies']
-const JUDGED = [...Object.values(facts).map((c) => c.slug), 'media', ...LOCKED]
-
-const changed = () => new APIError('This was changed by someone else since you opened it, so nothing was saved. Copy your text, reload this page, then put your text in again.', 409, undefined, true)
-const iso = (at: string | null | undefined) => (at ? new Date(at).toISOString() : undefined)
+// `users` sends its own four fields instead: a staff row also changes at every sign-in (`judgeStaff`).
+const JUDGED = [...Object.values(facts).map((c) => c.slug), 'media', 'users', ...LOCKED]
 
 type Args = { data?: Record<string, unknown>; id?: string; limit?: number; sort?: string; where?: Where }
 const judge: CollectionBeforeOperationHook = async ({ args, collection, operation, overrideAccess, req }) => {
@@ -25,12 +25,20 @@ const judge: CollectionBeforeOperationHook = async ({ args, collection, operatio
   const given = { ...args, data } as never
   if (operation === 'create' || (openedVersion === undefined && !LOCKED.includes(collection.slug))) return given
   // Payload asks the access rule only after this hook. Who may not save must learn nothing here, and hold no lock.
-  if (!overrideAccess && !(await collection.access.update({ data, id, req }))) return given
+  const may = overrideAccess || (await collection.access.update({ data, id, req }))
+  if (!may) return given
 
   if (!id && !LOCKED.includes(collection.slug)) return given // "Edit many" on content
   const ids = id ? [id] : (await req.payload.find({ collection: collection.slug as 'companies', depth: 0, limit: limit ?? 0, overrideAccess, pagination: false, req, select: {}, sort, where })).docs.map((doc) => doc.id)
   const known = ids.filter(isUuid)
   if (!known.length) return given
+  if (collection.slug === 'users') {
+    // The rule for staff who are no Admin names the one row that is theirs.
+    if (may !== true && req.user?.id !== id!.toLowerCase()) return given
+    await judgeStaff(req, id!, openedVersion)
+    req.context.openedStaff = openedVersion // `guardStaffChange` may have to end this transaction, and judges again
+    return given
+  }
   const table = collection.slug.replaceAll('-', '_')
   const tx = await requireTx(req)
   // NO KEY: the lock the save's own UPDATE takes. By id, so that two of these never wait for each other.
@@ -66,7 +74,7 @@ export const judgeSaves = (config: SanitizedConfig) => {
     const judged = JUDGED.includes(slug)
     if (judged) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), judge]
     const { components } = admin
-    const edit = { ...components?.edit, beforeDocumentControls: judged ? [OPENED, KEEP] : [KEEP], ...(judged && { UnpublishButton: '/components/OpenedVersion#Unpublish' }) }
+    const edit = { ...components?.edit, beforeDocumentControls: judged ? [OPENED, KEEP] : [KEEP], ...(judged && { Status: '/components/OpenedVersion#Status', UnpublishButton: '/components/OpenedVersion#Unpublish' }) }
     admin.components = { ...components, edit }
   }
   for (const { admin, hooks } of config.globals) {

@@ -12,7 +12,7 @@ export const GLOBALS = ['site-settings', 'retention-settings'] as const
 type Slug = (typeof CONTENT)[number] | (typeof BY_HAND)[number]
 export type Place = { path: string; table: string; field: string; id: string | null }
 
-export const WORDS = [/changed by someone else/i, /copy/i, /reload/i]
+export const WORDS = [/changed since you opened it, by a colleague or by your own last save/i, /nothing was saved/i, /copy/i, /reload/i]
 
 const DRAFTS = new Set<string>([...FACTS, 'pages'])
 export const newRow = async (payload: Payload, slug: Slug, status: 'draft' | 'published' = 'published'): Promise<Place> => {

@@ -234,7 +234,7 @@ export const LeadsPrivacyForm = () => {
                     <>
                       {name}, added {day(p.addedAt)} by {p.addedBy}:{' '}
                       {p.file ? (
-                        <a href={`/api/student-documents/file/${encodeURIComponent(p.file)}`} target="_blank" rel="noreferrer" aria-label={`Open: ${name}, in a new tab`}>
+                        <a href={`/api/student-documents/file/${encodeURIComponent(p.file)}?staff=1`} target="_blank" rel="noreferrer" aria-label={`Open: ${name}, in a new tab`}>
                           Open
                         </a>
                       ) : (

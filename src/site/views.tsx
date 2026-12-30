@@ -588,7 +588,15 @@ export function SearchView({ q, hits, message }: { q: string; hits: Hit[]; messa
             ))}
           </ul>
         ) : (
-          <p>{text.noResults}</p>
+          <p>
+            {text.noResults} <a href="/courses">{text.allCourses}</a>
+            {PORTAL.open ? (
+              <>
+                {' '}
+                <a href={PORTAL.book}>{text.book}</a>
+              </>
+            ) : null}
+          </p>
         )
       ) : null}
     </>

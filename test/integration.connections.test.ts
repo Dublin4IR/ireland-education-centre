@@ -137,6 +137,17 @@ describe('staff', () => {
     await finishes(people.map(({ id }) => () => admin.send('PATCH', `/users/${id}?depth=0`, { name: 'New' })))
   })
 
+  it('change staff rows from an open page, and their own', { timeout: TIME }, async () => {
+    const admin = await staffBrowser(payload, 'admin')
+    const people = await inTurn(CALLS, () => newStaff(payload, 'editor'))
+    const [{ name }] = (await payload.db.pool.query('SELECT name FROM users WHERE id = $1', [people[0].id])).rows
+    const page = (email: string) => JSON.stringify([name, email, 'editor', null])
+    await finishes(people.map(({ id, email }) => () => admin.send('PATCH', `/users/${id}?depth=0`, { name: 'New', openedVersion: page(email) })))
+    await finishes(people.map(({ id, email }) => () => admin.send('PATCH', `/users/${id}?depth=0`, { name: 'Old page', openedVersion: page(email) })), 409)
+    const own = await inTurn(FEW, () => staffBrowser(payload, 'editor'))
+    await finishes(own.map((who) => () => who.send('PATCH', `/users/${who.id}?depth=0`, { password: 'another-fake-password-2', currentPassword: PASSWORD, openedVersion: page(who.email) })))
+  })
+
   it('create staff rows', { timeout: TIME }, async () => {
     const admin = await staffBrowser(payload, 'admin')
     await finishes(same(FEW, () => admin.send('POST', '/users?depth=0', { name: 'n', role: 'editor', email: newEmail(), password: PASSWORD })), 201)

@@ -22,7 +22,7 @@ vi.mock('next/server', async (original) => ({ ...(await original<object>()), aft
 
 const PAGE = '/account/staff-only'
 const ADMIN = ['/admin', '/admin/login', '/admin/logout'] as const
-const files = import.meta.glob<{ default: (props: never) => unknown }>('../src/app/(frontend)/**/staff-only/page.tsx')
+const files = import.meta.glob<{ default: (props: never) => unknown }>('../src/app/**/staff-only/page.tsx')
 
 let payload: Payload
 let restore: () => Promise<unknown>

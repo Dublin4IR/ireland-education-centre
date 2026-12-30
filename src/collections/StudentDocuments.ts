@@ -204,7 +204,7 @@ export const answerBrowsers = ({ endpoints }: Pick<CollectionConfig, 'endpoints'
     const staff = '/admin/collections/student-documents'
     const to = req.user
       ? req.user.collection === 'users' ? `${staff}?file=not-open` : '/account/documents?done=file-not-open'
-      : req.searchParams.has('prefix') ? staff : signInPath('/account/documents') // only Payload's own links, on staff screens, carry a prefix
+      : req.searchParams.has('prefix') || req.searchParams.has('staff') ? staff : signInPath('/account/documents') // Payload's own links on staff screens carry a prefix, the one on the privacy screen `staff`
     return new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-store' } })
   }
 }

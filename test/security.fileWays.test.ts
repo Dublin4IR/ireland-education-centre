@@ -79,6 +79,10 @@ describe('opening a file by hand never ends on computer text', () => {
     }
     // Payload's own link, which only staff screens show: back to the staff side.
     expect((await visit(null, good.filename, PAGE, '?prefix=docs')).location).toBe(STAFF)
+    // "Open" on the privacy screen: the same, also for a file that is not there, and it opens nothing more to anybody.
+    for (const name of [good.filename, gone]) expect((await visit(null, name, PAGE, '?staff=1')).location).toBe(STAFF)
+    expect((await visit(other, good.filename, PAGE, '?staff=1')).location).toBe(MINE)
+    expect((await visit(editor, good.filename, PAGE, '?staff=1')).location).toBe(`${STAFF}?file=not-open`)
     // An older browser sends no Sec-Fetch-Mode; a script of a page does, and is no visit.
     expect((await visit(s, gone, { accept: 'text/html' })).location).toBe(MINE)
     expect((await visit(s, gone, { ...PAGE, 'sec-fetch-mode': 'cors' })).status).toBe(403)
