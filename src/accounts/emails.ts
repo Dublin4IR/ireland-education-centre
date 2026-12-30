@@ -69,6 +69,10 @@ export const emails = {
     ),
   }),
   // Nothing about what changed: the email provider keeps a copy (T1-27).
+  staffReset: (name: string, token: string) => ({
+    subject: 'Choose a new password',
+    html: page(hello(name), `Somebody asked for a new password for your staff account. To choose one: <a href="${siteUrl}/admin/reset/${token}">${siteUrl}/admin/reset/${token}</a>`, 'The link works for one hour. If it was not you, you need not do anything: your password stays as it is.'),
+  }),
   somethingChanged: () => ({
     subject: 'Something changed in your account',
     html: page('Hello,', `Something changed in your account. Sign in to see it: ${link('sign-in')}`),

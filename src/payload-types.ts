@@ -168,6 +168,7 @@ export interface Config {
       'empty-companies': TaskEmptyCompanies;
       'scan-check': TaskScanCheck;
       'orphan-files': TaskOrphanFiles;
+      'send-email': TaskSendEmail;
       inline: {
         input: unknown;
         output: unknown;
@@ -938,7 +939,8 @@ export interface PayloadJob {
           | 'unused-accounts'
           | 'empty-companies'
           | 'scan-check'
-          | 'orphan-files';
+          | 'orphan-files'
+          | 'send-email';
         taskID: string;
         input?:
           | {
@@ -984,6 +986,7 @@ export interface PayloadJob {
         | 'empty-companies'
         | 'scan-check'
         | 'orphan-files'
+        | 'send-email'
       )
     | null;
   queue?: string | null;
@@ -1911,6 +1914,24 @@ export interface TaskScanCheck {
  */
 export interface TaskOrphanFiles {
   input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskSend-email".
+ */
+export interface TaskSendEmail {
+  input: {
+    kept:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+  };
   output?: unknown;
 }
 /**

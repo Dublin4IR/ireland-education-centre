@@ -75,6 +75,7 @@ describe('every endpoint, as every role', () => {
     }
     for (const [endpoint, allowed] of Object.entries(ALLOWED)) {
       for (const who of Object.keys(people) as Who[]) {
+        await q(payload, 'DELETE FROM form_rate') // 10 invites an hour for one admin
         const body = await bodies[endpoint]()
         const before = await rowsOf(a.company)
         const res = await people[who].send('POST', `/company-members/${endpoint}`, body)
@@ -124,12 +125,14 @@ describe('every endpoint, as every role', () => {
     expect((await a.admin.fetch('POST', '/company-members/invite', body, { 'x-iec-student': a.admin.id })).status).toBe(200)
   })
 
-  it('company invites are limited to 20 an hour per company admin', async () => {
-    const c = await newCompany(payload, mail, people.sales)
-    const pending = await waitingInvite(payload, c.admin, c.company) // 2 used: the member's invite and this one
-    for (let i = 0; i < 18; i++) expect((await c.admin.send('POST', '/company-members/resend', { member: pending.row })).status).toBe(200)
-    expect((await c.admin.send('POST', '/company-members/resend', { member: pending.row })).status).toBe(429)
-    expect((await c.admin.send('POST', '/company-members/invite', { company: c.company, email: newEmail(), role: 'member' })).status).toBe(429)
+  it('company invites are limited to 10 an hour per company admin, whoever they go to', async () => {
+    const c = await newCompany(payload, mail, people.sales) // 1 used: the member's invite
+    const invite = async () => (await c.admin.send('POST', '/company-members/invite', { company: c.company, email: newEmail(), role: 'member' })).status
+    for (let i = 0; i < 8; i++) expect(await invite()).toBe(200)
+    const pending = await q(payload, 'SELECT id FROM company_members WHERE company_id = $1 AND account_id IS NULL LIMIT 1', [c.company])
+    expect((await c.admin.send('POST', '/company-members/resend', { member: pending[0].id })).status).toBe(200) // the tenth
+    expect((await c.admin.send('POST', '/company-members/resend', { member: pending[0].id })).status).toBe(429)
+    expect(await invite()).toBe(429)
   })
 })
 
@@ -143,14 +146,14 @@ describe('Sales and Admin withdraw a waiting invite', () => {
     }
     expect((await people.admin.send('POST', '/company-members/remove', { member: pending.row })).status).toBe(200)
     expect(await q(payload, 'SELECT 1 FROM company_members WHERE id = $1', [pending.row])).toEqual([])
-    expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, pending.email), name: 'X' })).status).toBe(400)
+    expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, pending.email), name: 'X', password: PASSWORD })).status).toBe(400)
   })
 
   it('a withdraw and an accept at the same moment: one of them wins whole', async () => {
     const pending = await waitingInvite(payload, a.admin, a.company)
     const [out, joined] = await Promise.all([
       people.sales.send('POST', '/company-members/remove', { member: pending.row }),
-      new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, pending.email), name: 'X' }),
+      new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, pending.email), name: 'X', password: PASSWORD }),
     ])
     const rows = await q(payload, 'SELECT account_id FROM company_members WHERE id = $1', [pending.row])
     if (out.status === 200) expect([joined.status, rows]).toEqual([400, []])
@@ -164,7 +167,7 @@ describe('two things at once in one company never lock each other up', () => {
   // Holds the company until both wait: `first` in front of `second`.
   const inTurn = <A, B>(company: string, first: () => Promise<A>, second: () => Promise<B>) =>
     whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', company], () => Promise.all([first(), new Promise((r) => setTimeout(r, 200)).then(second)]), [['SELECT pg_sleep($1::float)', '0.6']])
-  const open = (token: string, body: object = { name: 'X' }) => new Browser().send('POST', '/company-members/accept', { token, ...body })
+  const open = (token: string, body: object = { name: 'X', password: PASSWORD }) => new Browser().send('POST', '/company-members/accept', { token, ...body })
 
   it('sending an invite again while it is being accepted: joined once, or a new link that works', async () => {
     for (let i = 0; i < 24; i++) {
@@ -178,7 +181,7 @@ describe('two things at once in one company never lock each other up', () => {
       await settle()
       expect([[200, 404], [400, 200]]).toContainEqual([joined.status, sent.status])
       if (joined.status === 400) expect((await open(linkFor(mail, quote.email))).status).toBe(200)
-      expect(await q(payload, `SELECT c.main_contact_account_id = m.account_id AS main FROM company_members m JOIN companies c ON c.id = m.company_id WHERE c.id = $1`, [company])).toEqual([{ main: true }])
+      expect(await q(payload, 'SELECT member_role FROM company_members WHERE company_id = $1 AND account_id IS NOT NULL', [company])).toEqual([{ member_role: 'company_admin' }])
       expect(await q(payload, 'SELECT count(*)::int AS n FROM accounts WHERE email = $1', [quote.email])).toEqual([{ n: 1 }])
     }
   })
@@ -233,12 +236,13 @@ describe('two things at once in one company never lock each other up', () => {
     expect(await q(payload, 'SELECT member_role FROM company_members WHERE company_id = $1 AND invite_email = $2', [c.company, email])).toEqual([{ member_role: 'company_admin' }])
   })
 
-  it('an admin removing the main contact while that person deletes their account', async () => {
+  it('an admin removing another admin while that person deletes their account: gone once, whoever is first', async () => {
     const c = await newCompany(payload, mail, people.sales)
     await c.admin.send('POST', '/company-members/set-role', { member: c.memberRow, role: 'company_admin' })
     const [removed, deleted] = await inTurn(c.company, () => c.member.send('POST', '/company-members/remove', { member: c.adminRow }), () => deletePerson(payload, c.admin.id))
-    expect([removed.status, deleted]).toEqual([200, true])
-    expect(await q(payload, 'SELECT main_contact_account_id FROM companies WHERE id = $1', [c.company])).toEqual([{ main_contact_account_id: null }])
+    expect(deleted).toBe(true)
+    expect([200, 404]).toContain(removed.status) // 404: the person had gone already
+    expect(await q(payload, 'SELECT account_id FROM company_members WHERE company_id = $1', [c.company])).toEqual([{ account_id: c.member.id }])
   })
 
   it('a former main contact who joins again while the account is being deleted; and one whose account just went', async () => {
@@ -314,7 +318,7 @@ describe('the last company admin', () => {
 })
 
 describe('invite links', () => {
-  const tryLink = (token: string, body: object = { name: 'X' }) => new Browser().send('POST', '/company-members/accept', { token, ...body })
+  const tryLink = (token: string, body: object = { name: 'X', password: PASSWORD }) => new Browser().send('POST', '/company-members/accept', { token, ...body })
 
   it('an expired link is refused, and a new one works', async () => {
     const { email, row } = await waitingInvite(payload, a.admin, a.company)
@@ -414,7 +418,7 @@ describe('invite links', () => {
   it('hostile tokens and bodies are refused the same way and change nothing', async () => {
     const before = await q(payload, 'SELECT count(*)::int AS n FROM company_members')
     for (const token of ["' OR 1=1 --", '', 'a'.repeat(100_000), null, 7, ['x'], { $ne: '' }]) {
-      const res = await new Browser().send('POST', '/company-members/accept', { token, name: 'X' })
+      const res = await new Browser().send('POST', '/company-members/accept', { token, name: 'X', password: PASSWORD })
       expect(res.status, String(token)).toBe(400)
     }
     expect(await q(payload, 'SELECT count(*)::int AS n FROM company_members')).toEqual(before)
@@ -422,7 +426,7 @@ describe('invite links', () => {
 
   it('extra fields in the accept body are ignored: the account is a company one, the role the invited one', async () => {
     const { email } = await waitingInvite(payload, a.admin, a.company)
-    const res = await tryLink(linkFor(mail, email), { name: 'X', kind: 'student', _verified: false, memberRole: 'company_admin', role: 'company_admin', company: b.company, email: 'other@test.invalid' })
+    const res = await tryLink(linkFor(mail, email), { name: 'X', password: PASSWORD, kind: 'student', _verified: false, memberRole: 'company_admin', role: 'company_admin', company: b.company, email: 'other@test.invalid' })
     expect(res.status).toBe(200)
     expect(await q(payload, 'SELECT a.kind, a._verified, m.member_role, m.company_id FROM accounts a JOIN company_members m ON m.account_id = a.id WHERE a.email = $1', [email])).toEqual([
       { kind: 'company', _verified: true, member_role: 'member', company_id: a.company },
@@ -462,7 +466,7 @@ describe('hostile input', () => {
     const { email } = await waitingInvite(payload, a.admin, a.company)
     const token = linkFor(mail, email)
     for (const name of ['', ' ', 'a\u0000b', 'a\nb', 'x'.repeat(101), null]) {
-      expect((await new Browser().send('POST', '/company-members/accept', { token, name })).status, JSON.stringify(name)).toBe(400)
+      expect((await new Browser().send('POST', '/company-members/accept', { token, name, password: PASSWORD })).status, JSON.stringify(name)).toBe(400)
     }
     const hostile = '<img src=x onerror=alert(1)> \u202Egnp.exe'
     await accept(mail, email, { name: hostile })

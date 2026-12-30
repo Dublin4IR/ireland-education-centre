@@ -6,6 +6,7 @@ import { hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
+import { mail } from '../email/mail'
 import { deleteLeadsOf, leadCounts, leadsOf, logPrivacy } from './data'
 import { leadEmails } from './emails'
 import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN } from './rules'
@@ -65,9 +66,9 @@ export const requestQuote: Endpoint = {
       await payload.create({ collection: 'quote-requests', data: { ...checked.data, status: 'new', pillar: '4' }, overrideAccess: true })
       // After the answer, and with no name or message in it (D-097). A missing address must not fail the form.
       later(payload, async () => {
-        const to = process.env.SALES_ALERT_EMAIL
-        if (!to) return payload.logger.warn('quote alert: SALES_ALERT_EMAIL is not set, so Sales was not told (see .env.example)')
-        await payload.sendEmail({ to, ...leadEmails.quoteAlert() })
+        if (!process.env.SALES_ALERT_EMAIL) return payload.logger.warn('quote alert: SALES_ALERT_EMAIL is not set, so Sales was not told (see .env.example)')
+        // 3 an hour, whoever sends: they all say the same, and the list shows every quote.
+        if (!(await overLimit(req, 'quote-alert', { max: 3, who: 'sales' }))) await mail(payload, 'quoteAlert', {})
       })
     }
     return form ? back('/corporate/quote', '?done=1') : Response.json({ message: 'We got your request.' })
@@ -92,6 +93,7 @@ const subscribe: Endpoint = {
     const checked = checkSignup(body)
     if (!checked.ok) return html ? back(page, wrong(Object.keys(checked.errors))) : invalid('signups', checked.errors)
     const { email, pillar, marketingConsent } = checked.data
+    if (await overLimit(req, 'emails', { max: 10 })) return html ? back(page, wrong(['limit'])) : tooMany()
     // The same answer whatever is in the table, and the work comes after it, so neither the words nor the time say
     // whether the address is already listed.
     if (!body.website) {

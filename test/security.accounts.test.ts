@@ -310,7 +310,7 @@ describe('hostile input', () => {
   })
 })
 
-it('a failure after the answer logs no token, address or email body', async () => {
+it('an email that fails after the answer waits, and neither the log nor the waiting job holds a token, address or email body', async () => {
   const { email } = await newAccount(payload)
   const log = vi.spyOn(payload.logger, 'error').mockImplementation(() => undefined)
   const working = payload.email.sendEmail
@@ -321,8 +321,9 @@ it('a failure after the answer logs no token, address or email body', async () =
   log.mockClear() // only what the deferred work writes
   await settle()
   payload.email.sendEmail = working
-  expect(log).toHaveBeenCalled()
-  const written = JSON.stringify(log.mock.calls)
+  const { rows } = await payload.db.pool.query(`SELECT input FROM payload_jobs WHERE input -> 'kept' ->> 'kind' = 'resetPassword' ORDER BY created_at DESC LIMIT 1`)
+  expect(rows).toHaveLength(1)
+  const written = JSON.stringify([log.mock.calls, rows])
   expect(written).not.toContain(email)
   expect(written).not.toMatch(/token=|could not send/)
   log.mockRestore()

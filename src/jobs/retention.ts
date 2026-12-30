@@ -15,7 +15,7 @@ import { companyInUse, holdToCap, listDue, RULES, unused, type Counts, type Peri
 // Plain SQL: a status change through Payload calls `after`, which throws outside a request.
 // `allowed`: the counts of a stopped run an Admin confirmed (stopped.ts).
 
-const periodsOf = (payload: Payload) => payload.findGlobal({ slug: 'retention-settings' }) as Promise<Periods>
+export const periodsOf = (payload: Payload) => payload.findGlobal({ slug: 'retention-settings' }) as Promise<Periods>
 
 // Every row of the list by itself: one that fails is undone whole and the rest go on. `work` answers false when the row was
 // not due any more. Logs the kind of error only: the full one can carry personal data.

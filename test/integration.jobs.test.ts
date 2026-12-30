@@ -71,7 +71,7 @@ it('vercel.json starts every job once, at Irish time, and runs the queue', () =>
   const { schedules } = JSON.parse(readFileSync('vercel.json', 'utf8')) as { schedules: Record<string, Record<string, string>> }
   const { 'run-queued-jobs': queue, ...jobs } = schedules
   expect(queue).toMatchObject({ path: '/api/payload-jobs/run', requestMethod: 'GET' })
-  expect(Object.values(jobs).map((s) => s.path).sort()).toEqual(payload.config.jobs.tasks!.map((t) => `/api/jobs/${t.slug}`).sort())
+  expect(Object.values(jobs).map((s) => s.path).sort()).toEqual(payload.config.jobs.tasks!.filter((t) => t.slug !== 'send-email').map((t) => `/api/jobs/${t.slug}`).sort()) // the queue sends waiting emails
   for (const s of Object.values(jobs)) expect(s.timezone).toBe('Europe/Dublin')
 })
 

@@ -446,11 +446,11 @@ describe('form limit', () => {
     expect(waiting).toHaveLength(11)
   })
 
-  it('change-email: 10 an hour for one account', async () => {
+  it('change-email: 5 an hour for one account, each sends two emails', async () => {
     const { email } = await newAccount(payload)
     const me = await signIn(email)
     const ask = () => api('POST', '/accounts/change-email', { email: newEmail(), currentPassword: PASSWORD }, me)
-    for (let i = 0; i < 10; i++) expect((await ask()).status).toBe(200)
+    for (let i = 0; i < 5; i++) expect((await ask()).status).toBe(200)
     expect((await ask()).status).toBe(429)
   })
 

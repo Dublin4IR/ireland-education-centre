@@ -1118,6 +1118,10 @@
               }
             }
           },
+          "409": {
+            "description": "The old address was not told yet, because the email service did not take that email. Nothing is changed and the link still works: try again in a few minutes.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
           "400": {
             "description": "The body is not a JSON object; or the link was used, has run out, is unknown, or someone took the address meanwhile. Also when the password is wrong or the account is locked (field `password`): then the link still works.",
             "content": {
@@ -5591,7 +5595,7 @@
             }
           },
           "409": {
-            "description": "This person is in the company already.",
+            "description": "This person is in the company already, or 5 invites from this company to this address were made in the last hour.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5723,7 +5727,7 @@
             }
           },
           "409": {
-            "description": "This person is in the company already.",
+            "description": "This person is in the company already, or 5 invites from this company to this address were made in the last hour.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5748,7 +5752,7 @@
           "Company accounts"
         ],
         "summary": "Send a new link for a waiting invite (company admin, Sales, Admin)",
-        "description": "The old link stops working; the new one lasts 7 days. Staff need 2-step. At most 20 an hour per company admin, counted with the invites.",
+        "description": "The old link stops working; the new one lasts 7 days. Staff need 2-step. At most 10 an hour per company admin, counted with the invites.",
         "security": [
           {
             "login": []
@@ -5810,6 +5814,10 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "5 invites from this company to this address were made in the last hour. Nothing is changed.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "404": {
             "description": "No waiting invite with this id in your company (also when it was accepted already).",
@@ -6041,7 +6049,7 @@
           "Company accounts"
         ],
         "summary": "Accept a company invite",
-        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie); without a password they choose one later with 'forgot password'. Someone who has a company account already joins with it, is signed out of this browser and signs in as usual. An unconfirmed student account at the address is deleted first (it cannot sign in and owns nothing). The link works once.",
+        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie). Someone who has a company account already joins with it, is signed out of this browser and signs in as usual. An unconfirmed student account at the address is deleted first (it cannot sign in and owns nothing). The link works once.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -6069,7 +6077,7 @@
                     "type": "string",
                     "minLength": 12,
                     "maxLength": 200,
-                    "description": "Optional; only when you have no account yet."
+                    "description": "Needed when you have no account yet; refused when you have one."
                   }
                 }
               }

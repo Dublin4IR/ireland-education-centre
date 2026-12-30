@@ -2,11 +2,11 @@ import { sql } from '@payloadcms/db-postgres'
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import { APIError, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { accountId } from '../access'
-import { emails } from '../accounts/emails'
 import { post, signedInStudent, tooMany } from '../accounts/endpoints'
 import { idOf, signedInAdviser } from '../consultations/endpoints'
-import { iso, tell, type Db } from '../consultations/slots'
+import { iso, type Db } from '../consultations/slots'
 import { overLimit } from '../db/formRate'
+import { mail } from '../email/mail'
 import { later } from '../later'
 import { MAX_BODY, messageError } from './rules'
 
@@ -44,7 +44,7 @@ export const whomToTell = async (db: Db, student: string, message: string) =>
   ).rows
 const tellAdvisers = async (payload: Payload, student: string, message: string) => {
   const advisers = await whomToTell(payload.db.drizzle, student, message)
-  await Promise.all(advisers.map(({ id }) => tell(payload, 'users', id, (name) => emails.newMessage(name, 'staff'))))
+  await Promise.all(advisers.map(({ id }) => mail(payload, 'messageForStaff', { message, user: id })))
 }
 
 // Marks what the other side wrote, up to and including the message `upTo`, so one that came in meanwhile stays unread.
@@ -74,11 +74,13 @@ const reply = post('/reply', async (req, body) => {
   const student = idOf(body.student, 'student')
   const text = bodyOf(body.body)
   const upTo = body.upTo === undefined ? null : idOf(body.upTo, 'newest message you have seen')
+  let written: { id: string } | undefined
   await payload.db.drizzle.transaction(async (tx) => {
-    if (!(await write(tx, student, 'sender_user_id', me.id, text))) throw new APIError('Not found.', 404)
+    written = await write(tx, student, 'sender_user_id', me.id, text)
+    if (!written) throw new APIError('Not found.', 404)
     if (upTo) await mark(tx, upTo, sql`m.student_id = ${student} AND m.sender_account_id IS NOT NULL`)
   })
-  later(payload, () => tell(payload, 'accounts', student, (name) => emails.newMessage(name, 'student')))
+  later(payload, () => mail(payload, 'messageForStudent', { message: written!.id }))
   return Response.json({ message: 'Sent.' })
 })
 

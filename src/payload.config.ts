@@ -20,6 +20,8 @@ import { addFormRate } from './db/formRate'
 import { guardStaleWrites } from './db/staleWrites'
 import { staffTables } from './db/tables'
 import { orphanFiles, scanCheck } from './documents/jobs'
+import { sendEmailTask } from './email/mail'
+import { resend } from './email/resend'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
 import { dateBoxes } from './facts/dates'
@@ -55,6 +57,10 @@ const env = (name: string): string => {
 const totp: Parameters<typeof payloadTotp>[0] = { collection: 'users', forceSetup: true, forceWhiteBackgroundOnQrCode: true, totp: { issuer: 'IEC' } }
 
 const config = buildConfig({
+  // Without a key Payload writes each email into the log and nothing leaves the site.
+  email: process.env.RESEND_API_KEY
+    ? resend({ apiKey: process.env.RESEND_API_KEY, from: 'info@mail.irelandeducation.ie', replyTo: 'info@irelandeducation.ie', url: process.env.RESEND_URL || undefined })
+    : undefined,
   admin: {
     user: 'users',
     avatar: 'default', // the other choice sends a hash of each staff email to gravatar.com
@@ -83,7 +89,7 @@ const config = buildConfig({
   endpoints: [startJob, countsEndpoint, privacyEndpoint, personPrivacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],
   hooks: { afterError: [endedLogin] },
   jobs: {
-    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles],
+    tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles, sendEmailTask],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
   },
   upload: { limits: { fileSize: MAX_BYTES } }, // also makes S3 check the size of a browser upload (doc 07 4.5)

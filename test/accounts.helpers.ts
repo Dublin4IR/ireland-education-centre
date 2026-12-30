@@ -18,6 +18,7 @@ export const settle = async () => {
 type Mail = { to: string; subject: string; html: string }
 export const fakeMail = (payload: Payload): Mail[] => {
   const sent: Mail[] = []
+  ;(payload.email as { name: string }).name = 'fake' // `console` means: this site has no email service
   const sendEmail = async (m: unknown) => void sent.push(m as Mail)
   payload.email.sendEmail = sendEmail
   payload.sendEmail = sendEmail as Payload['sendEmail']
