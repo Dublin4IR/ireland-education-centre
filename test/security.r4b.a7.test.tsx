@@ -22,7 +22,8 @@ vi.mock('@payloadcms/ui', async () => (await import('./birthDate.helpers')).pane
 
 const SENTENCE = 'The date of birth shows here once the student has sent the application.'
 const BORN = '1987-04-03'
-const DATE = /1987|3 April|3 Apr\b|0?3\/0?4\/(19)?87/
+// Not the digits alone: the random id of a row can hold them.
+const DATE = /(?<![\w-])1987\b|3 April|3 Apr\b|0?3[-/]0?4[-/](19)?87/
 type Person = Awaited<ReturnType<typeof studentBrowser>> & { application: string }
 
 let payload: Payload
@@ -74,7 +75,7 @@ describe('before sending', () => {
     const { queries } = await watch(payload, async () => staffView(payload, await asUser(payload, adviser.id), S.application))
     for (const { text, values } of queries.filter((one) => /^\s*(select|with)/i.test(one.text))) rows.push((await payload.db.pool.query(text, values)).rows)
     expect(rows.length).toBeGreaterThan(0)
-    expect(JSON.stringify(rows)).not.toMatch(/1987/)
+    expect(JSON.stringify(rows)).not.toMatch(DATE)
   })
 
   // green on the base

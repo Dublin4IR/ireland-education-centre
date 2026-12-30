@@ -19,7 +19,10 @@ beforeAll(async () => {
   payload = await payloadInstance()
   adviser = await newStaff(payload, 'adviser')
 })
-afterAll(() => payload.destroy())
+afterAll(async () => {
+  await payload.db.pool.query('VACUUM (FULL, ANALYZE) applications, student_documents') // or the next file reads the space of the rows that were taken back
+  await payload.destroy()
+})
 
 type Query = { text: string; values?: unknown[] }
 type Client = { query: (q: unknown, v?: unknown[]) => Promise<{ rows: unknown[] }> }
