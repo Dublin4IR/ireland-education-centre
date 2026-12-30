@@ -197,14 +197,12 @@ describe('K4 what an Admin does to a colleague is logged', () => {
     expect((await log(theirs.id)).map((r) => r.action)).toEqual(['code', 'password'])
   })
 
-  it('a save that changes none of the three writes nothing, nor does making a person', async () => {
+  it('a save that changes none of the three writes nothing', async () => {
     const theirs = await staffBrowser(payload, 'editor')
     for (const data of [{ name: 'New name' }, { role: 'sales' }, { name: 'Again', email: theirs.email }, { email: ` ${theirs.email.toUpperCase()} ` }]) {
       expect((await byBoss(theirs.id, data)).status, JSON.stringify(data)).toBe(200)
     }
-    const made = await boss.send('POST', '/users', { name: 'New', role: 'editor', email: newEmail(), password: PASSWORD })
-    expect(made.status).toBe(201)
-    expect([await log(theirs.id), await log(made.body.doc.id)]).toEqual([[], []])
+    expect(await log(theirs.id)).toEqual([])
   })
 
   it("one's own changes write nothing: password, email, and setting up 2-step", async () => {
@@ -234,16 +232,63 @@ describe('K4 what an Admin does to a colleague is logged', () => {
     expect([await identity(payload, theirs.id), await identity(payload, away.id)]).toEqual(before)
   })
 
-  it('the table takes the three words only, says code when none is given, and has no room for anything else', async () => {
+  it('the table takes the four words only, says code when none is given, and has no room for anything else', async () => {
     const id = crypto.randomUUID()
     await q('INSERT INTO totp_reset_log (user_id, reset_by) VALUES ($1, $1)', [id]) // what the code now live writes
-    for (const action of ['password', 'email', 'code']) await q('INSERT INTO totp_reset_log (user_id, reset_by, action) VALUES ($1, $1, $2)', [id, action])
-    expect((await log(id)).map((r) => r.action)).toEqual(['code', 'password', 'email', 'code'])
-    for (const action of ['role', '', 'Password', null]) {
+    for (const action of ['password', 'email', 'code', 'created']) await q('INSERT INTO totp_reset_log (user_id, reset_by, action) VALUES ($1, $1, $2)', [id, action])
+    expect((await log(id)).map((r) => r.action)).toEqual(['code', 'password', 'email', 'code', 'created'])
+    for (const action of ['role', '', 'Password', 'Created', 'create', null]) {
       await expect(q('INSERT INTO totp_reset_log (user_id, reset_by, action) VALUES ($1, $1, $2)', [id, action]), String(action)).rejects.toMatchObject({ code: action === null ? '23502' : '23514' })
     }
     const columns = await q(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'totp_reset_log'`)
     expect(columns.map((c) => c.column_name).sort()).toEqual(['action', 'at', 'id', 'reset_by', 'user_id'])
+  })
+})
+
+describe('L7 making a person is logged', () => {
+  const people = async (email: string) => q('SELECT id FROM users WHERE email = $1', [email])
+  const make = (by: Browser, email: string, more: object = {}) => by.send('POST', '/users', { name: 'New', role: 'editor', email, password: PASSWORD, ...more })
+
+  it('one row, created, by the Admin who did it, for every role, over REST and GraphQL', async () => {
+    for (const role of ['admin', 'editor', 'sales']) {
+      const made = await make(boss, newEmail(), { role })
+      expect(made.status).toBe(201)
+      expect(await logged(payload, made.body.doc.id), role).toEqual([{ by: boss.id, action: 'created' }])
+    }
+    const { data } = await boss.graphql(`mutation { createUser(data: { name: "New", role: editor, email: "${newEmail()}", password: "${PASSWORD}" }) { id } }`)
+    expect(await logged(payload, (data!.createUser as { id: string }).id), 'GraphQL').toEqual([{ by: boss.id, action: 'created' }])
+  })
+
+  it('later changes add their own rows after it', async () => {
+    const { body } = await make(boss, newEmail())
+    expect((await byBoss(body.doc.id, { password: NEW })).status).toBe(200)
+    expect((await logged(payload, body.doc.id)).map((r) => r.action)).toEqual(['created', 'password'])
+  })
+
+  it('no row, no person: when the log cannot be written nobody is made', async () => {
+    const [gone, refused] = [newEmail(), newEmail()]
+    await withoutLog(payload, async () => expect((await make(boss, gone)).status).toBe(500))
+    await q(`ALTER TABLE totp_reset_log ADD CONSTRAINT test_no_such_row CHECK (action <> 'created') NOT VALID`)
+    try {
+      expect((await make(boss, refused)).status).toBe(500)
+    } finally {
+      await q('ALTER TABLE totp_reset_log DROP CONSTRAINT test_no_such_row')
+    }
+    expect([await people(gone), await people(refused)]).toEqual([[], []])
+    expect((await make(boss, gone)).status, 'the address is still free').toBe(201)
+  })
+
+  it('no person, no row: a refused one leaves nothing in the log', async () => {
+    const count = async () => (await q('SELECT count(*)::int AS n FROM totp_reset_log'))[0].n
+    const [before, taken] = [await count(), boss.email]
+    refusedOn('email', await make(boss, taken))
+    refusedOn('password', await make(boss, newEmail(), { password: 'elevenchars' }))
+    refusedOn('role', await make(boss, newEmail(), { role: 'boss' }))
+    expect(await count()).toBe(before)
+  })
+
+  it('our own server code without a user makes a person and names nobody', async () => {
+    expect(await logged(payload, String((await newStaff(payload, 'editor')).id))).toEqual([])
   })
 })
 

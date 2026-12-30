@@ -4,6 +4,7 @@ import { DefaultTemplate } from '@payloadcms/next/templates'
 import { hasRole } from '../access'
 import { privacyLogOf, type PrivacyLogRow } from '../leads/data'
 import { canUsePrivacyTool } from '../leads/rules'
+import { askLogin } from '../staff/askLogin'
 import { LeadsPrivacyForm } from './LeadsPrivacyForm'
 
 const when = new Intl.DateTimeFormat('en-IE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Dublin' })
@@ -12,7 +13,9 @@ const what = ({ action, format, counts }: PrivacyLogRow) =>
 
 // The one privacy screen (T1-22): what is held for one address, an export, and a delete, with or without an account. Admin
 // with 2-step only. A custom view skips the access rules, so it asks for itself, and the endpoints behind it ask again.
-export async function LeadsPrivacyView({ initPageResult, params, searchParams }: AdminViewServerProps) {
+export async function LeadsPrivacyView(props: AdminViewServerProps) {
+  askLogin(props, '/admin/leads-privacy')
+  const { initPageResult, params, searchParams } = props
   const { req, permissions, locale, visibleEntities } = initPageResult
   const allowed = canUsePrivacyTool(req.user)
   const log = allowed ? await privacyLogOf(req.payload.db.drizzle) : []

@@ -1,6 +1,7 @@
 import path from 'path'
 import { APIError, type CollectionConfig, type Where } from 'payload'
 import { contentAccess, contentStaffField, livePartner } from '../facts/access'
+import { refuseIfLinked } from '../facts/refuseDelete'
 import { imageMode, storedName } from '../media/storage'
 
 type Handler = NonNullable<Exclude<CollectionConfig['upload'], boolean | undefined>['handlers']>[number]
@@ -44,6 +45,7 @@ export const Media: CollectionConfig = {
     ],
   },
   hooks: {
+    beforeDelete: [refuseIfLinked('logo', 'partners')],
     // Payload answers 403 for a file the read rule hides, which would tell that it is there.
     afterError: [({ error, req }) => (req.routeParams?.filename && 'status' in error && error.status === 403 ? { status: 404, response: { errors: [{ message: 'Not Found' }] } } : undefined)],
     beforeOperation: [

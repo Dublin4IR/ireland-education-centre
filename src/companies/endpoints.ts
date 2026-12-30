@@ -93,7 +93,8 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
     let company = q.company_id
     if (!company) {
       company = (await tx.execute<{ id: string }>(sql`INSERT INTO companies (name, trusted, blocked) VALUES (${q.company_name}, false, false) RETURNING id`)).rows[0].id
-      await tx.execute(sql`UPDATE quote_requests SET company_id = ${company}, updated_at = now() WHERE id = ${quote}`)
+      // `updated_at` stays: the page the button is on is still open, and nothing its form can save has changed.
+      await tx.execute(sql`UPDATE quote_requests SET company_id = ${company} WHERE id = ${quote}`)
     } else await lockCompany(tx, company)
     return { company, ...(await invite(tx, company, email ?? cleanEmail(q.email), 'company_admin')) }
   })

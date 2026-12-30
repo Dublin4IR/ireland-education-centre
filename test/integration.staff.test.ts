@@ -84,7 +84,11 @@ describe('passwords', () => {
         const req = await createLocalReq({}, payload)
         const data = { name: 'first', role: 'editor', email: 'first@test.invalid', password }
         Object.assign(req, { transactionID, data, url: 'http://localhost/api/users/first-register', routeParams: { collection: 'users' } })
-        return await (await first.handler(req)).json()
+        const rows = async () => (await tx.execute('SELECT 1 FROM totp_reset_log')).rowCount
+        const before = await rows()
+        const answer = await (await first.handler(req)).json()
+        expect(await rows(), 'nobody made them, so nothing is logged (L7)').toBe(before)
+        return answer
       } finally {
         await payload.db.rollbackTransaction(transactionID)
       }

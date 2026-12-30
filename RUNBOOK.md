@@ -30,6 +30,10 @@ curl -s -X POST $SITE_URL/api/accounts/sign-up -H 'content-type: application/jso
 Every answer must have `"name":"ValidationError"` and a `data.errors` list with a message for each field. An answer with
 only `"The following fields are invalid: ..."` means two copies: forms no longer show which field is wrong.
 
+The staff forms lean on how Payload fills a form (`src/components/OpenedVersion.tsx`, `KeepUnsaved.tsx`), which only a browser
+shows. Open one college in two windows and type a name in the first; save another website in the second, then save in the
+first. It must say "This was changed by someone else since you opened it" and keep the name, and its button must stay usable.
+
 An address of an account can hold a one-time token, so also the redirect that drops a last slash must not be kept,
 indexed or passed on:
 
@@ -48,11 +52,12 @@ our own address. Any other host there is wrong.
 - **Letting somebody back in:** on their page, clear "Deactivated At", press "Change Password" and set a new password, all in one save. Without a new password, or with the present one, the save is refused. Pass the password on as below. The person signs in with it and sets up 2-step again.
 - **Lost phone:** another Admin presses "Reset 2-step login" on the person's page (or `POST /api/users/<id>/reset-2fa`). This ends their sessions, their 2-step code, their password and any reset link, and shows a new password **once**: nothing keeps it, so write it down before closing. If it is lost, reset again. Nobody can reset themselves.
 - **Passing a password on:** in person, or by phone on a number you already know. Not by email: whoever reads that mailbox could then sign in and set up 2-step on their own phone. Be sure it is really that person who asks.
-- **One's own password or email** needs the current password, in the box "Current password" on one's own page, for Admins too. Wrong ones count with the wrong sign-ins: 20 lock the account for 10 minutes. The sign-in page does not say that an account is locked. Another Admin can end a lock with "Force Unlock", also the 10 minutes after 5 wrong 2-step codes; a new password from an Admin ends only the lock of the password. On one's own page "Force Unlock" is refused. Who forgot it uses "Forgot password" on the sign-in page. An Admin changes a colleague's without it, for one person at a time. A new email address ends any reset link sent before.
-- **What is logged:** in the table `totp_reset_log`, one row for each thing an Admin changed on a colleague's login: `user_id` (whose), `reset_by` (the Admin), `at`, and `action`: `code` (2-step), `password` or `email`. A reset writes `code` and `password`; switching off writes `code` if the person had 2-step; letting back in writes `password`. One's own changes are not logged. There is no screen for it yet, so read it in the database: `SELECT * FROM totp_reset_log ORDER BY id DESC LIMIT 50;`
+- **One's own password or email** needs the current password, in the box "Current password" on one's own page, for Admins too. Wrong ones count with the wrong sign-ins: 20 lock the account for 10 minutes. The sign-in page does not say that an account is locked. Another Admin can end a lock with "Force Unlock", also the 10 minutes after 5 wrong 2-step codes; a new password from an Admin ends only the lock of the password. Both, and "Reset 2-step login", also end that person's used up tries of the hour (see "Limits per hour"), from every address. On one's own page "Force Unlock" is refused. Who forgot it uses "Forgot password" on the sign-in page. An Admin changes a colleague's without it, for one person at a time. A new email address ends any reset link sent before.
+- **What is logged:** in the table `totp_reset_log`, one row for each thing an Admin changed on a colleague's login: `user_id` (whose), `reset_by` (the Admin), `at`, and `action`: `code` (2-step), `password`, `email`, or `created` (the Admin made this person). A reset writes `code` and `password`; switching off writes `code` if the person had 2-step; letting back in writes `password`. One's own changes are not logged. An Admin reads the newest 100 on `/admin/sign-in-log`.
 - **Last resort, by hand in SQL:** a trigger refuses direct changes to `role`, `deactivated_at` and `totp_secret`. Inside one transaction, run `SET LOCAL iec.staff_change = 'on';` before the `UPDATE`.
 - **A login fails once with "Something went wrong"** while an Admin is changing that person: the same trigger stopped Payload from writing back an old copy of the row. Signing in again works.
-- **2-step codes:** after the release that ties 2-step to one session, everybody enters a code once more. A code works once: for a second sign-in, wait for the next one. After 10 wrong codes for one person from one address, or 50 wrong codes and passwords together from there (one office), codes from that address answer "Too many tries" until the next clock hour.
+- **Who signed in:** `/admin/sign-in-log` (Admin with 2-step) shows the newest 200 sign-ins, right and wrong, with a filter for the wrong ones. Many wrong ones on one colleague may be somebody guessing the password. Staff show by email, students and company people only as an account; an address that nobody has is not kept. Lines go after the sign-in log period.
+- **2-step codes:** after the release that ties 2-step to one session, everybody enters a code once more. A code works once: for a second sign-in, wait for the next one. After 10 wrong codes for one person from one address, or 50 wrong codes and passwords together from there (one office), codes from that address answer "Too many tries" until the next clock hour, or until another Admin presses "Force Unlock" (that does not end the 50 of the office).
 
 ## Student accounts
 
@@ -85,6 +90,11 @@ has them right. To add a script, put its Noto font in that folder and its name i
   every PDF means the process cannot start.
 - After the first deployment, download one PDF there. It needs that script, a 50 MB library and the fonts inside the
   function (`next.config.mjs`), and Vercel's limit is 250 MB.
+
+**A wrong date of birth:** an Adviser and an Admin see it on the page of each sent application, to check against the passport. An
+Admin corrects it there ("Correct the date", one date for all applications of that student). The History of that application then
+says who did it and when, never the date. The student gets no email. Before an application is sent nobody can correct it. A date
+that makes the student younger than 18 is refused: IEC cannot keep that account, so ask the owner, then use `/admin/leads-privacy`.
 
 ## Consultations and messages
 
@@ -130,7 +140,7 @@ Apart from the hour, an account locks for 10 minutes after 20 wrong tries, from 
 - **To see it:** the log says `form limit: no visitor address` (see "Student accounts" for the setting that causes it), and
   `SELECT * FROM form_rate WHERE hour = date_trunc('hour', now()) ORDER BY count DESC LIMIT 10;` shows the highest counts.
 - **To clear it:** `DELETE FROM form_rate;` in the Supabase SQL editor. It sets every limit in the table back to 0, and does
-  not unlock an account.
+  not unlock an account. For one staff member: "Force Unlock" on their page ends both the 10 and the lock, not the 50.
 
 ## No free connection
 
@@ -220,7 +230,10 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
   needs it, and it is the only link back to the request. Every export and delete is a row in the table `privacy_log`, listed on
   the same screen (the newest 50): when, which Admin, the reference, the account id, never a name or an address. Nothing changes
   or deletes a row; how long rows are kept is not decided yet.
-- Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step).
+- Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step): quotes, sign-ups, clicks, accounts and applications.
+- Course links: publishing a course (in `/admin` or with the loader's `--publish`) makes its counted link `/go/...` in Short Links if it has
+  none, and the course button uses it. It goes to the official address on the course. A course published before this rule gets
+  its link the next time it is published in `/admin`; the loader skips a course with no change.
 
 ## Student documents
 
@@ -241,7 +254,8 @@ To switch on, in Vercel (production only) set:
   `/admin/document-log`.
 
 Who: the student their own files; Advisers and Admins with 2-step every student's; nobody else. A student deletes a file
-until the application is sent; after that only staff. Every upload, opening and delete is in `/admin/document-log`
+until the application is sent; after that only staff. A person whose link does not open lands on the documents list with one
+sentence, or on the sign-in page; a program gets JSON. Every upload, opening and delete is in `/admin/document-log`
 (Admin with 2-step). A student's own lines are kept as long as the file. The lines of staff stay when the file is deleted,
 without its name, and end together with the delete line: the sign-in log period (12 months) after the delete, not after
 the opening. Papers go 12 months after an application closes (M11). To try it locally:

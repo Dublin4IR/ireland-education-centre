@@ -1,14 +1,18 @@
 import type { CollectionConfig, Field, SelectFieldSingleValidation, TextFieldSingleValidation, Where } from 'payload'
 import { PUBLISHED, contentAccess, contentStaffAccess, contentStaffField, livePartner } from '../facts/access'
+import { addCollege, askCollege, campusesOfCourse, campusId, checkIntake, keepCampusCollege, keepCourseCollege, labelOf, onceAtCollege } from '../facts/college'
 import { richBody } from '../facts/editor'
-import { archivedAt, cents, factFields, https, slug, wholeNumber } from '../facts/fields'
+import { archivedAt, cents, factFields, https, slug, SLUG_HELP, wholeNumber } from '../facts/fields'
 import { dropSaves } from './SavedItems'
 import { neverDelete, refuseIfLinked } from '../facts/refuseDelete'
+import { countedLink } from '../site/courseLink'
 
 // Public content (doc 07 4.2). "Required" means required to publish: drafts may be incomplete.
 const drafts = { drafts: true }
 const text = (name: string, required = false): Field => ({ name, type: 'text', required })
 const partner = (required: boolean): Field => ({ name: 'partner', type: 'relationship', relationTo: 'partners', required })
+
+const NO_LOGO = 'No logo on the site without the date in "Logo Permission On".'
 
 export const Partners: CollectionConfig = {
   slug: 'partners',
@@ -18,8 +22,8 @@ export const Partners: CollectionConfig = {
   hooks: { beforeDelete: [refuseIfLinked('partner', 'courses', 'short-links', 'campuses', 'scholarships')] },
   fields: [
     text('name', true),
-    slug(),
-    { name: 'logo', type: 'upload', relationTo: 'media' },
+    { ...slug(), admin: { description: `${SLUG_HELP} The addresses of all its course pages change with it.` } } as Field,
+    { name: 'logo', type: 'upload', relationTo: 'media', admin: { description: NO_LOGO } },
     https('website', true),
     {
       name: 'agreementNote',
@@ -27,7 +31,7 @@ export const Partners: CollectionConfig = {
       access: { read: contentStaffField },
       admin: { description: 'Internal. Never write rates here.' },
     },
-    { name: 'logoPermissionOn', type: 'date', access: { read: contentStaffField } },
+    { name: 'logoPermissionOn', type: 'date', access: { read: contentStaffField }, admin: { description: NO_LOGO } },
     archivedAt,
     ...factFields(),
   ],
@@ -35,22 +39,46 @@ export const Partners: CollectionConfig = {
 
 export const Campuses: CollectionConfig = {
   slug: 'campuses',
-  admin: { useAsTitle: 'name' },
+  admin: {
+    useAsTitle: 'label',
+    enableListViewSelectAPI: true, // see `labelOf`
+    listSearchableFields: ['name'],
+    defaultColumns: ['label', 'city', '_status', 'updatedAt'],
+    description: 'A campus is on the site only while it and its college are published and the college is not archived. Unpublishing a campus takes its intakes off the site too.',
+  },
   ...contentAccess({ and: [PUBLISHED, ...livePartner('partner.')] }),
   versions: drafts,
-  hooks: { beforeDelete: [refuseIfLinked('campus', 'offerings')] },
+  hooks: {
+    beforeOperation: [askCollege],
+    beforeChange: [keepCampusCollege, onceAtCollege('campuses', 'name')],
+    afterRead: [addCollege],
+    beforeDelete: [refuseIfLinked('campus', 'offerings')],
+  },
   indexes: [{ fields: ['partner', 'name'], unique: true }],
-  fields: [partner(true), text('name', true), text('city'), text('county'), text('address'), ...factFields()],
+  fields: [labelOf('name', 'Campus'), partner(true), text('name', true), text('city'), text('county'), text('address'), ...factFields()],
 }
 
 export const Courses: CollectionConfig = {
   slug: 'courses',
-  admin: { useAsTitle: 'title' },
+  admin: {
+    useAsTitle: 'label',
+    enableListViewSelectAPI: true, // see `labelOf`
+    listSearchableFields: ['title'],
+    defaultColumns: ['label', 'level', '_status', 'updatedAt'],
+    description: 'A course is on the site only while it and its college are published and neither is archived.',
+  },
   ...contentAccess({ and: [PUBLISHED, { archivedAt: { exists: false } }, ...livePartner('partner.')] }),
   versions: drafts,
-  hooks: { beforeDelete: [neverDelete] },
+  hooks: {
+    beforeOperation: [askCollege],
+    beforeChange: [keepCourseCollege, onceAtCollege('courses', 'slug')],
+    afterChange: [countedLink],
+    afterRead: [addCollege],
+    beforeDelete: [neverDelete],
+  },
   indexes: [{ fields: ['partner', 'slug'], unique: true }, { fields: ['partner', 'level'] }],
   fields: [
+    labelOf('title', 'Course'),
     partner(true),
     text('title', true),
     slug(false), // unique per partner, see indexes
@@ -68,15 +96,16 @@ export const Courses: CollectionConfig = {
 
 export const Offerings: CollectionConfig = {
   slug: 'offerings',
+  admin: { description: 'An intake is on the site only while it, its course, its campus and their college are published and the course and the college are not archived.' },
   ...contentAccess({
     and: [PUBLISHED, ...livePartner('course.'), ...livePartner('course.partner.')], // a course is hidden by the same two fields
   }),
   versions: drafts,
-  hooks: { beforeDelete: [neverDelete] },
+  hooks: { beforeChange: [checkIntake], beforeDelete: [neverDelete] },
   indexes: [{ fields: ['course', 'campus'] }, { fields: ['course', 'campus', 'intakeYear', 'intakeMonth'], unique: true }],
   fields: [
     { name: 'course', type: 'relationship', relationTo: 'courses', required: true },
-    { name: 'campus', type: 'relationship', relationTo: 'campuses', required: true },
+    { name: 'campus', type: 'relationship', relationTo: 'campuses', required: true, filterOptions: campusesOfCourse, validate: campusId, admin: { components: { afterInput: ['/components/CampusRefused#CampusRefused'] } } },
     { name: 'intakeMonth', type: 'number', required: true, min: 1, max: 12, validate: wholeNumber(1, 12) }, // CHECK in facts/checks.ts
     { name: 'intakeYear', type: 'number', required: true, min: 2026, max: 2100, validate: wholeNumber(2026, 2100) }, // CHECK too
     cents('feeNonEuCents', true),
@@ -188,11 +217,11 @@ export const ShortLinks: CollectionConfig = {
   versions: true,
   fields: [
     slug(),
-    https('targetUrl', true),
+    { ...https('targetUrl', true), admin: { description: 'For a course link (kind partner_course with a course) this is not used: the link goes to the official address on the course.' } } as Field,
     { name: 'kind', type: 'select', options: ['partner_course', 'essentials', 'other', 'fineanswer'] }, // fineanswer unused (D-119)
     text('urlTag'),
     { name: 'pillar', type: 'select', options: ['1', '2', '3', '4', '5'] },
-    { name: 'course', type: 'relationship', relationTo: 'courses' },
+    { name: 'course', type: 'relationship', relationTo: 'courses', admin: { description: 'Publishing a course makes its link by itself, if it has none.' } },
     partner(false),
   ],
 }

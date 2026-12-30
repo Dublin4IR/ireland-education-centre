@@ -21,7 +21,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Que
     <>
       <h1>{t.title}</h1>
       <h2>{t.write}</h2>
-      <MessageForm max={MAX_BODY} />
+      <MessageForm max={MAX_BODY} newest={messages.find((m) => m.from === 'student')?.body} />
       <h2>{t.thread}</h2>
       {before ? (
         <p>

@@ -3,7 +3,7 @@ import type { Endpoint, PayloadRequest } from 'payload'
 import { overLimit } from '../db/formRate'
 import { clickPage, isSlug } from './rules'
 
-// /go/<slug> (C4, T1-10, doc 06 4.1): count one click for the day, then forward to the stored address plus IEC's tag.
+// /go/<slug> (C4, T1-10, doc 06 4.1): count one click for the day, then forward to the address plus IEC's tag.
 // No cookie, no address, no personal data. The browser asks /go/<slug>; next.config.mjs sends that here.
 const BOT = /bot|crawl|spider|slurp|preview|fetch|monitor|headless|curl|wget/i
 const home = () => new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } })
@@ -28,8 +28,8 @@ export const go = async (req: PayloadRequest): Promise<Response> => {
   // reads give the link's own pages, the only dynamic pages a click may be recorded against (see clickPage).
   const read = async (collection: 'courses' | 'partners', id: unknown) => {
     if (typeof id !== 'string') return undefined
-    const found = await payload.find({ collection, where: { id: { equals: id } }, limit: 1, depth: collection === 'courses' ? 1 : 0, select: { slug: true, partner: true } as never, overrideAccess: false })
-    return (found.docs[0] ?? null) as { slug: string; partner?: unknown } | null
+    const found = await payload.find({ collection, where: { id: { equals: id } }, limit: 1, depth: collection === 'courses' ? 1 : 0, select: { slug: true, partner: true, officialUrl: true } as never, overrideAccess: false })
+    return (found.docs[0] ?? null) as { slug: string; partner?: unknown; officialUrl?: string | null } | null
   }
   const [course, partner] = [await read('courses', link.course), await read('partners', link.partner)]
   if (course === null || partner === null) return home()
@@ -42,7 +42,8 @@ export const go = async (req: PayloadRequest): Promise<Response> => {
   const items = (access: boolean) => payload.count({ collection: 'essentials', where: { shortLink: { equals: link.id } }, overrideAccess: access })
   // A link that has its own course or partner is judged by those (above); an Essentials item must not be able to switch it off.
   if (!link.course && !link.partner && (await items(true)).totalDocs > 0 && (await items(false)).totalDocs === 0) return home()
-  const target = withTag(link.targetUrl, link.urlTag)
+  // A course link follows the address on the course, which staff keep right, not its own copy from the day it was made.
+  const target = withTag(link.kind === 'partner_course' && course ? (course.officialUrl ?? '') : link.targetUrl, link.urlTag)
   if (!target) return home()
   if (!BOT.test(req.headers.get('user-agent') ?? '')) {
     const page = clickPage(new URL(req.url ?? 'http://localhost').searchParams.get('from'), own)

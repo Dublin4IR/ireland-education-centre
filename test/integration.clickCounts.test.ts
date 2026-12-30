@@ -1,6 +1,8 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { CLICKS_SQL, leadCounts } from '../src/leads/data'
+import { ACCOUNTS_SQL, APPLICATIONS_SQL, CLICKS_SQL, leadCounts } from '../src/leads/data'
+import { FIXED_STATUSES } from '../src/db/applications'
+import { newAccount } from './accounts.helpers'
 import { payloadInstance } from './helpers'
 import { word } from './public.helpers'
 
@@ -49,5 +51,62 @@ describe('click counts', () => {
     const from = performance.now()
     await leadCounts(payload)
     expect(performance.now() - from).toBeLessThan(1000)
+  })
+})
+
+describe('accounts and applications', () => {
+  const apply = (status: string, n = 1) =>
+    q(`INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year)
+       SELECT $1, 'clickcount Sam', 'clickcount@x.test.invalid', 'P', 'C', 'K', 9, 2027 FROM generate_series(1, $2::int)`, [status, n])
+  const gone = () => q(`DELETE FROM applications WHERE student_name = 'clickcount Sam'`)
+  afterAll(async () => {
+    await gone()
+    await q(`DELETE FROM accounts WHERE name = 'clickcount perf'`)
+  })
+
+  it('count students, company people and applications by status, a status with none as 0, in the order of the settings', async () => {
+    const before = await leadCounts(payload)
+    expect(Object.keys(before.applicationsByStatus).slice(0, 8)).toEqual(FIXED_STATUSES)
+    for (const n of Object.values(before.applicationsByStatus)) expect(Number.isInteger(n)).toBe(true)
+    await newAccount(payload)
+    await newAccount(payload)
+    await newAccount(payload, { kind: 'company', dateOfBirth: undefined })
+    await apply('offer', 2)
+    await apply('zz_removed_status') // a status that is no longer in the settings is not lost
+    const after = await leadCounts(payload)
+    expect(after.accountsByKind).toEqual({ student: before.accountsByKind.student + 2, company: before.accountsByKind.company + 1 })
+    expect(after.applicationsByStatus).toEqual({ ...before.applicationsByStatus, offer: before.applicationsByStatus.offer + 2, zz_removed_status: 1 })
+    expect(JSON.stringify(after)).not.toMatch(/clickcount|test\.invalid|@/)
+  })
+
+  it('no account and no application at all shows zeros', async () => {
+    const c = await payload.db.pool.connect()
+    try {
+      await c.query('BEGIN')
+      await c.query('DELETE FROM applications')
+      const none = (await c.query(APPLICATIONS_SQL)).rows
+      expect(none.slice(0, 8)).toEqual(FIXED_STATUSES.map((status) => ({ status, n: 0 })))
+      expect(none.every(({ n }) => n === 0)).toBe(true)
+    } finally {
+      await c.query('ROLLBACK')
+      c.release()
+    }
+  })
+
+  it('one pass over each table with 20,000 rows, and under a second', async () => {
+    await apply('started', 20_000)
+    await q(`INSERT INTO accounts (kind, name, email) SELECT 'student', 'clickcount perf', 'clickcount-' || g || '@x.test.invalid' FROM generate_series(1, 20000) g`)
+    for (const [table, query] of [['applications', APPLICATIONS_SQL], ['accounts', ACCOUNTS_SQL]]) {
+      await q(`VACUUM FULL ANALYZE ${table}`)
+      const { Plan } = (await q(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`)).rows[0]['QUERY PLAN'][0]
+      const [{ size }] = (await q(`SELECT pg_relation_size('${table}') / 8192 AS size`)).rows
+      expect(Plan['Shared Hit Blocks'] + Plan['Shared Read Blocks'], table).toBeLessThanOrEqual(Number(size) + 20)
+    }
+    const from = performance.now()
+    await leadCounts(payload)
+    expect(performance.now() - from).toBeLessThan(1000)
+    await gone()
+    await q(`DELETE FROM accounts WHERE name = 'clickcount perf'`)
+    for (const table of ['applications', 'accounts']) await q(`VACUUM FULL ANALYZE ${table}`)
   })
 })

@@ -1,7 +1,7 @@
 import type { Payload } from 'payload'
 import { createHmac } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { payloadInstance } from './helpers'
+import { newStaff, payloadInstance } from './helpers'
 import { Browser, code } from './http'
 import { enrolled, enter, session } from './totp.helpers'
 
@@ -181,5 +181,27 @@ describe('C4 a pass that somebody made', () => {
     for (const [label, value] of Object.entries({ 'another secret': sign(real, 'x'), unsigned, 'not a cookie of ours': 'x', 'broken json': 'a.b.c', empty: '' })) {
       await owesACode(withPass(a, value), label)
     }
+  })
+})
+
+// "Sign out" on the two 2-step pages calls the same route as everywhere: it must work for somebody who still owes a code.
+describe('L1 signing out before the code', () => {
+  const sessions = async (id: string) => (await payload.db.pool.query('SELECT 1 FROM users_sessions WHERE _parent_id = $1', [id])).rowCount
+  it.each(['setup', 'verify', 'a new sign-in over an old pass'])('at %s: the session ends on the server and both cookies go', async (where) => {
+    const { id, email } = where === 'setup' ? await newStaff(payload, 'editor') : await enrolled(payload)
+    const b = await session(email)
+    if (where.startsWith('a new')) {
+      await enterCode(b)
+      await b.login(email)
+      expect(b.jar.has(PASS)).toBe(true)
+    }
+    const other = await session(email)
+    const [copy, open] = [withPass(b, b.jar.get(PASS) ?? ''), await sessions(String(id))]
+    expect((await b.send('POST', '/users/logout')).status).toBe(200)
+    expect([b.jar.get('payload-token') || null, b.jar.get(PASS) || null]).toEqual([null, null])
+    expect(await sessions(String(id)), 'only this session').toBe(open! - 1)
+    expect((await copy.send('GET', '/users/me')).body.user, 'the cookies, kept').toBeNull()
+    expect((await enter(copy, code(1))).body.ok).toBe(false)
+    expect((await other.send('GET', '/users/me')).body.user, 'another browser of the same person').not.toBeNull()
   })
 })

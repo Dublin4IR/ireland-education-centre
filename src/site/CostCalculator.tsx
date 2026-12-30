@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { estimate } from './cost'
 import type { CostRow } from './data'
 import { Fact } from './Fact'
@@ -7,6 +7,7 @@ import { money } from './rules'
 import { text } from './text'
 
 const t = text.calculator
+const never = () => () => undefined
 
 // Runs only in the browser, on the figures the page was given. Nothing here sends or stores what is chosen:
 // no form submit, no request, no storage.
@@ -14,15 +15,17 @@ export function CostCalculator({ figures }: { figures: CostRow[] }) {
   const [area, setArea] = useState('dublin')
   const [accommodationType, setType] = useState('shared_room')
   const [insurance, setInsurance] = useState(false)
+  // Chosen before the scripts are ready, or put back by the browser (autocomplete), a choice would show and not count.
+  const ready = useSyncExternalStore(never, () => true, () => false)
   const result = estimate(figures, { area, accommodationType, insurance })
   return (
     <div>
-      <fieldset>
+      <fieldset disabled={!ready}>
         <legend>{t.title}</legend>
         <p>
           <label>
             {t.area}{' '}
-            <select style={{ maxWidth: '100%' }} value={area} onChange={(e) => setArea(e.target.value)}>
+            <select style={{ maxWidth: '100%' }} autoComplete="off" value={area} onChange={(e) => setArea(e.target.value)}>
               {Object.entries(t.areas).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
@@ -32,7 +35,7 @@ export function CostCalculator({ figures }: { figures: CostRow[] }) {
         <p>
           <label>
             {t.accommodation}{' '}
-            <select style={{ maxWidth: '100%' }} value={accommodationType} onChange={(e) => setType(e.target.value)}>
+            <select style={{ maxWidth: '100%' }} autoComplete="off" value={accommodationType} onChange={(e) => setType(e.target.value)}>
               {Object.entries(t.accommodations).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
@@ -41,7 +44,7 @@ export function CostCalculator({ figures }: { figures: CostRow[] }) {
         </p>
         <p>
           <label>
-            <input type="checkbox" checked={insurance} onChange={(e) => setInsurance(e.target.checked)} /> {t.insurance}
+            <input type="checkbox" autoComplete="off" checked={insurance} onChange={(e) => setInsurance(e.target.checked)} /> {t.insurance}
           </label>
         </p>
       </fieldset>

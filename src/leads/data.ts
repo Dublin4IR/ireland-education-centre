@@ -101,6 +101,14 @@ export const CLICKS_SQL = `
   SELECT coalesce(s.kind::text, 'removed') AS kind, sum(c.count)::int AS total, coalesce(sum(c.count) FILTER (WHERE c.day >= current_date - 30), 0)::int AS last30
   FROM click_daily c LEFT JOIN short_links s ON s.id = c.short_link_id GROUP BY 1`
 
+export const ACCOUNTS_SQL = 'SELECT kind::text, count(*)::int AS n FROM accounts GROUP BY kind'
+// Every status of the site settings, in their order, then any that only old applications still have.
+export const APPLICATIONS_SQL = `
+  SELECT coalesce(s.key, a.status) AS status, coalesce(a.n, 0) AS n
+  FROM (SELECT key, min(_order) AS place FROM site_settings_application_statuses GROUP BY key) s
+  FULL JOIN (SELECT status, count(*)::int AS n FROM applications GROUP BY status) a ON a.status = s.key
+  ORDER BY s.place, 1`
+
 // The counts screen (T1-21): numbers only, no names and no money.
 export const leadCounts = async (payload: Payload) => {
   const db = payload.db.drizzle
@@ -117,7 +125,11 @@ export const leadCounts = async (payload: Payload) => {
   )
   const clicks = await db.execute<{ kind: string; total: number; last30: number }>(sql.raw(CLICKS_SQL))
   const clicksByKind = Object.fromEntries(clicks.rows.sort((x, y) => x.kind.localeCompare(y.kind)).map((r) => [r.kind, { total: r.total, last30Days: r.last30 }]))
-  return { quotesByStatus, signupsByPillar, clicksByKind }
+  const accounts = await db.execute<{ kind: string; n: number }>(sql.raw(ACCOUNTS_SQL))
+  const accountsByKind = { student: 0, company: 0, ...Object.fromEntries(accounts.rows.map((r) => [r.kind, r.n])) }
+  const applications = await db.execute<{ status: string; n: number }>(sql.raw(APPLICATIONS_SQL))
+  const applicationsByStatus: Record<string, number> = Object.fromEntries(applications.rows.map((r) => [r.status, r.n]))
+  return { quotesByStatus, signupsByPillar, clicksByKind, accountsByKind, applicationsByStatus }
 }
 
 // The leads job (doc 07 4.3, D-146, D-162); which rows are due is in src/jobs/due.ts. Expired invites are not part of this run

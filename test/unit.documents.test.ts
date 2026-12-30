@@ -70,8 +70,12 @@ describe('the document access log screen', () => {
     const props = { initPageResult: { req: { user, payload: {}, i18n: {} }, permissions: {}, locale: undefined, visibleEntities: {} }, params: {}, searchParams }
     return renderToStaticMarkup((await DocumentLogView(props as never)) as import('react').ReactNode)
   }
+  it('a visitor: is sent to the sign-in page with the page asked for, and the log is not read', async () => {
+    readLog.mockClear()
+    await expect(render(null, { from: '2026-12-01' })).rejects.toMatchObject({ digest: 'NEXT_REDIRECT;replace;/admin/login?redirect=%2Fadmin%2Fdocument-log%3Ffrom%3D2026-12-01;307;' })
+    expect(readLog).not.toHaveBeenCalled()
+  })
   const people: [string, object | null, boolean][] = [
-    ['a visitor', null, false],
     ['a student', { collection: 'accounts', kind: 'student', _strategy: 'local-jwt' }, false],
     ['a company', { collection: 'accounts', kind: 'company', _strategy: 'local-jwt' }, false],
     ...['adviser', 'editor', 'sales', 'builder', 'teacher', 'fineanswer'].map((role): [string, object, boolean] => [`${role} with 2-step`, { collection: 'users', role, _strategy: 'totp' }, false]),

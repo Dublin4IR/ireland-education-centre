@@ -1,10 +1,13 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, type ReactNode } from 'react'
-import { ENGLISH, PAYMENT, type Answers } from '../../../../applications/answers'
+import { useContext, useEffect, useRef, type ReactNode } from 'react'
+import { ENGLISH, LONG, PAYMENT, readAnswers, type Answers } from '../../../../applications/answers'
 import { MAX_BYTES } from '../../../../documents/limits'
-import { answerOf, call, Field, Form, forStudent, Trap, type Answer } from './Form'
+import { messageError } from '../../../../messages/rules'
+import { loginOf, signedIn } from '../../../../typed'
+import { BirthDateBoxes, typedDay } from './BirthDateBoxes'
+import { answerOf, call, dropKept, Errors, Field, Form, forStudent, isMine, leaveHere, NotIfSent, Trap, type Answer } from './Form'
 import { dayIn, timeIn, useZone, ZoneNote } from './Time'
 import { forget, nextFor, recall, remember, withNext } from './next'
 import { text } from './text'
@@ -16,6 +19,17 @@ const f = text.fields
 const andForget = async (doing: Promise<Answer>): Promise<Answer> => {
   const answer = await doing
   if (answer.ok) forget()
+  return answer
+}
+// Somebody signed in here for certain. The page that follows may be one of the public site, which looks at nothing that is kept here.
+const cameIn = (answer: Record<string, unknown>) => {
+  const user = answer.user as ({ id?: string; kind?: string } & Parameters<typeof loginOf>[0]) | undefined
+  signedIn(user?.id ?? '', loginOf(user)) // the answer was cut: somebody, and that ends the pages of whoever was here before
+  return user
+}
+const andLeave = async (doing: Promise<Answer>): Promise<Answer> => {
+  const answer = await doing
+  if (answer.ok) leaveHere()
   return answer
 }
 const ticked = (data: FormData, name: string) => data.get(name) === 'on'
@@ -36,6 +50,8 @@ const Options = ({ of }: { of: Record<string, string> }) => (
 
 // ---- Without signing in ----
 
+const BirthDate = () => <BirthDateBoxes error={useContext(Errors).dateOfBirth} hint={text.signUp.ageHint} signUp />
+
 // `privacy`: the address of the privacy notice, when there is one.
 export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }) => (
   <Form
@@ -45,7 +61,7 @@ export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }
       const answer = await call('/accounts/sign-up', {
         name: d.get('name'),
         email: d.get('email'),
-        dateOfBirth: d.get('dateOfBirth'),
+        dateOfBirth: typedDay((name) => d.get(name)),
         password: d.get('password'),
         privacyNotice: ticked(d, 'privacyNotice'),
         marketingConsent: ticked(d, 'marketingConsent'),
@@ -66,7 +82,7 @@ export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }
   >
     <Field name="name" label={f.name} autoComplete="name" maxLength={100} required />
     <Email />
-    <Field name="dateOfBirth" label={f.dateOfBirth} hint={text.signUp.ageHint} type="date" autoComplete="bday" required />
+    <BirthDate />
     <Field name="password" label={f.password} hint={f.passwordHint} {...newPassword} />
     <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required
       hint={privacy && <a href={privacy} target="_blank" rel="noreferrer">{text.signUp.readPrivacy}</a>} />
@@ -94,7 +110,7 @@ export const ConfirmForm = ({ token }: { token: string }) => (
   </Form>
 )
 export const ResetForm = ({ token }: { token: string }) => (
-  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go="/account">
+  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go={(answer) => (cameIn(answer), '/account')}>
     <Field name="password" label={f.newPassword} hint={f.passwordHint} {...newPassword} />
   </Form>
 )
@@ -124,7 +140,7 @@ export const SignInForm = ({ next }: { next: string }) => (
     open
     button={text.signIn.button}
     run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
-    go={(answer) => nextFor((answer.user as { kind?: string } | undefined)?.kind, next)}
+    go={(answer) => nextFor(cameIn(answer)?.kind, next)}
     onError={
       <>
         <p>{text.signIn.paused}</p>
@@ -144,12 +160,15 @@ export const SignInForm = ({ next }: { next: string }) => (
 export const SignOut = ({ everywhere }: { everywhere?: boolean }) => (
   <Form
     button={everywhere ? text.profile.signOutAll : text.profile.signOut}
-    run={async (): Promise<Answer> => {
+    run={() => {
       forget()
-      const answer = await call(`/accounts/logout${everywhere ? '?allSessions=true' : ''}`, {})
-      if (answer.ok || answer.status !== 400) return answer
-      // There was no session any more. Fine for this device; for all of them, the person has to sign in to end the others.
-      return everywhere ? { ...answer, status: 401 } : { ok: true, res: Response.json({}) }
+      const signOut = async (): Promise<Answer> => {
+        const answer = await call(`/accounts/logout${everywhere ? '?allSessions=true' : ''}`, {})
+        if (answer.ok || answer.status !== 400) return answer
+        // There was no session any more. Fine for this device; for all of them, the person has to sign in to end the others.
+        return everywhere ? { ...answer, status: 401 } : { ok: true, res: Response.json({}) }
+      }
+      return andLeave(signOut())
     }}
     go="/account/sign-in?done=signed-out"
   />
@@ -159,6 +178,7 @@ export type Profile = { id: string; name: string; phone: string; country: string
 export const ProfileForm = ({ id, name, phone, country, levelWanted, intakeWanted, marketingConsent }: Profile) => (
   <Form
     warn
+    keep="profile"
     button={text.profile.save}
     run={(d, _, changed) => {
       const all = {
@@ -239,7 +259,7 @@ export const DeleteAccountForm = ({ ask = text.profile.removeAsk }: { ask?: stri
   <Form
     button={text.profile.removeButton}
     ask={() => ask}
-    run={(d) => andForget(call('/accounts/delete', { currentPassword: d.get('currentPassword') }))}
+    run={(d) => andLeave(andForget(call('/accounts/delete', { currentPassword: d.get('currentPassword') })))}
     go="/account/sign-in?done=account-deleted"
   >
     <CurrentPassword />
@@ -277,6 +297,8 @@ export const StartForm = ({ intakes }: { intakes: { id: string; label: string }[
   </Form>
 )
 
+const placeOf = (application: string) => `application/${application}`
+
 // What is not a number goes as it was typed, so that the endpoint answers for that field.
 const yearOf = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value) : value)
 
@@ -285,46 +307,68 @@ export const AnswersForm = ({ id, answers }: { id: string; answers: Answers }) =
   const ask = (name: keyof Answers, more: Partial<Parameters<typeof Field>[0]> = {}) => (
     <Field name={name} label={text.questions[name]} hint={text.questionHints[name]} value={String(answers[name] ?? '')} {...more} />
   )
+  const big = { type: 'textarea', count: { max: LONG, of: (value: string) => value.trim().length } } as const
+  // `shown`: every answer on the page, when it is to be sent. The server compares them with the stored ones.
+  const saveAndSend = async (mine: object, shown: object | false): Promise<Answer> => {
+    if (Object.keys(mine).length) {
+      const saved = await call(`/applications/${id}/answers`, { answers: mine })
+      if (!saved.ok && saved.errors.englishTest) router.refresh() // another tab said there is no test: show that
+      if (!saved.ok || !shown) return saved
+    }
+    const sent = await call(`/applications/${id}/send`, { answers: shown })
+    if (sent.ok) return sent
+    const unknown = sent.status === 0 || sent.status >= 500
+    if (sent.status !== 0) router.refresh() // without a connection Next would leave the page
+    return { ...sent, saved: true, message: unknown ? text.applications.savedSentUnknown : `${text.applications.savedNotSent} ${sent.message}` }
+  }
   return (
     <Form
       warn
+      keep={placeOf(id)}
       button={text.applications.save}
       second={{ value: 'send', label: text.applications.send }}
       ask={(pressed) => (pressed === 'send' ? text.applications.sendAsk : undefined)}
       said={text.applications.answersSaved}
       go={(_, pressed) => (pressed === 'send' ? `/account/applications/${id}?done=sent` : undefined)}
-      run={async (d, pressed) => {
-        const all = Object.fromEntries(d) as Record<string, string>
+      run={(d, pressed, changed) => {
+        const typed = Object.fromEntries(d) as Record<string, string>
+        const all: Record<string, unknown> = { ...typed, qualificationYear: yearOf(typed.qualificationYear) }
+        // Only what was changed here: another tab may have saved the rest since.
+        const mine = Object.fromEntries(Object.entries(all).filter(([name]) => changed.has(name)))
+        if (!changed.size && pressed !== 'send') return null
         // The endpoint leaves these two out without a test taken, and says nothing.
-        if (all.englishTest !== 'taken' && (all.englishTestName.trim() || all.englishTestScore.trim())) {
-          return { ok: false, status: 400, message: text.form.check, errors: { englishTest: text.applications.testOrNot } }
-        }
-        const saved = await call(`/applications/${id}/answers`, { answers: { ...all, qualificationYear: yearOf(all.qualificationYear) } })
-        if (!saved.ok || pressed !== 'send') return saved
-        const sent = await call(`/applications/${id}/send`, {})
-        if (sent.ok) return sent
-        const unknown = sent.status === 0 || sent.status >= 500
-        if (sent.status !== 0) router.refresh() // without a connection Next would leave the page
-        return { ...sent, saved: true, message: unknown ? text.applications.savedSentUnknown : `${text.applications.savedNotSent} ${sent.message}` }
+        const noTest = typed.englishTest !== 'taken' && (typed.englishTestName.trim() || typed.englishTestScore.trim())
+        const errors = { ...readAnswers({ englishTest: typed.englishTest, ...mine }).errors, ...(noTest && { englishTest: text.applications.testOrNot }) } as Record<string, string>
+        if (Object.keys(errors).length) return Promise.resolve({ ok: false, status: 400, message: text.form.check, errors })
+        return saveAndSend(mine, pressed === 'send' && all)
       }}
     >
-      {ask('nationality', { maxLength: 100 })}
-      {ask('qualification', { maxLength: 200 })}
-      {ask('qualificationGrade', { maxLength: 100 })}
-      {ask('qualificationYear', { maxLength: 4, inputMode: 'numeric' })}
+      {ask('nationality')}
+      {ask('qualification')}
+      {ask('qualificationGrade')}
+      {ask('qualificationYear', { inputMode: 'numeric' })}
       {ask('englishTest', { type: 'select', children: <Options of={text.english satisfies Record<(typeof ENGLISH)[number], string>} /> })}
-      {ask('englishTestName', { maxLength: 100 })}
-      {ask('englishTestScore', { maxLength: 50 })}
-      {ask('workExperience', { type: 'textarea', maxLength: 2000 })}
-      {ask('studyGaps', { type: 'textarea', maxLength: 2000 })}
+      {ask('englishTestName')}
+      {ask('englishTestScore')}
+      {ask('workExperience', big)}
+      {ask('studyGaps', big)}
       {ask('payment', { type: 'select', children: <Options of={text.payment satisfies Record<(typeof PAYMENT)[number], string>} /> })}
-      {ask('note', { type: 'textarea', maxLength: 2000 })}
+      {ask('note', big)}
     </Form>
   )
 }
 
 export const DeleteDraftForm = ({ id }: { id: string }) => (
-  <Form button={text.applications.remove} ask={() => text.applications.removeAsk} run={() => call(`/applications/${id}/delete`, {})} go="/account/applications?done=draft-deleted" />
+  <Form
+    button={text.applications.remove}
+    ask={() => text.applications.removeAsk}
+    run={async () => {
+      const answer = await call(`/applications/${id}/delete`, {})
+      if (answer.ok) dropKept(placeOf(id))
+      return answer
+    }}
+    go="/account/applications?done=draft-deleted"
+  />
 )
 
 // ---- Consultations ----
@@ -373,15 +417,31 @@ export const CancelForm = ({ slot }: { slot: string }) => (
 
 // ---- Messages ----
 
-export const MessageForm = ({ max }: { max: number }) => (
-  <Form warn clear button={text.messages.send} said={text.messages.sent} run={(d) => call('/messages/send', { body: d.get('body') })}>
-    <Field name="body" label={text.messages.body} type="textarea" maxLength={max} required />
+// `newest`: the student's own newest message on the page.
+export const MessageForm = ({ max, newest }: { max: number; newest?: string }) => (
+  <Form
+    warn
+    keep="message"
+    back={text.messages.kept}
+    clear
+    button={text.messages.send}
+    said={text.messages.sent}
+    run={async (d) => {
+      const body = d.get('body')
+      const wrong = messageError(body)
+      return wrong ? refused('body', wrong) : call('/messages/send', { body })
+    }}
+  >
+    <NotIfSent place="message" newest={newest} />
+    <Field name="body" label={text.messages.body} type="textarea" count={{ max, of: (value) => value.length }} required />
   </Form>
 )
 
 // Up to the newest message on the page, so one that came in meanwhile stays unread. If it fails, they stay unread too.
 export const MarkRead = ({ upTo }: { upTo: string }): ReactNode => {
-  useEffect(() => void call('/messages/read', { upTo }), [upTo])
+  useEffect(() => {
+    if (isMine()) void call('/messages/read', { upTo })
+  }, [upTo])
   return null
 }
 
@@ -397,7 +457,7 @@ const upload = async (data: FormData): Promise<Answer> => {
   if (!(file instanceof File) || !file.size) return refused('file', d.noFile)
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return refused('file', d.pdfOnly)
   if (file.size > MAX_BYTES) return refused('file', d.tooBig)
-  const link = await call('/storage-s3-generate-signed-url', { collectionSlug: 'student-documents', filename: 'upload.pdf', mimeType: 'application/pdf', filesize: file.size }) // the server picks the name
+  const link = await call('/storage-s3-generate-signed-url', { collectionSlug: 'student-documents', filename: 'upload.pdf', mimeType: 'application/pdf', filesize: file.size, application: data.get('application'), docType: data.get('docType') }) // the server picks the name, and says now if there is no room
   if (!link.ok) return link
   const signed = (await link.res.json()) as { url: string; filename: string; clientUploadContext: unknown }
   // The browser sets the length itself; the type is the one the link was signed for.
@@ -410,16 +470,34 @@ const upload = async (data: FormData): Promise<Answer> => {
 }
 
 export const UploadForm = ({ applications, canProve }: { applications: { id: string; title: string }[]; canProve: boolean }) => {
+  // Not the `warn` of Form: that asks about every box. Here only the file counts, and not once it was refused for good.
+  const box = useRef<HTMLDivElement>(null)
+  const refusedFile = useRef(false)
+  useEffect(() => {
+    const leave = (event: BeforeUnloadEvent) => {
+      if (!refusedFile.current && box.current?.querySelector<HTMLInputElement>('input[type=file]')?.files?.length) event.preventDefault()
+    }
+    window.addEventListener('beforeunload', leave)
+    return () => window.removeEventListener('beforeunload', leave)
+  }, [])
+  const run = async (data: FormData) => {
+    refusedFile.current = false
+    const answer = await upload(data)
+    refusedFile.current = !answer.ok && [400, 404, 409, 413].includes(answer.status) // the same try can never work
+    return answer
+  }
   return (
-    <Form button={d.button} clear said={d.done} run={upload}>
-      <Field name="application" label={d.applicationField} type="select" required>
-        <Options of={Object.fromEntries(applications.map((a) => [a.id, a.title]))} />
-      </Field>
-      <Field name="docType" label={d.kind} type="select" required hint={canProve ? undefined : d.proofLater}>
-        <Options of={canProve ? d.types : Object.fromEntries(Object.entries(d.types).filter(([key]) => key !== 'enrolment_proof'))} />
-      </Field>
-      <Field name="file" label={d.file} hint={d.fileHint} type="file" accept="application/pdf,.pdf" required />
-    </Form>
+    <div ref={box} onChange={() => void (refusedFile.current = false)}>
+      <Form button={d.button} clear said={d.done} run={run}>
+        <Field name="application" label={d.applicationField} type="select" required>
+          <Options of={Object.fromEntries(applications.map((a) => [a.id, a.title]))} />
+        </Field>
+        <Field name="docType" label={d.kind} type="select" required hint={canProve ? undefined : d.proofLater}>
+          <Options of={canProve ? d.types : Object.fromEntries(Object.entries(d.types).filter(([key]) => key !== 'enrolment_proof'))} />
+        </Field>
+        <Field name="file" label={d.file} hint={d.fileHint} type="file" accept="application/pdf,.pdf" required />
+      </Form>
+    </div>
   )
 }
 

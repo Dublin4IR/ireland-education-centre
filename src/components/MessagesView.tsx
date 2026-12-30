@@ -2,8 +2,10 @@ import { sql } from '@payloadcms/db-postgres'
 import type { ListViewServerProps } from 'payload'
 import { isAdviser, isId } from '../consultations/endpoints'
 import { irishTime } from '../consultations/rules'
-import { inbox, MAX_BODY, thread, type Row } from '../messages/messages'
+import { inbox, thread, type Row } from '../messages/messages'
+import { loginOf } from '../typed'
 import { ActionForm } from './ActionForm'
+import { ReplyBox } from './ReplyBox'
 
 const TEXT = {
   title: 'Messages',
@@ -30,7 +32,7 @@ const TEXT = {
 }
 const PAGE = '/admin/collections/messages'
 
-const Thread = async ({ payload, student, before }: { payload: ListViewServerProps['payload']; student: string; before: string | null }) => {
+const Thread = async ({ payload, me, login, student, before }: { payload: ListViewServerProps['payload']; me: string; login?: number; student: string; before: string | null }) => {
   const { drizzle } = payload.db
   const [person] = (await drizzle.execute<{ name: string; email: string }>(sql`SELECT name, email FROM accounts WHERE id = ${student} AND kind = 'student'`)).rows
   if (!person) return <h1>{TEXT.gone}</h1>
@@ -45,14 +47,8 @@ const Thread = async ({ payload, student, before }: { payload: ListViewServerPro
       </p>
       {/* Not on opening the page: the inbox is shared, and an Admin who only looks must not hide it from the Advisers. */}
       {waiting && <ActionForm path="/messages/read" button={TEXT.markRead} fixed={{ upTo: waiting.id }} />}
-      <ActionForm path="/messages/reply" button={TEXT.send} fixed={{ student, ...(waiting && { upTo: waiting.id }) }}>
-        <p>
-          <label>
-            {TEXT.reply}
-            <br />
-            <textarea name="body" rows={6} cols={60} maxLength={MAX_BODY} required style={{ maxWidth: '100%' }} />
-          </label>
-        </p>
+      <ActionForm path="/messages/reply" button={TEXT.send} fixed={{ student, as: me, ...(waiting && { upTo: waiting.id }) }}>
+        <ReplyBox key={`${me} ${student}`} me={me} login={login} student={student} label={TEXT.reply} newest={messages.find((m) => m.from === 'iec')?.body} />
       </ActionForm>
       <p>{TEXT.newestFirst}</p>
       <ol>
@@ -99,7 +95,7 @@ export const MessagesView = async ({ payload, user, searchParams }: Pick<ListVie
         <p>
           <a href={PAGE}>{TEXT.back}</a>
         </p>
-        {await Thread({ payload, student, before: isId(before) ? before : null })}
+        {await Thread({ payload, me: String(user!.id), login: loginOf(user), student, before: isId(before) ? before : null })}
       </div>
     )
   }

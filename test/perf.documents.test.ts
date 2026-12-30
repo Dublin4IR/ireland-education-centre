@@ -3,6 +3,7 @@ import { sql } from '@payloadcms/db-postgres'
 import { createLocalReq, type Endpoint, type Payload, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { dropDocuments } from '../src/documents/files'
+import { fileRoom } from '../src/collections/StudentDocuments'
 import { LOG_ROWS, readLog } from '../src/documents/log'
 import { newAccount } from './accounts.helpers'
 import { newStaff, payloadInstance } from './helpers'
@@ -153,5 +154,46 @@ it("deleting a student's ten files writes one line each and stays small", async 
     expect(keys).toHaveLength(10)
   })
   expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(400)
+  expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
+})
+
+it('the open page asking again: one statement, a few pages, nothing written', async () => {
+  const { id } = await newAccount(payload)
+  const route = (payload.collections['student-documents'].config.endpoints as Endpoint[]).find((e) => e.path === '/waiting')!
+  const got = await measure(id, async (req, db) => {
+    req.user = student(id)
+    vi.spyOn(req.payload.db, 'drizzle', 'get').mockReturnValue(db)
+    const res = (await route.handler(req)) as Response
+    expect((await res.json()).waiting).toHaveLength(2)
+  }, true, async (db) => {
+    await db.execute(sql`UPDATE student_documents SET scan_status = 'pending' WHERE id IN (SELECT id FROM student_documents WHERE student_id = ${id} LIMIT 2)`)
+  })
+  expect(got.queries, JSON.stringify(got)).toBe(1)
+  expect(got.scans, JSON.stringify(got)).toEqual([])
+  expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(20)
+  expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
+})
+
+it('the count before an upload link: one statement', async () => {
+  const { id } = await newAccount(payload)
+  const got = await measure(id, async (_req, db) => {
+    const { rows: [app] } = await db.execute<{ id: string }>(sql`SELECT id FROM applications WHERE student_id = ${id}`)
+    expect(await fileRoom(db as never, app.id)).toMatchObject({ files: 10, failed: false })
+  })
+  expect(got.queries, JSON.stringify(got)).toBe(2) // the test's own, and the one measured
+  expect(got.scans, JSON.stringify(got)).toEqual([])
+  expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(30)
+  expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
+})
+
+it('an Adviser looking for an application by name and course, among 15,000', async () => {
+  const { id } = await newAccount(payload)
+  const got = await measure(id, async (req) => {
+    req.user = { id: adviser.id, collection: 'users', role: 'adviser', _strategy: 'totp' } as never
+    const { docs } = await payload.find({ collection: 'applications', req, overrideAccess: false, depth: 0, limit: 10, select: { label: true }, where: { label: { like: 'p C September 2027' } } })
+    expect(docs).toHaveLength(10)
+  })
+  // Payload counts the rows too. No index helps a search inside words: the whole table is read, as for the name alone before.
+  expect(got.queries, JSON.stringify(got)).toBeLessThanOrEqual(5)
   expect(got.ms, JSON.stringify(got)).toBeLessThan(100)
 })

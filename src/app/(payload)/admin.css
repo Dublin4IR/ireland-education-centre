@@ -1,0 +1,57 @@
+/* Payload hides the reason of a refused box in a window of 1024 px or less, and on one line it would run off a phone.
+   There it stands between the label and the box, on as many lines as it needs. */
+@media (max-width: 1024px) {
+  .field-error.tooltip {
+    display: block;
+    position: static;
+    width: fit-content;
+    max-width: 100%;
+    margin-bottom: 4px;
+    transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .field-error.tooltip::after {
+    display: none;
+  }
+}
+
+/* An application is named by student, course, college and intake, and Payload cuts every heading after one line. The breadcrumb
+   above it gives way instead, so that it pushes nothing off a phone. */
+.doc-header .doc-header__title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The same name chosen in a box: what tells two applications apart stands at its end. The box's buttons stay beside it. */
+.react-select .rs__control {
+  flex-wrap: nowrap;
+}
+
+.react-select .rs__single-value,
+.react-select .multi-value-label__text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.react-select .multi-value-label {
+  max-width: none;
+}
+
+.react-select .multi-value-remove {
+  flex-shrink: 0;
+}
+
+/* And in a list, where Payload cuts it after four lines. */
+.collection-list .cell-label > *,
+.collection-list .cell-application > * {
+  line-clamp: none;
+  -webkit-line-clamp: none;
+}
+
+@media (max-width: 768px) {
+  .step-nav .step-nav__last {
+    max-width: 34vw;
+  }
+}

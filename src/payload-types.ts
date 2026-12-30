@@ -291,11 +291,14 @@ export interface Account {
   collection: 'accounts';
 }
 /**
+ * A campus is on the site only while it and its college are published and the college is not archived. Unpublishing a campus takes its intakes off the site too.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "campuses".
  */
 export interface Campus {
   id: string;
+  label?: string | null;
   partner: string | Partner;
   name: string;
   city?: string | null;
@@ -316,13 +319,22 @@ export interface Campus {
 export interface Partner {
   id: string;
   name: string;
+  /**
+   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results. The addresses of all its course pages change with it.
+   */
   slug: string;
+  /**
+   * No logo on the site without the date in "Logo Permission On".
+   */
   logo?: (string | null) | Media;
   website: string;
   /**
    * Internal. Never write rates here.
    */
   agreementNote?: string | null;
+  /**
+   * No logo on the site without the date in "Logo Permission On".
+   */
   logoPermissionOn?: string | null;
   /**
    * Set and publish to take this off the public site. Clear it to bring it back.
@@ -381,13 +393,19 @@ export interface CostFigure {
   _status?: ('draft' | 'published') | null;
 }
 /**
+ * A course is on the site only while it and its college are published and neither is archived.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "courses".
  */
 export interface Course {
   id: string;
+  label?: string | null;
   partner: string | Partner;
   title: string;
+  /**
+   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.
+   */
   slug: string;
   level: 'bachelor' | 'master' | 'diploma' | 'short';
   subject?: string | null;
@@ -432,11 +450,20 @@ export interface Essential {
  */
 export interface ShortLink {
   id: string;
+  /**
+   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.
+   */
   slug: string;
+  /**
+   * For a course link (kind partner_course with a course) this is not used: the link goes to the official address on the course.
+   */
   targetUrl: string;
   kind?: ('partner_course' | 'essentials' | 'other' | 'fineanswer') | null;
   urlTag?: string | null;
   pillar?: ('1' | '2' | '3' | '4' | '5') | null;
+  /**
+   * Publishing a course makes its link by itself, if it has none.
+   */
   course?: (string | null) | Course;
   partner?: (string | null) | Partner;
   updatedAt: string;
@@ -449,6 +476,9 @@ export interface ShortLink {
 export interface GuidePage {
   id: string;
   title: string;
+  /**
+   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.
+   */
   slug: string;
   body: {
     root: {
@@ -474,6 +504,8 @@ export interface GuidePage {
   _status?: ('draft' | 'published') | null;
 }
 /**
+ * An intake is on the site only while it, its course, its campus and their college are published and the course and the college are not archived.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "offerings".
  */
@@ -502,6 +534,9 @@ export interface Offering {
 export interface Page {
   id: string;
   title: string;
+  /**
+   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.
+   */
   slug: string;
   body: {
     root: {
@@ -593,6 +628,7 @@ export interface SavedItem {
  */
 export interface Application {
   id: string;
+  label?: string | null;
   status: string;
   loadedStatus?: string | null;
   /**
@@ -1153,6 +1189,7 @@ export interface AccountsSelect<T extends boolean = true> {
  * via the `definition` "campuses_select".
  */
 export interface CampusesSelect<T extends boolean = true> {
+  label?: T;
   partner?: T;
   name?: T;
   city?: T;
@@ -1189,6 +1226,7 @@ export interface CostFiguresSelect<T extends boolean = true> {
  * via the `definition` "courses_select".
  */
 export interface CoursesSelect<T extends boolean = true> {
+  label?: T;
   partner?: T;
   title?: T;
   slug?: T;
@@ -1382,6 +1420,7 @@ export interface SavedItemsSelect<T extends boolean = true> {
  * via the `definition` "applications_select".
  */
 export interface ApplicationsSelect<T extends boolean = true> {
+  label?: T;
   status?: T;
   loadedStatus?: T;
   statusNote?: T;

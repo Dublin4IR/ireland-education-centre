@@ -44,6 +44,8 @@ const checkAddress = (payload: PayloadRequest['payload'], who: string) => {
 }
 const keyOf = (payload: PayloadRequest['payload'], form: string, who: string) =>
   createHmac('sha256', payload.secret).update(`form_rate:${form}:${who}`).digest('hex')
+// The key of one login from one address: half names the login, half the address with it. So the primary key finds all of a login.
+const halfOf = (payload: PayloadRequest['payload'], login: string) => keyOf(payload, 'login', login).slice(0, 32)
 
 // True when this visitor has used `form` more than `max` times this clock hour. Counts the call.
 // Runs outside the request's transaction, so a rolled-back request still counts.
@@ -64,15 +66,16 @@ export const overLimit = async (
 export const TOO_MANY = 'Too many tries. Please wait an hour and try again.'
 const ONE_LOGIN = 10
 const ALL_LOGINS = 50
+type Db = Pick<PayloadRequest['payload']['db']['drizzle'], 'execute'>
 
 // Counts a sign-in of this visitor before the password is checked: for this login (`login` names it) and in all. Null when
 // one of the two is used up; that writes nothing. Otherwise what gives the try back, for a right password.
 // Always the login first, then the total, so that two at once cannot lock each other up.
 // The 2-step code of a person counts like one more login, so codes and passwords share the total (src/staff/totpCodes.ts).
-export const countSignIn = async ({ headers, payload }: Pick<PayloadRequest, 'headers' | 'payload'>, login: string): Promise<((tx: Pick<typeof payload.db.drizzle, 'execute'>) => Promise<unknown>) | null> => {
+export const countSignIn = async ({ headers, payload }: Pick<PayloadRequest, 'headers' | 'payload'>, login: string): Promise<((tx: Db) => Promise<unknown>) | null> => {
   const who = clientAddress(headers)
   checkAddress(payload, who)
-  const [one, all] = [keyOf(payload, 'sign-in to one', `${who} ${login}`), keyOf(payload, 'sign-in', who)]
+  const [one, all] = [halfOf(payload, login) + keyOf(payload, 'sign-in to one', `${who} ${login}`).slice(32), keyOf(payload, 'sign-in', who)]
   const { rows } = await payload.db.drizzle.execute<{ hour: string }>(sql`
     WITH one AS (
       INSERT INTO form_rate (key_hash, hour, count) SELECT ${one}, date_trunc('hour', now()), 1
@@ -91,6 +94,10 @@ export const countSignIn = async ({ headers, payload }: Pick<PayloadRequest, 'he
     WITH one AS (UPDATE form_rate SET count = count - 1 WHERE key_hash = ${one} AND hour = ${rows[0].hour}::timestamptz RETURNING hour)
     UPDATE form_rate SET count = count - 1 WHERE key_hash = ${all} AND hour = (SELECT hour FROM one)`)
 }
+
+// The used up tries of these logins are over, from every address. The total of each address stays. ('g' comes after every hex digit.)
+export const clearSignIns = (db: Db, payload: PayloadRequest['payload'], logins: string[]) =>
+  db.execute(sql`DELETE FROM form_rate WHERE ${sql.join(logins.map((login) => halfOf(payload, login)).map((half) => sql`(key_hash >= ${half} AND key_hash < ${half + 'g'})`), sql` OR `)}`)
 
 // 2-step codes that were used, each for one person. Not by the current hour, because a code still works after the turn of one:
 // all have the same endless `hour`, so the primary key lets exactly one request in, and the daily clean-up leaves them alone.

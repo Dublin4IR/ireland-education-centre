@@ -52,6 +52,7 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   goToPartner: row('public', 'security.public.test.tsx'), searchSite: row('public', 'security.public.test.tsx'),
   documentUploadLink: row('students and case staff', 'security.documents.test.ts'), createDocument: row('students and case staff', 'security.documents.test.ts'),
   deleteDocument: row('students and case staff', 'security.documents.test.ts'), openDocument: row('students and case staff', 'security.documents.test.ts'),
+  waitingDocuments: row('students', 'security.fileWays.test.ts'), correctBirthDate: row('admin', 'security.birthDate.test.tsx'),
   inviteCompanyFromQuote: row('sales and admin', 'security.companies.test.ts'), inviteCompanyMember: row('company admin', 'security.companies.test.ts'),
   resendCompanyInvite: row('company admin', 'security.companies.test.ts'), removeCompanyMember: row('company admin', 'security.companies.test.ts'),
   setCompanyRole: row('company admin', 'security.companies.test.ts'), acceptCompanyInvite: row('public', 'security.companies.test.ts'),

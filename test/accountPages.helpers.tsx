@@ -4,6 +4,8 @@ import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, vi } from 'vitest'
 import { newEmail, newAccount, PASSWORD } from './accounts.helpers'
+import { putDay } from './birthDate.helpers'
+import { enter } from './typedText.helpers'
 import { Browser } from './http' // before anything from src, see the trap in its file
 import AccountLayout from '../src/app/(frontend)/account/layout'
 import StudentLayout from '../src/app/(frontend)/account/(student)/layout'
@@ -110,19 +112,23 @@ export const openWindow = async () => {
   const assign = vi.fn()
   window.location.assign = assign
   Object.assign(window, { confirm: () => true })
-  for (const name of ['window', 'document', 'HTMLElement', 'HTMLIFrameElement', 'Node', 'FormData'] as const) vi.stubGlobal(name, name === 'window' ? window : window[name])
+  for (const name of ['window', 'document', 'location', 'sessionStorage', 'localStorage', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLFormElement', 'HTMLIFrameElement', 'Node', 'FormData'] as const) vi.stubGlobal(name, name === 'window' ? window : window[name])
   const { createRoot } = await import('react-dom/client')
   let root: ReturnType<typeof createRoot> | undefined
   let browser = new Browser()
   const sent: string[] = []
+  const bodies: Record<string, unknown>[] = [] // of the calls in `sent`
+  const instead = new Map<RegExp, (path: string) => Promise<Response>>()
   const answers: (((path: string) => Promise<Response>) | undefined)[] = [] // undefined: the real one
-  vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string; headers?: Record<string, string> }) => {
+  vi.stubGlobal('fetch', async (url: string, init: { method: string; body: string; headers?: Record<string, string> } = { method: 'GET', body: undefined as never }) => {
     // A page of ours, with the status Next gives it.
     if (!url.startsWith('/api/')) {
       const seen = await ask(browser, url).catch(() => ({ status: 500, redirect: undefined }))
       return Object.defineProperty(new Response(null, { status: seen.redirect ? 200 : seen.status }), 'redirected', { value: Boolean(seen.redirect) })
     }
     sent.push(`${init.method} ${url.slice(4)}`)
+    bodies.push(typeof init.body === 'string' ? JSON.parse(init.body) : {})
+    for (const [path, answer] of instead) if (path.test(url)) return answer(url)
     return answers.shift()?.(url) ?? browser.fetch(init.method, url.slice(4), init.body, init.headers)
   })
   const $ = <T extends HTMLElement = HTMLElement>(selector: string, at = 0): T => {
@@ -135,39 +141,78 @@ export const openWindow = async () => {
     if (!found) throw new Error(`no button "${name}": ${window.document.body.textContent}`)
     return found as unknown as HTMLButtonElement
   }
+  // One page after another in the same tab. The modules are not loaded again, as a real browser would (typedText.helpers.tsx does).
+  const show = async (address: string, make: () => Promise<ReactNode>) => {
+    if (root) window.dispatchEvent(new window.Event('pagehide'))
+    root?.unmount()
+    root = undefined
+    const page = await make()
+    window.happyDOM.setURL(`http://localhost:3000${address}`)
+    assign.mockClear()
+    sent.length = bodies.length = 0
+    instead.clear()
+    window.document.body.innerHTML = '<div></div>'
+    root = createRoot($('div'))
+    root.render(page)
+    await vi.waitFor(() => $('h1'))
+    await new Promise((r) => setTimeout(r)) // React runs the effects (the warning on leaving) just after it draws
+  }
   return {
     window,
     assign,
     sent,
+    bodies,
     $,
     button,
     // The next calls get these answers in place of the real ones.
     answerWith: (...next: typeof answers) => void answers.push(...next),
     text: () => window.document.body.textContent,
+    // Calls to these addresses get this answer until the next page, whatever else the page asks for.
+    answerAt: (path: RegExp, answer: (path: string) => Promise<Response>) => void instead.set(path, answer),
     open: async (as: Browser, address: string) => {
       browser = as
+      await show(address, async () => {
+        const seen = await ask(as, address)
+        if (!seen.page) throw new Error(`${address}: ${seen.status} ${seen.redirect ?? ''}`)
+        return seen.page
+      })
+    },
+    // A page that is not one of the account pages, such as a staff screen.
+    show: async (as: Browser, address: string, make: () => Promise<ReactNode>) => {
+      browser = as
+      await show(address, make)
+    },
+    asks: () => {
+      const event = new window.Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    },
+    // What the browser keeps, also what is written while the page goes away.
+    stored: () => {
+      window.dispatchEvent(new window.Event('pagehide'))
+      return JSON.stringify([window.sessionStorage, window.localStorage].map((s) => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i)!))))
+    },
+    // Something that is not a page of ours, such as a part of a staff screen. Its calls go out as this person.
+    showPart: async (as: Browser, node: ReactNode) => {
+      browser = as
       root?.unmount()
-      const seen = await ask(as, address)
-      if (!seen.page) throw new Error(`${address}: ${seen.status} ${seen.redirect ?? ''}`)
-      window.happyDOM.setURL(`http://localhost:3000${address}`)
-      assign.mockClear()
       sent.length = 0
       window.document.body.innerHTML = '<div></div>'
       root = createRoot($('div'))
-      root.render(seen.page)
-      await vi.waitFor(() => $('h1'))
-      await new Promise((r) => setTimeout(r)) // React runs the effects (the warning on leaving) just after it draws
+      root.render(node)
+      await new Promise((r) => setTimeout(r, 20))
     },
     // The page read again in place, as `router.refresh()` does.
     redraw: async (address: string) => {
-      root!.render((await ask(browser, address)).page)
+      const here = root
+      const { page } = await ask(browser, address)
+      if (here && here === root) here.render(page) // or the test has gone on to the next page
       await new Promise((r) => setTimeout(r, 50))
     },
     fill: (values: Record<string, string | boolean>, form = '') => {
       for (const [name, value] of Object.entries(values)) {
-        const field = $<HTMLInputElement>(`${form} [name="${name}"]`)
-        if (typeof value === 'boolean') field.checked = value
-        else field.value = value
+        if (name === 'dateOfBirth') putDay($('form'), value as string) // three boxes (B1)
+        else enter(window, $<HTMLInputElement>(`${form} [name="${name}"]`), value)
       }
     },
     press: (name: string) => button(name).click(),
@@ -179,6 +224,7 @@ export const openWindow = async () => {
     says: (what: string | RegExp) => vi.waitFor(() => expect(window.document.body.textContent).toMatch(what), 10_000),
     close: async () => {
       root?.unmount()
+      root = undefined
       await window.happyDOM.close()
       vi.unstubAllGlobals()
     },

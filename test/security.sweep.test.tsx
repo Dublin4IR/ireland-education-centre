@@ -315,8 +315,9 @@ describe('every endpoint that needs a login refuses a visitor', () => {
   })
 
   it('a student is refused the staff endpoints, with 403', async () => {
-    const staffOnly = protectedOps.filter(([, p]) => /^\/(leads|users|stopped-runs|consultation-slots\/(open|withdraw|book-for|cancel-for|reassign)|messages\/reply)/.test(p))
+    const staffOnly = protectedOps.filter(([, p]) => /^\/(leads|users|stopped-runs|consultation-slots\/(open|withdraw|book-for|cancel-for|reassign)|messages\/reply|applications\/\{id\}\/birth-date)/.test(p))
     expect(staffOnly.length, 'the filter must find the staff endpoints').toBeGreaterThan(5)
+    expect(staffOnly.map(([, p]) => p)).toContain('/applications/{id}/birth-date')
     for (const [method, path] of staffOnly) {
       const res = await caller.student.send(method, path.replace(/\{\w+\}/g, crypto.randomUUID()), method === 'GET' ? undefined : {})
       expect([method, path, res.status]).toEqual([method, path, 403])

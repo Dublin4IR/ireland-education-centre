@@ -1,0 +1,97 @@
+import type { Payload } from 'payload'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { staffBrowser } from './applications.helpers'
+import { makeRow, op, publish } from './facts.helpers'
+import { payloadInstance } from './helpers'
+
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+
+// The extra statements of the content checks (src/facts/college.ts, refuseDelete.ts), found by their words, and the pages each reads
+// among 4,000 courses, 40 campuses and 8,000 intakes, all with a version.
+// Not named 'perf', as the rows of perf.facts.test.ts are: the planner would remember that name and lay out the rows there another way.
+let payload: Payload
+let editor: Awaited<ReturnType<typeof staffBrowser>>
+let intake: Record<string, unknown> & { id: string }
+beforeAll(async () => {
+  payload = await payloadInstance()
+  payload.logger.level = 'silent'
+  const sql = (text: string) => payload.db.pool.query(text)
+  await sql('TRUNCATE partners CASCADE')
+  await sql(`
+    INSERT INTO partners (name, slug, _status) SELECT 'checks', 'checks-' || g, 'published' FROM generate_series(1, 40) g;
+    INSERT INTO _partners_v (parent_id, version_name, version__status, latest) SELECT id, name, 'published', true FROM partners;
+    INSERT INTO campuses (partner_id, name, _status) SELECT id, 'checks', 'published' FROM partners;
+    INSERT INTO _campuses_v (parent_id, version_partner_id, version_name, version__status, latest) SELECT id, partner_id, name, 'published', true FROM campuses;
+    INSERT INTO courses (partner_id, title, slug, _status) SELECT p.id, 'checks', 'checks-' || g, 'published' FROM partners p, generate_series(1, 100) g;
+    INSERT INTO _courses_v (parent_id, version_partner_id, version_title, version_slug, version__status, latest) SELECT id, partner_id, title, slug, 'published', true FROM courses;
+    INSERT INTO offerings (course_id, campus_id, intake_month, intake_year, _status) SELECT c.id, k.id, m, 2027, 'published' FROM courses c JOIN campuses k USING (partner_id), (VALUES (1), (9)) v(m);
+    INSERT INTO _offerings_v (parent_id, version_course_id, version_campus_id, version_intake_month, version_intake_year, version__status, latest) SELECT id, course_id, campus_id, intake_month, intake_year, 'published', true FROM offerings;`)
+  editor = await staffBrowser(payload, 'editor')
+  intake = (await publish(payload, 'offerings')) as typeof intake
+})
+beforeEach(async () => {
+  await payload.db.pool.query('VACUUM ANALYZE partners, campuses, courses, offerings, _campuses_v, _courses_v, _offerings_v, _partners_v')
+})
+afterAll(async () => {
+  await payload.db.pool.query('TRUNCATE partners CASCADE')
+  await payload.db.pool.query('VACUUM (FULL, ANALYZE) partners, campuses, courses, offerings, _partners_v, _campuses_v, _courses_v, _offerings_v, media')
+  await payload.destroy()
+})
+
+type Sql = { text: string; values: unknown[] }
+const sentBy = async (run: () => Promise<unknown>) => {
+  const { prototype } = (payload.db.pool as unknown as { Client: { prototype: { query: (...args: unknown[]) => unknown } } }).Client
+  const real = prototype.query
+  const all: Sql[] = []
+  prototype.query = function (...args) {
+    const [q, values] = args as [Sql | string, unknown[]]
+    all.push(typeof q === 'string' ? { text: q, values } : { text: q.text, values: q.values ?? values })
+    return real.apply(this, args)
+  }
+  try {
+    await run()
+  } finally {
+    prototype.query = real
+  }
+  return all
+}
+const pages = async (all: Sql[]) => {
+  let sum = 0
+  for (const { text, values } of all) {
+    const plan = (await payload.db.pool.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, values)).rows[0]['QUERY PLAN'][0].Plan
+    sum += plan['Shared Hit Blocks'] + plan['Shared Read Blocks']
+  }
+  return sum
+}
+const OURS = /FOR SHARE|AS mixed|AS value|IS DISTINCT FROM/
+
+it.each([
+  ['an intake', 3, 60, () => editor.send('PATCH', `/offerings/${intake.id}`, { feeNonEuCents: 5 })],
+  ['a course', 2, 25, () => editor.send('PATCH', `/courses/${intake.course}`, { subject: 'x' })],
+  ['a campus', 2, 25, () => editor.send('PATCH', `/campuses/${intake.campus}`, { city: 'x' })],
+])('saving %s adds %i statements that read at most %i pages', async (_, count, budget, save) => {
+  let status = 0
+  const ours = (await sentBy(async () => (status = (await save()).status))).filter(({ text }) => OURS.test(text))
+  expect(status).toBe(200)
+  expect(ours.length).toBe(count)
+  expect(await pages(ours)).toBeLessThanOrEqual(budget)
+})
+
+it('a choice list of 20 courses reads the names of their colleges in one go', async () => {
+  let rows: { label: string }[] = []
+  const all = await sentBy(async () => (rows = (await editor.send('GET', '/courses?depth=0&draft=true&limit=20&select[label]=true')).body.docs))
+  expect(rows).toHaveLength(20)
+  for (const { label } of rows) expect(label).toContain(', ')
+  expect(all.filter(({ text }) => /from "_partners_v"/i.test(text)).length).toBe(1)
+})
+
+it('refusing to delete a picture in use, and letting an unused one go, reads at most 30 pages', async () => {
+  const media = async () => (await payload.db.pool.query("INSERT INTO media (alt, filename) VALUES ('x', gen_random_uuid()) RETURNING id")).rows[0].id as string
+  const used = await media()
+  await op(payload, 'create', 'partners', { ...(await makeRow(payload, 'partners')), logo: used }, { draft: true })
+  const all = await sentBy(async () => expect(op(payload, 'delete', 'media', {}, { id: await media() })).resolves.toBeTruthy())
+  const checks = all.filter(({ text }) => /^select/i.test(text) && /partners/.test(text) && /logo/.test(text))
+  expect(checks.length).toBe(2) // the rows, then the newest versions
+  expect(await pages(checks)).toBeLessThanOrEqual(30)
+  await expect(op(payload, 'delete', 'media', {}, { id: used })).rejects.toThrow(/Still used/)
+})

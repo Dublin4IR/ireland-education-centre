@@ -47,7 +47,7 @@ const FIELDS: Record<string, Record<string, Rule>> = {
   applications: {
     status: { update: ['admin', 'adviser'], positive: true }, loadedStatus: virtual, statusNote: virtual, student: none, offering: none, studentName: none,
     studentEmail: none, partnerName: none, courseTitle: none, campusName: none, intakeMonth: none, intakeYear: none, answers: none, submittedAt: none,
-    closedAt: none, outcome: none, papersDeletedAt: none, history: virtual, createdAt: none, updatedAt: stamped,
+    closedAt: none, outcome: none, papersDeletedAt: none, history: virtual, label: virtual, createdAt: none, updatedAt: stamped,
   },
   'application-events': { application: none, fromStatus: none, toStatus: none, byUser: none, byName: virtual, byAccount: none, note: none, updatedAt: none, createdAt: none },
   'student-documents': {

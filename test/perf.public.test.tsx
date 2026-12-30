@@ -49,10 +49,10 @@ const COURSE = uid()
 const SEED = `
   INSERT INTO partners (id, name, slug, _status) SELECT CASE WHEN g = 1 THEN '${BIG}'::uuid ELSE gen_random_uuid() END, 'perf university ' || g, 'perf-' || g, 'published' FROM generate_series(1, 51) g;
   INSERT INTO campuses (id, partner_id, name, _status) SELECT CASE WHEN p.slug = 'perf-1' THEN '${CAMPUS}'::uuid ELSE gen_random_uuid() END, p.id, 'perf', 'published' FROM partners p WHERE p.slug LIKE 'perf-%';
-  INSERT INTO courses (id, partner_id, title, slug, level, subject, _status, review_due)
+  INSERT INTO courses (id, partner_id, title, slug, level, subject, official_url, _status, review_due)
     SELECT CASE WHEN p.slug = 'perf-1' AND g = 1 THEN '${COURSE}'::uuid ELSE gen_random_uuid() END, p.id,
       'Perf course ' || g || CASE WHEN g % 40 = 0 THEN ' paramedic' ELSE '' END, 'perf-' || g,
-      (ARRAY['bachelor', 'master', 'diploma', 'short'])[1 + g % 4]::enum_courses_level, 'Subject ' || (g % 30), 'published', now() + interval '1 year'
+      (ARRAY['bachelor', 'master', 'diploma', 'short'])[1 + g % 4]::enum_courses_level, 'Subject ' || (g % 30), 'https://x.test.invalid/c', 'published', now() + interval '1 year'
     FROM partners p, generate_series(1, 1000) g WHERE p.slug = 'perf-1' OR (p.slug LIKE 'perf-%' AND g <= 100);
   INSERT INTO offerings (course_id, campus_id, intake_month, intake_year, _status)
     SELECT c.id, ca.id, m, 2027, 'published' FROM courses c JOIN campuses ca ON ca.partner_id = c.partner_id, (VALUES (1), (9)) v(m) WHERE c.slug LIKE 'perf-%';

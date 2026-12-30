@@ -135,7 +135,7 @@ describe('C1 a code works once', () => {
     const browser = await session(email)
     const { body } = await enter(browser, wrongCode())
     expect(body).toEqual({ ok: false, message: expect.any(String) })
-    expect(body.message).not.toMatch(/next code/i)
+    expect(body.message, 'not the words of a used code').not.toMatch(/used/i)
     expect(await enter(browser, code())).toEqual(OK)
   })
 
@@ -325,4 +325,66 @@ it("C3 the person's own limit stays: 5 wrong codes from anywhere, then 10 minute
   expect(minutes).toBeLessThanOrEqual(10)
   await endLock(email)
   expect(await enter(browser, code()), 'the right code, refused by the lock, was not used up').toEqual(OK)
+})
+
+// The words of a refusal (L4). Payload speaks the language of the browser when it has it; ours are the same for everybody.
+describe('L4 what a refused code says', () => {
+  const LANGUAGES: Record<string, string>[] = [{}, ...['de-DE,de;q=0.9', 'bn', 'ar'].map((l) => ({ 'accept-language': l }))]
+  const explains = (message: string | undefined, label: string) => {
+    expect(message, label).toMatch(/wait for the next code/i)
+    expect(message, label).toMatch(/phone/i)
+    expect(message, label).toMatch(/\btime\b|clock/i)
+    expect(message, label).toMatch(/automatic|by itself/i)
+    expect(message, label).toMatch(/ask an(other)? admin/i)
+    expect(message, label).not.toMatch(/rescan/i)
+  }
+
+  it('a wrong one at the sign-in: the next code, the time of the phone, an Admin; nothing about scanning', async () => {
+    const { email } = await enrolled(payload)
+    const browser = await session(email)
+    for (const headers of LANGUAGES) {
+      const { status, body } = await enter(browser, wrongCode(), { headers })
+      expect([status, body.ok]).toEqual([200, false])
+      explains(body.message, JSON.stringify(headers))
+      expect(body.message).not.toMatch(/scan|QR/i)
+    }
+  })
+
+  it('a wrong one at the setup: the same facts', async () => {
+    const browser = await session((await newStaff(payload, 'editor')).email)
+    for (const headers of LANGUAGES) {
+      const { status, body } = await enter(browser, wrongCode(), { ...SETUP, headers })
+      expect([status, body.ok]).toEqual([200, false])
+      explains(body.message, JSON.stringify(headers))
+    }
+  })
+
+  it('the lock after 5 wrong ones: 10 minutes, the button of another Admin, and that the password is refused too', async () => {
+    const { email } = await enrolled(payload)
+    const browser = await session(email)
+    for (let i = 0; i < 5; i++) await enter(browser, wrongCode())
+    for (const headers of LANGUAGES) {
+      for (const token of [wrongCode(), code()]) {
+        const { status, body } = await enter(browser, token, { headers })
+        expect([status, body.ok]).toEqual([200, false])
+        expect(body.message).toMatch(/locked/i)
+        expect(body.message).toMatch(/10 minutes/i)
+        expect(body.message).toMatch(/another admin/i)
+        expect(body.message).toContain('Force Unlock')
+        expect(body.message).toMatch(/password/i)
+      }
+    }
+  })
+
+  it.each(['users', 'accounts'] as const)('the login of %s says nothing of a lock: word for word what it says to a wrong password', async (slug) => {
+    const { id, email } = slug === 'users' ? await enrolled(payload) : await newAccount(payload)
+    const before = await signIn({ slug, email }, WRONG)
+    if (slug === 'users') {
+      const browser = await session(email)
+      for (let i = 0; i < 6; i++) await enter(browser, wrongCode())
+    } else await q(`UPDATE accounts SET login_attempts = 20, lock_until = now() + interval '10 minutes' WHERE id = $1`, [id])
+    const locked = await signIn({ slug, email })
+    expect([locked.status, locked.json]).toEqual([401, before.json])
+    expect(locked.json).toEqual({ errors: [{ message: 'The email or password provided is incorrect.' }] })
+  })
 })

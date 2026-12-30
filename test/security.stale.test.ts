@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import type { Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { newAccount } from './accounts.helpers'
+import { staffBrowser } from './applications.helpers'
+import { correct, corrections, dayOf } from './birthDate.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser, code, PASSWORD, SECRET } from './http'
 import { during, watchHash } from './signIn.helpers'
@@ -327,6 +329,34 @@ describe('accounts: email change and profile', () => {
     })
     expect((await b.send('PATCH', `/accounts/${p.id.toUpperCase()}`, { name: 'Renamed' })).status).toBe(200)
     expect(await stored('accounts', p.id)).toMatchObject({ phone: '1', country: 'Nepal', name: 'Renamed' })
+  })
+})
+
+describe('accounts: a date of birth that an Admin corrected meanwhile (B6)', () => {
+  let admin: Awaited<ReturnType<typeof staffBrowser>>
+  beforeAll(async () => {
+    admin = await staffBrowser(payload, 'admin')
+  })
+  it.each(['login', 'refresh', 'logout', 'profile save', 'bulk profile save', 'new password', 'reset password'])('a %s that began before it leaves the new date, and still works', async (what) => {
+    const p = await newPerson('accounts')
+    const b = await p.signedIn()
+    const [{ id: application }] = await q(
+      `INSERT INTO applications (status, student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at)
+       SELECT 'sent_to_iec', id, name, email, 'P', 'C', 'C', 9, 2028, now() FROM accounts WHERE id = $1 RETURNING id`, [p.id])
+    const old = '2000-01-31T00:00:00.000Z' // a page that sends the old date along changes nothing by it
+    const requests: Record<string, () => Promise<unknown>> = {
+      login: async () => expect((await p.login()).status).toBe(200),
+      refresh: async () => expect((await refresh('accounts', b)).status).toBe(200),
+      logout: async () => expect((await logout('accounts', b)).status).toBe(200),
+      'profile save': async () => expect((await b.send('PATCH', `/accounts/${p.id}`, { phone: '1', dateOfBirth: old })).status).toBe(200),
+      'bulk profile save': async () => expect((await b.send('PATCH', `/accounts?where[id][equals]=${p.id}`, { phone: '1', dateOfBirth: old })).status).toBe(200),
+      'new password': async () => expect((await b.send('POST', '/accounts/change-password', { currentPassword: PASSWORD, newPassword: NEW_PASSWORD })).status).toBe(200),
+      'reset password': p.reset,
+    }
+    await interrupted(requests[what], { at: wholeRow, run: async () => expect((await correct(admin, application, '2000-01-31', '2000-01-13')).status).toBe(200) })
+    expect(await dayOf(payload, p.id)).toBe('2000-01-13')
+    expect(await corrections(payload, application)).toHaveLength(1)
+    if (what.includes('save')) expect((await stored('accounts', p.id)).phone).toBe('1')
   })
 })
 

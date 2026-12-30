@@ -42,12 +42,12 @@ describe('/go/<slug>', () => {
     expect(Object.keys(get.responses)).toEqual(['302'])
   })
 
-  it('forwards to the stored address with the tag and counts one click for the page, with no cookie', async () => {
+  it('forwards to the address of the course with the tag and counts one click for the page, with no cookie', async () => {
     const l = await link({ course: s.ids.course, partner: s.ids.partner })
     const from = `/courses/s-${s.live.partner}/s-${s.live.course}`
     const res = await visit(`/go/${l.slug}?from=${from}`)
     expect(res.status).toBe(302)
-    expect(res.location).toBe('https://uni.test.invalid/course?id=7&utm_source=iec&utm_medium=web')
+    expect(res.location).toBe('https://uni.test.invalid/course?utm_source=iec&utm_medium=web') // the address on the course, not the link's own copy (S2)
     expect(res.cookie).toBeNull()
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(await clicks(l.id)).toEqual([{ page_path: from, count: 1 }])
@@ -149,7 +149,7 @@ describe('/go/<slug>', () => {
   })
 
   it('goes nowhere once the course or partner behind it has left the public site', async () => {
-    const course = await publish(payload, 'courses', { partner: s.ids.partner, slug: `gone-${word()}` })
+    const course = await publish(payload, 'courses', { partner: s.ids.partner, slug: `gone-${word()}`, officialUrl: 'https://uni.test.invalid/now' })
     const l = await link({ course: course.id })
     expect((await visit(`/go/${l.slug}`)).location).toContain('uni.test.invalid')
     await op(payload, 'update', 'courses', { archivedAt: '2026-12-05T12:00:00.000Z', _status: 'published' }, { id: course.id })

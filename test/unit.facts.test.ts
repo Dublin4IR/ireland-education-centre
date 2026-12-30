@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isDate } from '../src/facts/dates'
 import { httpsUrl, notInFuture, reviewDueFrom, slugText, wholeCents, wholeNumber } from '../src/facts/fields'
 
 const ok = (validate: unknown, value: unknown, required = true) =>
@@ -24,6 +25,11 @@ it('a checked date may be today in Dublin, never later', () => {
   expect(ok(notInFuture, '2026-07-15T12:00:00.000Z')).toBe(true)
   expect(ok(notInFuture, '2026-07-16T12:00:00.000Z')).toBe(false)
   for (const bad of [null, undefined, '', 'nonsense']) expect(ok(notInFuture, bad)).toBe(false)
+})
+
+it('a date is a text or a moment that can be read as one, and nothing else', () => {
+  for (const good of ['2027-06-25T12:00:00.000Z', '2027-06-25', new Date()]) expect(isDate(good), String(good)).toBe(true)
+  for (const bad of ['', 'x', { typed: 'x' }, { typed: '25 Jun 2027' }, new Date('x'), null, undefined, true, 1, ['2027-06-25']]) expect(isDate(bad), JSON.stringify(bad)).toBe(false)
 })
 
 it('links must be https', () => {

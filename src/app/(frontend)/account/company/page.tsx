@@ -1,4 +1,5 @@
 import { membershipsOf, quotesOf } from '../../../../companies/data'
+import { loginOf } from '../../../../typed'
 import { ForStudent } from '../_lib/Form'
 import { SignOut } from '../_lib/forms'
 import { Typed } from '../_lib/parts'
@@ -17,7 +18,7 @@ export default async function CompanyHome() {
   const quotes = await Promise.all(companies.map((c) => (c.role === 'company_admin' ? quotesOf(db, c.company) : [])))
   return (
     <>
-      <ForStudent id={user.id} />
+      <ForStudent id={user.id} login={loginOf(user)} />
       <h1>{t.home.title}</h1>
       {companies.length ? null : <p>{t.home.none}</p>}
       {companies.map((c, i) => (

@@ -27,3 +27,17 @@ it.each(['//evil.example/', '///evil.example/', '/\\evil.example/', '/\\/evil.ex
 it.each(['/', '/pages/privacy', '/courses/a%20b/c', '/search', '/admin'])('lets %s through', (path) => {
   expect(proxy(new NextRequest(`http://localhost${path}`)).status).toBe(200)
 })
+// L3: the page asked for comes from an address anyone can write. Whatever is kept or passed on of it here, never another site.
+it.each(['https://evil.example', '//evil.example', '/\\evil.example', 'javascript:alert(1)//evil.example', '/admin/..//evil.example'])('takes nothing over from redirect=%s', (to) => {
+  for (const name of ['redirect', 'back']) {
+    for (const page of ['/admin/login', '/admin/verify-totp', '/admin/setup-totp', '/admin/logout']) {
+      for (const text of [to, encodeURIComponent(to)]) {
+        const res = proxy(new NextRequest(`http://localhost${page}?${name}=${encodeURIComponent(text)}`))
+        for (const [header, value] of res.headers) {
+          // Next's own copy of the address or of the request's headers is not something a browser follows.
+          if (header === 'location' || header === 'set-cookie' || header === 'refresh') expect(decodeURIComponent(decodeURIComponent(value)), `${page} ${header}`).not.toContain('evil.example')
+        }
+      }
+    }
+  }
+})

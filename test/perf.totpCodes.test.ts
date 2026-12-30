@@ -1,5 +1,6 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { staffBrowser } from './applications.helpers'
 import { statements } from './connections.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { code, SECRET } from './http'
@@ -78,4 +79,31 @@ it('a right code, a wrong one, a refused one, a setup, and any request with the 
   }
   expect([seen.right.ok, seen.setup.ok, seen.wrong.ok, seen.me.status, seen.refresh.status]).toEqual([true, true, false, 200, 200])
   expect(seen.refused.status, 'over the limit').toBe(429)
+})
+
+// L6: the tries of one person are found by an index among 100,000 counters, not by reading them all. What an unlock, a reset and a new
+// password read more than with an empty table is counted, so other costs of the three do not matter.
+it('clearing the tries of one person among 100,000 counters reads few pages', async () => {
+  const boss = await staffBrowser(payload, 'admin')
+  const ways = {
+    unlock: ({ email }: { email: string }) => boss.send('POST', '/users/unlock', { email }),
+    reset: ({ id }: { id: string }) => boss.send('POST', `/users/${id}/reset-2fa`),
+    password: ({ id }: { id: string }) => boss.send('PATCH', `/users/${id}`, { password: 'another-fake-password-2' }),
+  }
+  const round = async () => {
+    const pages: Record<string, number> = {}
+    for (const [name, run] of Object.entries(ways)) {
+      const p = await enrolled(payload)
+      const seen = await measure(() => run(p) as Promise<{ status: number; body: { ok?: boolean } }>)
+      expect(seen.status, name).toBe(200)
+      pages[name] = seen.pages
+    }
+    return pages
+  }
+  await round() // the first of all may do more
+  const small = await round()
+  await q(`INSERT INTO form_rate SELECT 'perf-' || md5('b' || g::text) || md5(g::text), date_trunc('hour', now()), 1 FROM generate_series(1, 100000) g`)
+  await q('VACUUM ANALYZE form_rate')
+  const large = await round()
+  for (const name of Object.keys(ways)) expect(large[name] - small[name], `${name}: ${JSON.stringify({ small, large })}`).toBeLessThanOrEqual(40)
 })

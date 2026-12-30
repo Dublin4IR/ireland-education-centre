@@ -85,6 +85,13 @@ describe('unique rules and checks', () => {
       await expect(op(payload, 'create', 'offerings', { ...row, ...bad, _status: 'published' })).rejects.toThrow(/invalid/i)
     },
   )
+  it('a fee stays whole cents in the API, and a value no number can be read from is refused in a draft too', async () => {
+    const o = await publish(payload, 'offerings')
+    for (const feeNonEuCents of [{ typed: '12,50' }, ['12,50'], { value: 5 }])
+      await expect(op(payload, 'update', 'offerings', { feeNonEuCents }, { id: o.id, draft: true }), JSON.stringify(feeNonEuCents)).rejects.toThrow(/invalid/i)
+    expect((await op(payload, 'update', 'offerings', { feeEuCents: 1250050 }, { id: o.id })).feeEuCents).toBe(1250050)
+    expect(await live('offerings', o.id)).toMatchObject({ fee_non_eu_cents: '1250000', fee_eu_cents: '1250050' })
+  })
   it('the database itself refuses a wrong intake', async () => {
     for (const [col, value, name] of [['intake_month', 13, 'month'], ['intake_year', 2025, 'year']])
       await expect(payload.db.pool.query(`INSERT INTO offerings (${col}) VALUES (${value})`)).rejects.toThrow(`offerings_intake_${name}_check`)

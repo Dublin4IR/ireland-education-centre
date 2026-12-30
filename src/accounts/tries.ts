@@ -1,11 +1,11 @@
 import { pbkdf2 } from 'node:crypto'
 import { promisify } from 'node:util'
 import { sql } from '@payloadcms/db-postgres'
-import { APIError, AuthenticationError, LockedAuth, UnverifiedEmail, type CollectionAfterErrorHook, type CollectionAfterLoginHook, type CollectionBeforeOperationHook, type Payload, type PayloadRequest } from 'payload'
+import { APIError, AuthenticationError, LockedAuth, UnverifiedEmail, type CollectionAfterErrorHook, type CollectionAfterLoginHook, type CollectionAfterOperationHook, type CollectionBeforeOperationHook, type Payload, type PayloadRequest } from 'payload'
 // Payload does not export its reader of stored hashes, and there are three formats of them. After an upgrade that moves the
 // file, the type check fails here.
 import { authenticateLocalStrategy } from '../../node_modules/payload/dist/auth/strategies/local/authenticate.js'
-import { countSignIn, TOO_MANY } from '../db/formRate'
+import { clearSignIns, countSignIn, TOO_MANY } from '../db/formRate'
 import { currentTx, requireTx } from '../db/tables'
 import { siteUrl } from '../siteUrl'
 import { cleanEmail } from './rules'
@@ -50,7 +50,7 @@ export const countVisitor: CollectionBeforeOperationHook = async (hook) => {
   const { collection, context, req } = hook
   const login = loginTry(hook)
   if (!login || !fromRoute(collection, req) || (await currentTx(req))) return
-  const giveBack = await countSignIn(req, `${collection.slug} ${login.email}`)
+  const giveBack = await countSignIn(req, passwordsOf(collection.slug as Login, login.email))
   if (!giveBack) {
     req.responseHeaders = new Headers([...(req.responseHeaders ?? []), ['Retry-After', '3600']])
     throw new APIError(TOO_MANY, 429)
@@ -61,6 +61,24 @@ export const countVisitor: CollectionBeforeOperationHook = async (hook) => {
 export const giveBackVisit: CollectionAfterLoginHook = async ({ context, req }) => {
   const giveBack = context.giveBackVisit as Awaited<ReturnType<typeof countSignIn>> | undefined
   if (giveBack) await giveBack(await requireTx(req))
+}
+
+// The names under which tries per address are counted.
+const passwordsOf = (login: Login, email: string) => `${login} ${email}`
+export const codesOf = (id: string) => `2-step ${id}`
+// Somebody was let in again: what they used up of their tries counts no more, from any address. In the transaction of the change,
+// after the login row is written: a sign-in locks the two in that order as well.
+export const clearVisits = (db: Parameters<typeof clearSignIns>[0], payload: Payload, login: Login, { id, email }: { id: string; email: unknown }) =>
+  clearSignIns(db, payload, [passwordsOf(login, cleanEmail(email)), ...(login === 'users' ? [codesOf(id)] : [])])
+
+// "Force Unlock". Payload runs this only after it asked who may, found the person and committed.
+export const clearAfterUnlock: CollectionAfterOperationHook = async ({ args, collection, operation, req, result }) => {
+  if (operation !== 'unlock' || !result) return result
+  const email = cleanEmail((args as { data: { email?: unknown } }).data.email)
+  const db = (await currentTx(req)) ?? req.payload.db.drizzle
+  const { rows } = await db.execute<{ id: string }>(sql`SELECT id FROM ${sql.identifier(collection.slug)} WHERE email = ${email}`)
+  if (rows[0]) await clearVisits(db, req.payload, collection.slug as Login, { id: rows[0].id, email })
+  return result
 }
 
 // The 20th try sets the lock before it is checked; a try while locked is not counted (no row comes back) and not compared.

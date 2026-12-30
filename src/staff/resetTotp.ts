@@ -7,7 +7,7 @@ import { requireTx } from '../db/tables'
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
-type Action = 'code' | 'password' | 'email'
+type Action = 'code' | 'password' | 'email' | 'created'
 // In the transaction of the change itself: no log row, no change.
 export const logStaffChange = async (req: PayloadRequest, id: string, actions: Action[]) => {
   const rows = actions.map((action) => sql`(${id}, ${req.user!.id}, ${action})`)
