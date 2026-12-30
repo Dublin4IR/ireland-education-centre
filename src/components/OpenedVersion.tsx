@@ -2,6 +2,7 @@
 
 import { Button, ConfirmationModal, PopupList, toast, useAllFormFields, useConfig, useDocumentInfo, useForm, useModal, useTranslation } from '@payloadcms/ui'
 import { useEffect, useState } from 'react'
+import { KeepUnsaved } from './KeepUnsaved'
 
 // Shows nothing. Keeps in the form which version of the row it holds, for src/saves/openedVersion.ts. The form's own
 // `updatedAt` moves with its other values (a save, "Revert to published", a reload), so the two always belong together.
@@ -27,6 +28,14 @@ export const OpenedVersion = () => {
   }, [data, inForm, setData])
   return null
 }
+
+// For staff the two come with the fields (Users.ts): Payload draws nothing around the form of one's own page, /admin/account.
+export const OnStaffPage = () => (
+  <>
+    <OpenedVersion />
+    <KeepUnsaved />
+  </>
+)
 
 // Payload's own button leaves the page with the `updatedAt` of before, so the person's next save would be refused.
 export const Unpublish = () => {

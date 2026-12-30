@@ -139,6 +139,44 @@ describe('the staff form of a person (P9)', () => {
     }
   })
 
+  // /admin/account, where Payload draws nothing around the fields. Found by the last check of this round: the role came back.
+  it.each([
+    ['role', { role: 'admin' }],
+    ['email', { email: `right-${crypto.randomUUID()}@test.invalid` }],
+    ['name', { name: 'Right Name' }],
+  ])("one's own account page from before an Admin changed the %s is refused too, and what was typed can still be saved", async (_, change) => {
+    const self = await staffBrowser(payload, 'adviser')
+    const page = await openStaffPage(payload, self, 'users', self.id, { account: true })
+    try {
+      expect((await one.send('PATCH', `/users/${self.id}`, change)).status).toBe(200)
+      const before = await rowOf(self.id)
+      await page.type('name', 'Typed Name')
+      await page.save()
+      expect(await rowOf(self.id)).toEqual(before)
+      expect(page.sent.at(-1)?.status).toBe(409)
+      expect(page.words()).toMatch(WORDS[0])
+      expect(page.buttons(/^save$/i)[0].disabled).toBe(false)
+    } finally {
+      await page.close()
+    }
+  })
+
+  it("one's own account page saves twice in a row when nobody changed anything", async () => {
+    const self = await staffBrowser(payload, 'adviser')
+    const page = await openStaffPage(payload, self, 'users', self.id, { account: true })
+    try {
+      for (const name of ['First Name', 'Second Name']) {
+        await page.type('name', name)
+        await page.save()
+        expect((await rowOf(self.id)).name).toBe(name)
+      }
+      expect(page.sent.map((s) => s.status), page.words()).toEqual([200, 200])
+      expect(page.sent[1].body).toMatchObject({ openedVersion: expect.stringContaining('First Name') })
+    } finally {
+      await page.close()
+    }
+  })
+
   // green on the base
   it('a page that is still right saves, also when the person signed in since', async () => {
     const { id, email } = await newStaff(payload, 'sales')

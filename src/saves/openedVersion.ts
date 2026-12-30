@@ -68,13 +68,14 @@ const judgeGlobal: GlobalBeforeOperationHook = async ({ args, global, operation,
 const OPENED = '/components/OpenedVersion#OpenedVersion'
 const KEEP = '/components/KeepUnsaved#KeepUnsaved'
 
-// On the finished config: the check on every judged collection and on the globals, and its half in the browser.
+// On the finished config: the check on every judged collection and on the globals, and its half in the browser. `users` brings
+// that half with its fields (`OnStaffPage`).
 export const judgeSaves = (config: SanitizedConfig) => {
   for (const { admin, hooks, slug } of config.collections) {
     const judged = JUDGED.includes(slug)
     if (judged) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), judge]
     const { components } = admin
-    const edit = { ...components?.edit, beforeDocumentControls: judged ? [OPENED, KEEP] : [KEEP], ...(judged && { Status: '/components/OpenedVersion#Status', UnpublishButton: '/components/OpenedVersion#Unpublish' }) }
+    const edit = { ...components?.edit, beforeDocumentControls: slug === 'users' ? [] : judged ? [OPENED, KEEP] : [KEEP], ...(judged && { Status: '/components/OpenedVersion#Status', UnpublishButton: '/components/OpenedVersion#Unpublish' }) }
     admin.components = { ...components, edit }
   }
   for (const { admin, hooks } of config.globals) {

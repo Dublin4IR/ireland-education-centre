@@ -1,12 +1,13 @@
+import { OnStaffPage as OnStaffPage_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
 import { CurrentPassword as CurrentPassword_c6933c79b78c12b93f61e9e9edd5f3be } from '../../../components/CurrentPassword'
 import { ForgetPassword as ForgetPassword_6dd544ebc44094d213b3ceca618c226e } from '../../../components/ForgetPassword'
 import { DateBox as DateBox_d5d282bc71889695eea12f2249dd7532 } from '../../../components/DateBox'
 import { ResetTotpButton as ResetTotpButton_7dd8227b32b66c7f94c077a4aa0efa97 } from '../../../components/ResetTotpButton'
 import { TOTPField as TOTPField_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
-import { OpenedVersion as OpenedVersion_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
-import { KeepUnsaved as KeepUnsaved_ed77f97da980acddcb1a19c69dfbda24 } from '../../../components/KeepUnsaved'
 import { Status as Status_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
 import { Unpublish as Unpublish_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
+import { KeepUnsaved as KeepUnsaved_ed77f97da980acddcb1a19c69dfbda24 } from '../../../components/KeepUnsaved'
+import { OpenedVersion as OpenedVersion_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
 import { EuroCell as EuroCell_e31a6beb9a3007073065e78e4f9d5e3f } from '../../../components/EuroBox'
 import { EuroBox as EuroBox_e31a6beb9a3007073065e78e4f9d5e3f } from '../../../components/EuroBox'
 import { EuroDiff as EuroDiff_e31a6beb9a3007073065e78e4f9d5e3f } from '../../../components/EuroBox'
@@ -62,15 +63,16 @@ import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } f
 
 /** @type import('payload').ImportMap */
 export const importMap = {
+  "/components/OpenedVersion#OnStaffPage": OnStaffPage_93884133957056d626f590703b9fb433,
   "/components/CurrentPassword#CurrentPassword": CurrentPassword_c6933c79b78c12b93f61e9e9edd5f3be,
   "/components/ForgetPassword#ForgetPassword": ForgetPassword_6dd544ebc44094d213b3ceca618c226e,
   "/components/DateBox#DateBox": DateBox_d5d282bc71889695eea12f2249dd7532,
   "/components/ResetTotpButton#ResetTotpButton": ResetTotpButton_7dd8227b32b66c7f94c077a4aa0efa97,
   "payload-totp/rsc#TOTPField": TOTPField_4eaf6cb33cfb75be01716613e3c9a512,
-  "/components/OpenedVersion#OpenedVersion": OpenedVersion_93884133957056d626f590703b9fb433,
-  "/components/KeepUnsaved#KeepUnsaved": KeepUnsaved_ed77f97da980acddcb1a19c69dfbda24,
   "/components/OpenedVersion#Status": Status_93884133957056d626f590703b9fb433,
   "/components/OpenedVersion#Unpublish": Unpublish_93884133957056d626f590703b9fb433,
+  "/components/KeepUnsaved#KeepUnsaved": KeepUnsaved_ed77f97da980acddcb1a19c69dfbda24,
+  "/components/OpenedVersion#OpenedVersion": OpenedVersion_93884133957056d626f590703b9fb433,
   "/components/EuroBox#EuroCell": EuroCell_e31a6beb9a3007073065e78e4f9d5e3f,
   "/components/EuroBox#EuroBox": EuroBox_e31a6beb9a3007073065e78e4f9d5e3f,
   "/components/EuroBox#EuroDiff": EuroDiff_e31a6beb9a3007073065e78e4f9d5e3f,

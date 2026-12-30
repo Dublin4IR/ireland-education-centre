@@ -21,7 +21,7 @@ type FieldConfig = { name?: string; type: string; admin?: { components?: { Field
 type Any = ComponentType<Record<string, unknown>>
 const ours = import.meta.glob<Record<string, unknown>>('../src/**/*.tsx')
 
-export const openStaffPage = async (payload: Payload, as: Browser & { id: string }, slug: string, id: string, { hasPublishedDoc = false, unpublishedVersionCount = 0 } = {}) => {
+export const openStaffPage = async (payload: Payload, as: Browser & { id: string }, slug: string, id: string, { hasPublishedDoc = false, unpublishedVersionCount = 0, account = false } = {}) => {
   const ui = await import('@payloadcms/ui')
   const { initI18n } = await import('@payloadcms/translations')
   const done = await config
@@ -49,7 +49,8 @@ export const openStaffPage = async (payload: Payload, as: Browser & { id: string
   // Payload's own bar with the state of the row and the buttons, with our parts where the config puts them.
   const slots: Record<string, ReactNode> = {}
   for (const [slot, places] of Object.entries(edit)) {
-    if (places) slots[slot.replace(/^./, (c) => c.toUpperCase())] = await Promise.all((Array.isArray(places) ? places : [places]).map((place, i) => draw(place, `${slot}${i}`)))
+    // `account`: one's own page, /admin/account. Payload draws the fields there and none of these.
+    if (places && !account) slots[slot.replace(/^./, (c) => c.toUpperCase())] = await Promise.all((Array.isArray(places) ? places : [places]).map((place, i) => draw(place, `${slot}${i}`)))
   }
   const parts: ReactNode[] = []
   for (const field of collection.fields as FieldConfig[]) {
@@ -80,6 +81,11 @@ export const openStaffPage = async (payload: Payload, as: Browser & { id: string
 
   const form: { submit?: (options?: object) => Promise<unknown>; dispatchFields?: (action: object) => void } = {}
   const Handle = () => (Object.assign(form, ui.useForm()), null)
+  // As Payload's page does after a save: it keeps the row of the answer.
+  const Saving = (props: Record<string, unknown>) => {
+    const { setData } = ui.useDocumentInfo()
+    return <Form {...props} onSuccess={(json: { doc: Row }) => setData(json.doc)} />
+  }
   const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} }
   const stateOf = (data: Row) => Object.fromEntries(Object.entries(data).map(([key, value]) => [key, { value, initialValue: value, valid: true, passesCondition: true }]))
   const state = stateOf(doc)
@@ -106,14 +112,14 @@ export const openStaffPage = async (payload: Payload, as: Browser & { id: string
                   id={id} collectionSlug={slug} initialData={doc} initialState={state} docPermissions={allowed} hasSavePermission hasPublishPermission hasPublishedDoc={hasPublishedDoc}
                   unpublishedVersionCount={unpublishedVersionCount} versionCount={1} mostRecentVersionIsAutosaved={false} isLocked={false} currentEditor={null} lastUpdateTime={0}
                 >
-                  <Form action={`/api/${slug}/${id}?depth=0`} method="PATCH" initialState={state}>
+                  <Saving action={`/api/${slug}/${id}?depth=0`} method="PATCH" initialState={state}>
                     <Controls
                       apiURL="" BeforeDocumentControls={slots.BeforeDocumentControls} customComponents={slots} data={doc} EditMenuItems={slots.EditMenuItems} disableActions={false} hasPublishPermission hasSavePermission
                       id={id} isEditing permissions={allowed} slug={slug} user={user}
                     />
                     {parts}
                     <Handle />
-                  </Form>
+                  </Saving>
                 </Info>
               </Root>
             </PathParamsContext.Provider>

@@ -35,6 +35,8 @@ export const Users: CollectionConfig = {
   },
   endpoints: [resetTotp, staffForgotPassword],
   fields: [
+    // First, so that it is there as soon as the page is: Payload draws a field only once it comes into sight.
+    { name: 'opened', type: 'ui', admin: { components: { Field: '/components/OpenedVersion#OnStaffPage' }, disableListColumn: true } },
     { name: 'name', type: 'text', required: true },
     // For a new password or email of one's own. guardStaffChange checks it and takes it out: no column, in no answer.
     {
