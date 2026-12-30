@@ -12,7 +12,8 @@ import { text } from './text'
 
 export const pillarPath = (pillar: string) => `/pillars/${pillar}`
 
-export function Shell({ settings, footerPages, children }: { settings: Settings; footerPages: { title: string; slug: string }[]; children: ReactNode }) {
+// `person`: the menu's entries for somebody who is signed in, in place of "Sign in".
+export function Shell({ settings, footerPages, person, children }: { settings: Settings; footerPages: { title: string; slug: string }[]; person?: ReactNode; children: ReactNode }) {
   const { companyName, legalForm, companyNumber, registeredOffice } = settings
   return (
     <>
@@ -37,9 +38,11 @@ export function Shell({ settings, footerPages, children }: { settings: Settings;
                 <li>
                   <a href={PORTAL.book}>{text.bookConsultation}</a>
                 </li>
-                <li>
-                  <a href={PORTAL.signIn}>{text.signIn}</a>
-                </li>
+                {person ?? (
+                  <li>
+                    <a href={PORTAL.signIn}>{text.signIn}</a>
+                  </li>
+                )}
               </>
             ) : null}
           </ul>
@@ -564,7 +567,9 @@ export function LegalView({ page }: { page: PageDoc }) {
 }
 
 export type Hit = { kind: string; title: string; href: string }
-export function SearchView({ q, hits, message }: { q: string; hits: Hit[]; message?: string }) {
+// `closest`: nothing has all the words, and these have the most of them.
+export type Found = { hits: Hit[]; closest: boolean }
+export function SearchView({ q, hits, closest, message }: { q: string; hits: Hit[]; closest?: boolean; message?: string }) {
   return (
     <>
       <h1>{text.search.title}</h1>
@@ -575,6 +580,7 @@ export function SearchView({ q, hits, message }: { q: string; hits: Hit[]; messa
         <button type="submit">{text.search.go}</button>
       </form>
       {message ? <p>{message}</p> : null}
+      {closest ? <p>{text.search.closest}</p> : null}
       {q && !message ? (
         hits.length ? (
           <ul>
@@ -585,7 +591,15 @@ export function SearchView({ q, hits, message }: { q: string; hits: Hit[]; messa
             ))}
           </ul>
         ) : (
-          <p>{text.noResults}</p>
+          <p>
+            {text.noResults} <a href="/courses">{text.allCourses}</a>
+            {PORTAL.open ? (
+              <>
+                {' '}
+                <a href={PORTAL.book}>{text.book}</a>
+              </>
+            ) : null}
+          </p>
         )
       ) : null}
     </>

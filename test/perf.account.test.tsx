@@ -2,6 +2,7 @@ import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { htmlOf, studentBrowser } from './accountPages.helpers'
 import { newStaff, payloadInstance } from './helpers'
+import { Browser } from './http'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
@@ -54,14 +55,14 @@ it('the overview, one application and the messages stay within their budgets', a
     const [{ id: one }] = (await c.query(`SELECT id FROM applications WHERE student_id = $1 AND closed_at IS NULL LIMIT 1`, [student.id])).rows
 
     const caught: { text: string; values?: unknown[] }[] = []
-    const visit = async (path: string) => {
+    const visit = async (path: string, who: Parameters<typeof htmlOf>[0] = student) => {
       caught.length = 0
       const spy = vi.spyOn(proto, 'query').mockImplementation(function (...args: unknown[]) {
         const [q, values] = args as [{ text: string; values?: unknown[] } | string, unknown]
         caught.push({ text: typeof q === 'string' ? q : q.text, values: Array.isArray(values) ? values : typeof q === 'string' ? undefined : q.values })
         return real.apply(c, args)
       })
-      const page = await htmlOf(student, path).finally(() => spy.mockRestore())
+      const page = await htmlOf(who, path).finally(() => spy.mockRestore())
       const each: { pages: number; text: string }[] = []
       for (const { text, values } of caught) {
         expect(text, 'a page only reads').toMatch(/^\s*(select|with)/i)
@@ -77,11 +78,11 @@ it('the overview, one application and the messages stay within their budgets', a
       [`/account/applications/${one}`, 200, 6, /Steps(.*<time){8}/s],
       ['/account/messages', 60, 3, /Older messages/],
     ]
-    // The student layout asks who is here too (the sign-in check, once more here; once in real life: React's `cache` keeps
-    // it for the request), so each count below has one more than the page itself needs.
+    // The menu asks who is here too (the sign-in check, once more here; once in real life: React's `cache` keeps it for the
+    // request), so each count below has one more than the page itself needs.
     // The menu and footer: the site's version twice (once in real life: React keeps it for the request), the settings
     // and the list of legal pages (both from the site's cache in real life). Counted apart from what each page asks.
-    const shell = await visit('/account/forgot-password')
+    const shell = await visit('/account/forgot-password', new Browser())
     expect(shell.each.length, JSON.stringify(shell.each)).toBeLessThanOrEqual(4)
     expect(shell.pages, JSON.stringify(shell.each)).toBeLessThanOrEqual(20)
     const measured: Omit<Awaited<ReturnType<typeof visit>>, 'page'>[] = []

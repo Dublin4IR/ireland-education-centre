@@ -73,6 +73,7 @@ describe('the sign-ins', () => {
     expect(rows[0][0]).toBe('1 Jul 2026, 11:00:00')
     expect(rows[1][0]).toBe('1 Jan 2026, 18:20:00')
     expect(html).toContain('Irish time (Dublin)')
+    expect(html).toMatch(/while a login is locked, a right password is listed as wrong too\. Wrong 2-step codes are not listed/)
     const wrong = await signIns({ wrong: '1' })
     expect(wrong).toHaveLength(200)
     expect(wrong.every(([, what]) => what === 'Wrong')).toBe(true)

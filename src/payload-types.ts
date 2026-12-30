@@ -305,6 +305,9 @@ export interface Campus {
   county?: string | null;
   address?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -341,6 +344,9 @@ export interface Partner {
    */
   archivedAt?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -385,6 +391,9 @@ export interface CostFigure {
   amountCents: number;
   period: 'week' | 'month' | 'year';
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -419,6 +428,9 @@ export interface Course {
    */
   archivedAt?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -437,6 +449,9 @@ export interface Essential {
   shortLink?: (string | null) | ShortLink;
   disclosureText?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -496,6 +511,9 @@ export interface GuidePage {
     [k: string]: unknown;
   };
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -520,6 +538,9 @@ export interface Offering {
   currency: 'EUR';
   applicationDeadline?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -571,6 +592,9 @@ export interface Scholarship {
   whoCanApply?: string | null;
   deadline?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -603,6 +627,9 @@ export interface VisaStep {
   };
   officialUrl?: string | null;
   sourceUrl: string;
+  /**
+   * The day you compared this with the page in Source Url. Today or earlier.
+   */
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
@@ -804,6 +831,7 @@ export interface StudentDocument {
    * The name shown to the student, such as "Offer letter". The stored file gets a random name.
    */
   originalName?: string | null;
+  studentName?: string | null;
   student?: (string | null) | Account;
   scanStatus: 'pending' | 'clean' | 'infected' | 'rejected';
   scannedAt?: string | null;
@@ -1555,6 +1583,7 @@ export interface StudentDocumentsSelect<T extends boolean = true> {
   application?: T;
   docType?: T;
   originalName?: T;
+  studentName?: T;
   student?: T;
   scanStatus?: T;
   scannedAt?: T;

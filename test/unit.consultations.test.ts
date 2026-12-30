@@ -47,7 +47,8 @@ describe('a block of time, typed in Irish time', () => {
 
 it('takes Google Meet links only, without what follows ? or #', () => {
   expect(cleanMeetLink(' https://meet.google.com/abc-defg-hij?authuser=0#x ')).toBe('https://meet.google.com/abc-defg-hij')
-  expect(cleanMeetLink('https://meet.google.com/lookup/team_1')).toBe('https://meet.google.com/lookup/team_1')
+  for (const same of ['ABC-defg-HIJ', 'abcdefghij']) expect(cleanMeetLink(`https://meet.google.com/${same}`)).toBe(`https://meet.google.com/${same}`)
+  for (const none of ['new', 'landing', 'lookup/team_1', 'lookup/abcdefghij', 'abc-defg-hij/x', 'demo-only-day1', 'abc-d1fg-hij', 'abcd-efg-hij', 'abc-defg-hijk']) expect(cleanMeetLink(`https://meet.google.com/${none}`), none).toBeNull()
   for (const bad of [
     'http://meet.google.com/abc-defg-hij', 'https://meet.google.com', 'https://meet.google.com/', 'https://meet.google.com@evil.test.invalid/abc', 'https://meet.google.com.evil.test.invalid/abc',
     'https://evil.test.invalid/https://meet.google.com/abc', 'https://user:pass@meet.google.com/abc-defg-hij', 'https://meet.google.com:8443/abc-defg-hij', 'https://meet.google.com\\@evil.test.invalid',

@@ -1,15 +1,16 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useContext, useEffect, useRef, type ReactNode } from 'react'
-import { ENGLISH, LONG, PAYMENT, readAnswers, type Answers } from '../../../../applications/answers'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { phoneError } from '../../../../accounts/rules'
+import { ENGLISH, isListed, LONG, OTHER_TEST, PAYMENT, readAnswers, TEST_NAMES, testName, type Answers } from '../../../../applications/answers'
 import { MAX_BYTES } from '../../../../documents/limits'
 import { messageError } from '../../../../messages/rules'
 import { loginOf, signedIn } from '../../../../typed'
 import { BirthDateBoxes, typedDay } from './BirthDateBoxes'
 import { answerOf, call, dropKept, Errors, Field, Form, forStudent, isMine, leaveHere, NotIfSent, Trap, type Answer } from './Form'
-import { dayIn, timeIn, useZone, ZoneNote } from './Time'
-import { forget, nextFor, recall, remember, withNext } from './next'
+import { clockIn, dayIn, timeIn, useZone, ZoneNote } from './Time'
+import { forget, nextFor, recall, remember, STAFF_ONLY, withNext } from './next'
 import { text } from './text'
 
 // The forms of the account pages. Each sends JSON to one endpoint of openapi.json.
@@ -53,47 +54,57 @@ const Options = ({ of }: { of: Record<string, string> }) => (
 const BirthDate = () => <BirthDateBoxes error={useContext(Errors).dateOfBirth} hint={text.signUp.ageHint} signUp />
 
 // `privacy`: the address of the privacy notice, when there is one.
-export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }) => (
-  <Form
-    open
-    button={text.signUp.button}
-    run={async (d) => {
-      const answer = await call('/accounts/sign-up', {
-        name: d.get('name'),
-        email: d.get('email'),
-        dateOfBirth: typedDay((name) => d.get(name)),
-        password: d.get('password'),
-        privacyNotice: ticked(d, 'privacyNotice'),
-        marketingConsent: ticked(d, 'marketingConsent'),
-        website: d.get('website'),
-      })
-      if (answer.ok) remember(next)
-      return answer
-    }}
-    after={
-      <>
-        <h2>{text.signUp.sentTitle}</h2>
-        <p>{text.signUp.sent}</p>
-        <p>
-          <a href="/account/confirm">{text.signUp.again}</a>
-        </p>
-      </>
-    }
-  >
-    <Field name="name" label={f.name} autoComplete="name" maxLength={100} required />
-    <Email />
-    <BirthDate />
-    <Field name="password" label={f.password} hint={f.passwordHint} {...newPassword} />
-    <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required
-      hint={privacy && <a href={privacy} target="_blank" rel="noreferrer">{text.signUp.readPrivacy}</a>} />
-    <Field name="marketingConsent" label={f.marketing} type="checkbox" />
-    <Trap />
-  </Form>
-)
+export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }) => {
+  const [email, setEmail] = useState('') // where the email went. Only on this page, never in an address
+  return (
+    <Form
+      open
+      button={text.signUp.button}
+      onError={<p>{text.signUp.passwordAgain}</p>}
+      run={async (d) => {
+        setEmail(String(d.get('email')).trim())
+        const answer = await call('/accounts/sign-up', {
+          name: d.get('name'),
+          email: d.get('email'),
+          dateOfBirth: typedDay((name) => d.get(name)),
+          password: d.get('password'),
+          privacyNotice: ticked(d, 'privacyNotice'),
+          marketingConsent: ticked(d, 'marketingConsent'),
+          website: d.get('website'),
+        })
+        if (answer.ok) remember(next)
+        return answer
+      }}
+      after={
+        <>
+          <h2>{text.signUp.sentTitle}</h2>
+          <p style={{ overflowWrap: 'anywhere' }}>{text.signUp.sent(email)}</p>
+          <p>
+            <a href={withNext('/account/sign-up', next)}>{text.signUp.wrong}</a>
+          </p>
+          <p>
+            <a href="/account/confirm">{text.signUp.again}</a>
+          </p>
+        </>
+      }
+    >
+      <p>{text.signUp.intro}</p>
+      <Field name="name" label={f.name} autoComplete="name" maxLength={100} required />
+      <Email />
+      <BirthDate />
+      <Field name="password" label={f.password} hint={f.passwordHint} {...newPassword} />
+      <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required
+        hint={privacy && <a href={privacy} target="_blank" rel="noreferrer">{text.signUp.readPrivacy}</a>} />
+      <Field name="marketingConsent" label={f.marketing} type="checkbox" />
+      <Trap />
+    </Form>
+  )
+}
 
-const emailForm = (path: string, button: string, sent: string) => {
+const emailForm = (path: string, button: string, sent: string, intro?: string) => {
   const EmailForm = () => (
     <Form open button={button} run={(d) => call(path, { email: d.get('email'), website: d.get('website') })} after={<p>{sent}</p>}>
+      {intro && <p>{intro}</p>}
       <Email />
       <Trap />
     </Form>
@@ -101,16 +112,30 @@ const emailForm = (path: string, button: string, sent: string) => {
   return EmailForm
 }
 export const ResendForm = emailForm('/accounts/resend-confirmation', text.confirm.resend, text.confirm.sent)
-export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.button, text.forgot.sent)
+export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.button, text.forgot.sent, text.forgot.intro)
 
 // The three below act on the button only: mail scanners open the links too.
-export const ConfirmForm = ({ token }: { token: string }) => (
-  <Form open lost={text.confirm.lost} button={text.confirm.button} run={(d) => call('/accounts/confirm', { token, password: d.get('password') })} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
-    <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
-  </Form>
-)
+export const ConfirmForm = ({ token }: { token: string }) => {
+  const [badLink, setBadLink] = useState(false)
+  const run = async (d: FormData) => {
+    const answer = await call('/accounts/confirm', { token, password: d.get('password') })
+    setBadLink(!answer.ok && answer.status === 400 && !Object.keys(answer.errors).length)
+    return answer
+  }
+  return (
+    <Form open lost={text.confirm.lost} button={text.confirm.button} run={run} onError={badLink && <p><a href="/account/sign-in">{text.signIn.title}</a></p>} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
+      <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
+    </Form>
+  )
+}
+// Payload's own words for a link that was used, is too old or was never one.
+const BAD_RESET = 'Token is either invalid or has expired.'
+const reset = async (token: string, password: unknown): Promise<Answer> => {
+  const answer = await call('/accounts/reset-password', { token, password })
+  return !answer.ok && answer.message === BAD_RESET ? { ...answer, message: text.reset.badLink } : answer
+}
 export const ResetForm = ({ token }: { token: string }) => (
-  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go={(answer) => (cameIn(answer), '/account')}>
+  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(reset(token, d.get('password')))} go={(answer) => (cameIn(answer), '/account')}>
     <Field name="password" label={f.newPassword} hint={f.passwordHint} {...newPassword} />
   </Form>
 )
@@ -134,7 +159,8 @@ export const ConfirmEmailForm = ({ token }: { token: string }) => (
 )
 
 // The server gives one answer for a wrong password, an unknown address, a locked account and one not confirmed, so the
-// two sentences below are always there.
+// two sentences below are there for each of them, and for too many tries. The wait is the rest of the clock hour after 10
+// wrong tries from one address (src/db/formRate.ts), or 10 minutes after 20 from anywhere (src/accounts/tries.ts).
 export const SignInForm = ({ next }: { next: string }) => (
   <Form
     open
@@ -170,7 +196,8 @@ export const SignOut = ({ everywhere }: { everywhere?: boolean }) => (
       }
       return andLeave(signOut())
     }}
-    go="/account/sign-in?done=signed-out"
+    // From the page for somebody who opened /admin: on to the staff sign-in.
+    go={() => (window.location.pathname === STAFF_ONLY ? '/admin' : '/account/sign-in?done=signed-out')}
   />
 )
 
@@ -189,13 +216,15 @@ export const ProfileForm = ({ id, name, phone, country, levelWanted, intakeWante
         intakeWanted: d.get('intakeWanted'),
         marketingConsent: ticked(d, 'marketingConsent'),
       }
+      const wrong = changed.has('phone') && phoneError(all.phone)
+      if (wrong) return Promise.resolve(refused('phone', wrong))
       // Only what was changed here: an old tab must not bring back a consent that was withdrawn in another one.
       const body = Object.entries(all).filter(([name]) => changed.has(name))
       return body.length ? call(`/accounts/${id}`, Object.fromEntries(body), 'PATCH') : null
     }}
   >
     <Field name="name" label={f.name} value={name} autoComplete="name" maxLength={100} required />
-    <Field name="phone" label={f.phone} value={phone} type="tel" autoComplete="tel" maxLength={40} />
+    <Field name="phone" label={f.phone} value={phone} type="tel" autoComplete="tel" />
     <Field name="country" label={f.country} value={country} autoComplete="country-name" maxLength={100} />
     <Field name="levelWanted" label={f.levelWanted} value={levelWanted} type="select">
       <Options of={text.levels} />
@@ -307,6 +336,7 @@ export const AnswersForm = ({ id, answers }: { id: string; answers: Answers }) =
   const ask = (name: keyof Answers, more: Partial<Parameters<typeof Field>[0]> = {}) => (
     <Field name={name} label={text.questions[name]} hint={text.questionHints[name]} value={String(answers[name] ?? '')} {...more} />
   )
+  const name = answers.englishTestName ?? ''
   const big = { type: 'textarea', count: { max: LONG, of: (value: string) => value.trim().length } } as const
   // `shown`: every answer on the page, when it is to be sent. The server compares them with the stored ones.
   const saveAndSend = async (mine: object, shown: object | false): Promise<Answer> => {
@@ -331,14 +361,22 @@ export const AnswersForm = ({ id, answers }: { id: string; answers: Answers }) =
       said={text.applications.answersSaved}
       go={(_, pressed) => (pressed === 'send' ? `/account/applications/${id}?done=sent` : undefined)}
       run={(d, pressed, changed) => {
-        const typed = Object.fromEntries(d) as Record<string, string>
+        const { englishTestOther, ...typed } = Object.fromEntries(d) as Record<string, string>
+        // One answer in two boxes: a name of the list, or the one typed for "Another test".
+        const other = typed.englishTestName === OTHER_TEST
+        if (other) typed.englishTestName = englishTestOther
         const all: Record<string, unknown> = { ...typed, qualificationYear: yearOf(typed.qualificationYear) }
         // Only what was changed here: another tab may have saved the rest since.
-        const mine = Object.fromEntries(Object.entries(all).filter(([name]) => changed.has(name)))
+        const mine = Object.fromEntries(Object.entries(all).filter(([name]) => changed.has(name) || (name === 'englishTestName' && changed.has('englishTestOther'))))
         if (!changed.size && pressed !== 'send') return null
         // The endpoint leaves these two out without a test taken, and says nothing.
-        const noTest = typed.englishTest !== 'taken' && (typed.englishTestName.trim() || typed.englishTestScore.trim())
-        const errors = { ...readAnswers({ englishTest: typed.englishTest, ...mine }).errors, ...(noTest && { englishTest: text.applications.testOrNot }) } as Record<string, string>
+        const noTest = typed.englishTest !== 'taken' && (other || typed.englishTestName || englishTestOther.trim() || typed.englishTestScore.trim())
+        const errors = { ...readAnswers({ englishTest: typed.englishTest, ...mine }, { englishTestName: typed.englishTestName, englishTestScore: typed.englishTestScore.trim() }).errors, ...(noTest && { englishTest: text.applications.testOrNot }) } as Record<string, string>
+        if (!noTest && other === !englishTestOther.trim()) errors.englishTestOther = other ? text.applications.nameTheTest : text.applications.notAnother
+        else if (other && errors.englishTestName) {
+          errors.englishTestOther = errors.englishTestName
+          delete errors.englishTestName
+        }
         if (Object.keys(errors).length) return Promise.resolve({ ok: false, status: 400, message: text.form.check, errors })
         return saveAndSend(mine, pressed === 'send' && all)
       }}
@@ -348,7 +386,12 @@ export const AnswersForm = ({ id, answers }: { id: string; answers: Answers }) =
       {ask('qualificationGrade')}
       {ask('qualificationYear', { inputMode: 'numeric' })}
       {ask('englishTest', { type: 'select', children: <Options of={text.english satisfies Record<(typeof ENGLISH)[number], string>} /> })}
-      {ask('englishTestName')}
+      {ask('englishTestName', {
+        type: 'select',
+        value: name && (isListed(name) ? testName(name) : OTHER_TEST),
+        children: <Options of={{ ...Object.fromEntries(TEST_NAMES.map((test) => [test, test])), [OTHER_TEST]: text.applications.anotherTest }} />,
+      })}
+      <Field name="englishTestOther" label={text.applications.otherName} hint={text.applications.otherHint} value={isListed(name) ? '' : name} />
       {ask('englishTestScore')}
       {ask('workExperience', big)}
       {ask('studyGaps', big)}
@@ -373,15 +416,33 @@ export const DeleteDraftForm = ({ id }: { id: string }) => (
 
 // ---- Consultations ----
 
-export const BookForm = ({ slots }: { slots: { id: string; startsAt: string }[] }) => {
-  const router = useRouter()
-  const zone = useZone()
-  const days = new Map<string, typeof slots>()
+type Slot = { id: string; startsAt: string }
+const daysOf = (slots: Slot[], zone: string) => {
+  const days = new Map<string, Slot[]>()
   // Two Advisers can be free at one moment: the student sees that time once, and the other one if the first is taken.
   for (const slot of slots.filter((s, i) => s.startsAt !== slots[i - 1]?.startsAt)) {
     const day = dayIn(zone, slot.startsAt)
     days.set(day, [...(days.get(day) ?? []), slot])
   }
+  return days
+}
+
+// To look at only, for a student who has a booking and thinks of another time.
+export const FreeTimes = ({ slots }: { slots: Slot[] }) => {
+  const zone = useZone()
+  return (
+    <ul>
+      {[...daysOf(slots, zone)].map(([day, times]) => (
+        <li key={day}>{`${day}: ${times.map(({ startsAt }) => clockIn(zone, startsAt)).join(', ')}`}</li>
+      ))}
+    </ul>
+  )
+}
+
+export const BookForm = ({ slots }: { slots: Slot[] }) => {
+  const router = useRouter()
+  const zone = useZone()
+  const days = daysOf(slots, zone)
   return (
     <>
       <ZoneNote />
@@ -411,9 +472,21 @@ export const BookForm = ({ slots }: { slots: { id: string; startsAt: string }[] 
   )
 }
 
-export const CancelForm = ({ slot }: { slot: string }) => (
-  <Form button={text.consultations.cancel} ask={() => text.consultations.cancelAsk} run={() => call('/consultation-slots/cancel', { slot })} go="/account/consultations?done=cancelled" />
-)
+export const CancelForm = ({ slot }: { slot: string }) => {
+  const router = useRouter()
+  return (
+    <Form
+      button={text.consultations.cancel}
+      ask={() => text.consultations.cancelAsk}
+      run={async () => {
+        const answer = await call('/consultation-slots/cancel', { slot })
+        if (!answer.ok && answer.status === 409) router.refresh() // cancelled by IEC, or started: show that
+        return answer
+      }}
+      go="/account/consultations?done=cancelled"
+    />
+  )
+}
 
 // ---- Messages ----
 
@@ -495,7 +568,7 @@ export const UploadForm = ({ applications, canProve }: { applications: { id: str
         <Field name="docType" label={d.kind} type="select" required hint={canProve ? undefined : d.proofLater}>
           <Options of={canProve ? d.types : Object.fromEntries(Object.entries(d.types).filter(([key]) => key !== 'enrolment_proof'))} />
         </Field>
-        <Field name="file" label={d.file} hint={d.fileHint} type="file" accept="application/pdf,.pdf" required />
+        <Field name="file" label={d.file} hint={d.fileHint.map((line) => <div key={line}>{line}</div>)} type="file" accept="application/pdf,.pdf" required />
       </Form>
     </div>
   )

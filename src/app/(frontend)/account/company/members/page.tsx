@@ -1,8 +1,6 @@
 import { notFound } from 'next/navigation'
 import { UUID } from '../../../../../collections/SavedItems'
 import { membersOf, membershipsOf } from '../../../../../companies/data'
-import { loginOf } from '../../../../../typed'
-import { ForStudent } from '../../_lib/Form'
 import { one, type Query } from '../../_lib/next'
 import { companyPerson } from '../../_lib/session'
 import { Time } from '../../_lib/Time'
@@ -26,7 +24,6 @@ export default async function MembersPage({ searchParams }: { searchParams: Quer
   const now = new Date()
   return (
     <>
-      <ForStudent id={user.id} login={loginOf(user)} />
       <p>
         <a href="/account/company">{m.back}</a>
       </p>
@@ -47,15 +44,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Quer
           {people.map((p) => (
             <tr key={p.id}>
               <td style={{ overflowWrap: 'anywhere' }}>
-                {p.name ?? m.notJoined} {p.you ? m.you : null}
+                <span>{p.name ?? m.notJoined}</span> {p.you ? m.you : null}
               </td>
               <td style={{ overflowWrap: 'anywhere' }}>{p.email}</td>
               <td>{m.roles[p.role]}</td>
               <td>
                 {p.joined ? m.joined : p.expiresAt && new Date(p.expiresAt) > now ? (
-                  <>
+                  <span>
                     {m.waiting} <Time at={p.expiresAt} />
-                  </>
+                  </span>
                 ) : (
                   m.expired
                 )}

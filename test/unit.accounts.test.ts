@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emails } from '../src/accounts/emails'
-import { birthDateError, cleanEmail, nameError, passwordError } from '../src/accounts/rules'
+import { birthDateError, cleanEmail, nameError, passwordError, phoneError } from '../src/accounts/rules'
 import { clientAddress } from '../src/db/formRate'
 
 afterEach(() => void vi.unstubAllEnvs())
@@ -73,4 +73,9 @@ describe('visitor address', () => {
     expect(address('2001:db8::1')).toBe('2001:db8:0:0')
     expect(address('::ffff:10.0.0.1')).toBe('::ffff:10.0.0.1')
   })
+})
+
+it('F3: a phone number has 7 to 15 digits, a leading 00 apart, and nothing but digits, spaces and + ( ) - .', () => {
+  for (const good of [null, undefined, '', '1234567', '+353 (0)1 234-5678', '01.234.5678', '+123456789012345', '00123456789012345']) expect(phoneError(good), String(good)).toBeNull()
+  for (const bad of ['call me maybe', '12', '123456', '1234567890123456', '+353 1 234 5678 ext 2', '১২৩৪৫৬৭', '()', ' ', 5, ['1234567'], `1234567${' '.repeat(40)}`]) expect(phoneError(bad), String(bad)).toMatch(/7 to 15 digits/)
 })

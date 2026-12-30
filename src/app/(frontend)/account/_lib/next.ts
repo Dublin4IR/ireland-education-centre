@@ -14,6 +14,8 @@ export const safeNext = (value: unknown): string => {
 // Where a person goes after signing in: company people have only their own pages, students have none of those. Without
 // this a student sent to sign in from a company page would be sent back there, and round again.
 export const COMPANY_HOME = '/account/company'
+// Where /admin sends somebody who is not staff.
+export const STAFF_ONLY = '/account/staff-only'
 const isCompanyPage = (path: string) => path === COMPANY_HOME || path.startsWith(`${COMPANY_HOME}/`) || path.startsWith(`${COMPANY_HOME}?`)
 export const nextFor = (kind: unknown, next: string): string =>
   kind === 'company' ? (isCompanyPage(next) ? next : COMPANY_HOME) : isCompanyPage(next) ? HOME : next

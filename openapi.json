@@ -542,7 +542,7 @@
             }
           },
           "401": {
-            "description": "Wrong password, unknown email, locked, or not confirmed yet. All four give the same text, so the page must mention the 10 minute lock after 20 wrong tries and offer to send the confirmation link again.",
+            "description": "Wrong password, unknown email, locked, or not confirmed yet. All four give the same text, so the page must say that after 10 wrong tries one may have to wait up to an hour (this address, see 429; the lock of 10 minutes comes after 20 wrong tries from anywhere) and that a new password works at once, and offer to send the confirmation link again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -834,7 +834,8 @@
                       "string",
                       "null"
                     ],
-                    "maxLength": 40
+                    "maxLength": 40,
+                    "description": "7 to 15 digits, a leading 00 not counted, with spaces and + ( ) - . only. Empty clears it."
                   },
                   "country": {
                     "type": [
@@ -4850,7 +4851,7 @@
           "Public site"
         ],
         "summary": "Search partners, courses, scholarships and guide pages",
-        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first. At most 120 searches in a clock hour from one address, the search page included.",
+        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first. Words that fit every row (Ireland, course, degree, programme, student, study) count only when nothing else is typed. Of the other words the first ten are looked at. When nothing has all the other words, the hits are those with the most of them, and `closest` is true. At most 120 searches in a clock hour from one address, the search page included.",
         "security": [],
         "parameters": [
           {
@@ -4873,9 +4874,14 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "hits"
+                    "hits",
+                    "closest"
                   ],
                   "properties": {
+                    "closest": {
+                      "type": "boolean",
+                      "description": "true: nothing has all of the words, and the hits are the closest. false: every hit has all of them, or there are no hits."
+                    },
                     "hits": {
                       "type": "array",
                       "maxItems": 30,
@@ -4894,7 +4900,8 @@
                               "partners",
                               "courses",
                               "scholarships",
-                              "guide-pages"
+                              "guide-pages",
+                              "pages"
                             ]
                           },
                           "title": {
@@ -5402,7 +5409,7 @@
             "$ref": "#/components/responses/NotJson"
           },
           "503": {
-            "description": "Uploads are switched off: the storage is not set up yet.",
+            "description": "The storage did not confirm the delete: the file is still in the list, try again. Or uploads are switched off: the storage is not set up yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7269,7 +7276,8 @@
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Letters, no digits."
           },
           "qualification": {
             "type": [
@@ -7284,7 +7292,8 @@
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "At least one letter or digit."
           },
           "qualificationYear": {
             "type": [
@@ -7307,7 +7316,7 @@
               "null"
             ],
             "maxLength": 100,
-            "description": "Needed when a test was taken; dropped otherwise."
+            "description": "Needed when a test was taken; dropped otherwise. A name of the list on the form, or any other."
           },
           "englishTestScore": {
             "type": [
@@ -7315,7 +7324,7 @@
               "null"
             ],
             "maxLength": 50,
-            "description": "Needed when a test was taken; dropped otherwise."
+            "description": "Needed when a test was taken; dropped otherwise. At least one letter or digit; only a number for a listed test whose result is one, such as IELTS Academic."
           },
           "workExperience": {
             "type": [

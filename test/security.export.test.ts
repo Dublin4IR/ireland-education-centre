@@ -79,7 +79,8 @@ describe('download my data', () => {
 
   it('prints hostile text in the PDF as text: nothing is run or read', async () => {
     const name = '#panic("run") #read("/etc/passwd") $x$ ]]] \\ "}'
-    const s = await signedIn(payload, { name, country: '‮\u0007#{', phone: 'x'.repeat(40) })
+    const s = await signedIn(payload, { name, country: '‮\u0007#{' })
+    await payload.db.pool.query(`UPDATE accounts SET phone = repeat('x', 40) WHERE id = $1`, [s.id]) // as before there was a rule
     const { status, bytes } = await s.post('/accounts/export', { ...ask, format: 'pdf' })
     expect(status).toBe(200) // #panic would stop it, and so would #read
     expect(bytes.toString('latin1')).not.toMatch(/\/JavaScript|\/Launch|\/EmbeddedFile/)

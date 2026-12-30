@@ -16,13 +16,14 @@ import {
 } from 'payload'
 import { accountId, denyAll, hasRole } from '../access'
 import { post, refuseOtherPage, signedInStudent, tooMany } from '../accounts/endpoints'
+import { askStudentName } from '../applications/label'
 import { signInPath } from '../app/(frontend)/account/_lib/next'
 import { isAdviser } from '../consultations/endpoints'
 import { overLimit } from '../db/formRate'
 import { requireTx } from '../db/tables'
 import { MAX_BYTES, MAX_FILES } from '../documents/limits'
 import { accessLog, dropDocuments, logAccess, type Actor } from '../documents/files'
-import { documentsOn, removeFiles } from '../documents/storage'
+import { documentsOn, removeNow } from '../documents/storage'
 import type { StudentDocument } from '../payload-types'
 import { UUID } from './SavedItems'
 
@@ -204,7 +205,7 @@ export const answerBrowsers = ({ endpoints }: Pick<CollectionConfig, 'endpoints'
     const staff = '/admin/collections/student-documents'
     const to = req.user
       ? req.user.collection === 'users' ? `${staff}?file=not-open` : '/account/documents?done=file-not-open'
-      : req.searchParams.has('prefix') ? staff : signInPath('/account/documents') // only Payload's own links, on staff screens, carry a prefix
+      : req.searchParams.has('prefix') || req.searchParams.has('staff') ? staff : signInPath('/account/documents') // Payload's own links on staff screens carry a prefix, the one on the privacy screen `staff`
     return new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-store' } })
   }
 }
@@ -232,7 +233,7 @@ const remove = post('/:id/delete', async (req) => {
   const id = String(req.routeParams?.id)
   const notFound = new APIError('Not found.', 404)
   if (!UUID.test(id)) throw notFound
-  const keys = await req.payload.db.drizzle.transaction(async (tx) => {
+  const gone = await req.payload.db.drizzle.transaction(async (tx) => {
     const { rows: [first] } = await tx.execute<{ student_id: string | null }>(sql`SELECT student_id FROM student_documents WHERE id = ${id}`)
     if (!first) return null
     await tx.execute(sql`SELECT 1 FROM accounts WHERE id = ${first.student_id} FOR UPDATE`) // the account first, as everywhere
@@ -241,10 +242,11 @@ const remove = post('/:id/delete', async (req) => {
       FROM student_documents d LEFT JOIN applications a ON a.id = d.application_id WHERE d.id = ${id} FOR UPDATE OF d`)
     if (!doc || (student && doc.student_id !== student)) return null
     if (student && doc.sent && !doc.failed) throw new APIError('This application was sent, so the file stays. Write to your adviser if it has to go.', 409)
-    return dropDocuments(tx, sql`id = ${id}`, actorOf(req))
+    const [key] = await dropDocuments(tx, sql`id = ${id}`, actorOf(req))
+    await removeNow(req.payload, key) // throws: the row and the log are as before
+    return true
   })
-  if (!keys) throw notFound
-  await removeFiles(req.payload, keys)
+  if (!gone) throw notFound
   return Response.json({ message: 'The file was deleted.' })
 })
 
@@ -263,12 +265,14 @@ export const documentChecks: PostgresAdapter['afterSchemaInit'][number] = ({ sch
 
 // Set by the hooks above or by the scan job, never from a request (doc 07 4.10).
 const system = (field: object): Field => ({ ...field, access: { create: () => false, update: () => false }, admin: { readOnly: true } }) as Field
+const person = (field: object): Field => ({ ...system(field), admin: { hidden: true, disableListColumn: true, disableListFilter: true } }) as Field // `StudentFile` shows who
 const atCreate = (field: object): Field => ({ ...field, access: { update: () => false } }) as Field
 
 export const StudentDocuments: CollectionConfig = {
   slug: 'student-documents',
   admin: {
     useAsTitle: 'originalName',
+    listSearchableFields: ['originalName', 'studentName'],
     defaultColumns: ['originalName', 'docType', 'scanStatus', 'application', 'createdAt'],
     description: 'PDF only, 10 MB at most, 10 per application. A file opens only once the virus scan has passed, and every opening is logged.',
     components: { beforeListTable: ['/components/FileNotOpen#FileNotOpen'] },
@@ -287,8 +291,10 @@ export const StudentDocuments: CollectionConfig = {
   },
   endpoints: [waiting, remove],
   hooks: {
-    beforeOperation: [beforeOperation],
+    beforeOperation: [beforeOperation, askStudentName],
     beforeChange: [onCreate],
+    // Payload fills `studentName` in after it has asked the field's own read rule.
+    afterRead: [({ doc, req }) => (isCaseStaff(req) ? doc : { ...doc, studentName: undefined })],
     afterChange: [
       // The student from what `onCreate` set: `doc` is trimmed to the caller's `?select=`.
       async ({ data, doc, operation, req }) => {
@@ -299,19 +305,31 @@ export const StudentDocuments: CollectionConfig = {
   },
   fields: [
     // Not `required`: deleting the application would blank it rather than fail (G4). `onCreate` asks for it.
-    atCreate({ name: 'application', type: 'relationship', relationTo: 'applications', maxDepth: 0 }),
+    atCreate({ name: 'application', type: 'relationship', relationTo: 'applications', maxDepth: 0, admin: { components: { Field: '/components/ApplicationBox#ApplicationBox' } } }),
     atCreate({
       name: 'docType',
       type: 'select',
       required: true,
       options: DOC_TYPES.map((value) => ({ value, label: label(value) })),
+      admin: { components: { Cell: '/components/EnglishTest#KindCell', Description: '/components/EnglishTest#KindNote' } },
     }),
     atCreate({ name: 'originalName', type: 'text', maxLength: MAX_NAME, admin: { description: 'The name shown to the student, such as "Offer letter". The stored file gets a random name.' } }),
-    system({ name: 'student', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
+    // An Adviser may not read accounts, so Payload's boxes for the three people showed "Untitled - ID". This shows their names.
+    { name: 'people', type: 'ui', admin: { components: { Field: '/components/StudentFile#StudentFile' }, disableListColumn: true } },
+    // For the search and the column of the list. Nothing is stored: it is the name on the application.
+    {
+      name: 'studentName',
+      type: 'text',
+      label: 'Student',
+      virtual: 'application.studentName',
+      access: { read: ({ req }) => isCaseStaff(req), create: () => false, update: () => false },
+      admin: { condition: () => false },
+    },
+    person({ name: 'student', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
     system({ name: 'scanStatus', type: 'select', required: true, defaultValue: 'pending', options: [...SCAN] }),
     system({ name: 'scannedAt', type: 'date' }),
-    { ...system({ name: 'uploadedByUser', type: 'relationship', relationTo: 'users', maxDepth: 0 }), access: { create: () => false, update: () => false, read: ({ req }) => isCaseStaff(req) } } as Field,
-    system({ name: 'uploadedByAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
+    { ...person({ name: 'uploadedByUser', type: 'relationship', relationTo: 'users', maxDepth: 0 }), access: { create: () => false, update: () => false, read: ({ req }) => isCaseStaff(req) } } as Field,
+    person({ name: 'uploadedByAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 }),
     // Payload's box on the file page makes a link of it, which opens nothing before the scan says clean. (Missing: not asked for.)
     { name: 'url', type: 'text', hooks: { afterRead: [({ data, value }) => ((data?.scanStatus ?? 'clean') === 'clean' ? value : null)] } },
     // Payload's own two take the date from the request, and the scan job sorts by `createdAt`.

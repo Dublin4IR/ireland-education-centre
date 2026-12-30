@@ -1,7 +1,7 @@
 import type { CollectionConfig, Field } from 'payload'
 import { adminOnly, adminOnlyField, adminOrSelf, denyAll, isStaff } from '../access'
 import { staffForgotPassword } from '../accounts/endpoints'
-import { clearAfterUnlock, COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites, sameAnswer } from '../accounts/tries'
+import { clearAfterReset, clearAfterUnlock, COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, refuseOtherSites, sameAnswer } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 import { resetTotp } from '../staff/resetTotp'
 import { checkPasswordLength, finishStaffChange, guardStaffChange, onePersonAtATime, refuseDeactivated, refuseOwnUnlock } from '../staff/rules'
@@ -30,11 +30,13 @@ export const Users: CollectionConfig = {
     afterChange: [finishStaffChange],
     beforeLogin: [refuseDeactivated],
     afterLogin: [log.afterLogin, giveBackVisit],
-    afterOperation: [clearAfterUnlock],
+    afterOperation: [clearAfterUnlock, clearAfterReset],
     afterError: [sameAnswer],
   },
   endpoints: [resetTotp, staffForgotPassword],
   fields: [
+    // First, so that it is there as soon as the page is: Payload draws a field only once it comes into sight.
+    { name: 'opened', type: 'ui', admin: { components: { Field: '/components/OpenedVersion#OnStaffPage' }, disableListColumn: true } },
     { name: 'name', type: 'text', required: true },
     // For a new password or email of one's own. guardStaffChange checks it and takes it out: no column, in no answer.
     {
@@ -64,6 +66,7 @@ export const Users: CollectionConfig = {
       type: 'date',
       access: { create: adminOnlyField, update: adminOnlyField },
       admin: {
+        condition: (_, __, { operation }) => operation !== 'create', // it would be dropped (guardStaffChange)
         position: 'sidebar',
         description: 'Set any date when a person leaves: access stops at once and the time of saving is stored. To let them back in, clear it and set a new password ("Change Password") in the same save.',
       },

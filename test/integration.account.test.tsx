@@ -206,7 +206,7 @@ describe('from the public site', () => {
     await w.open(new Browser(), '/account/sign-in')
     w.fill({ email: s.email, password: 'wrong-password-123' })
     w.press('Sign in')
-    await w.says('After 20 wrong tries')
+    await w.says('After 10 wrong tries')
     expect(left()).toContain('/courses') // nobody signed in
     w.fill({ password: PASSWORD })
     w.press('Sign in')
@@ -255,15 +255,27 @@ describe('from the public site', () => {
   })
 })
 
+it('the account home without an open application leads to the courses, and with one to that', async () => {
+  const s = await studentBrowser(payload)
+  const page = await htmlOf(s, '/account')
+  expect(page).toContain('You have no open applications.')
+  expect(hrefs(page, 'See all courses')).toEqual(['/courses'])
+  expect(await a11yProblems(page)).toEqual([])
+  await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  expect(hrefs(await htmlOf(s, '/account'), 'See all courses')).toEqual([])
+})
+
 it('sign-up says the same for an address that has an account', async () => {
   const { email } = await studentBrowser(payload)
   const says: (string | null)[] = []
   for (const address of [email, newEmail()]) {
     await w.open(new Browser(), '/account/sign-up')
+    expect(w.text()).toContain('All fields are needed.')
     w.fill({ name: 'A', email: address, dateOfBirth: '2000-01-31', password: PASSWORD, privacyNotice: true, marketingConsent: true })
     w.press('Create account')
     await w.says('Check your email')
-    says.push(w.text())
+    expect(w.text(), 'about a form that is gone').not.toContain('All fields are needed.')
+    says.push(w.text()!.replace(address, 'the typed address'))
   }
   expect(says[0]).toBe(says[1])
   await vi.waitFor(() => expect(w.window.document.activeElement!.textContent).toContain('Check your email')) // read out
@@ -299,7 +311,7 @@ it('the sign-in error always adds both sentences', async () => {
     await w.open(new Browser(), '/account/sign-in')
     w.fill({ email: address, password })
     w.press('Sign in')
-    await w.says('After 20 wrong tries, sign-in pauses for 10 minutes.')
+    await w.says('After 10 wrong tries you may have to wait up to an hour. A new password works at once.')
     expect(w.$('[role=alert]').textContent).toContain('Have you confirmed your email? Send the link again')
     expect(w.$('[role=alert] a').getAttribute('href')).toBe('/account/confirm')
     expect(w.$<HTMLInputElement>('[name=email]').value).toBe(address)
@@ -314,6 +326,7 @@ it('the sign-in form says so when this address has tried too often, also with th
   w.fill({ email, password: PASSWORD })
   w.press('Sign in')
   await w.says('Too many tries. Please wait an hour and try again.')
+  expect(w.$('[role=alert]').textContent).toContain('A new password works at once.') // the way on
   expect(w.assign).not.toHaveBeenCalled()
 })
 
@@ -323,6 +336,7 @@ it('links asked for by email say the same for everyone', async () => {
     w.fill({ email: newEmail() })
     w.press(button)
     await w.says(sent)
+    expect(w.text()).not.toContain('Type your email address') // the box it speaks of is gone
   }
 })
 
@@ -501,21 +515,21 @@ it('a changed choice or tick counts as unsaved too', async () => {
 })
 
 it('an old tab sends only what was changed in it, so a withdrawn consent stays withdrawn', async () => {
-  const s = await studentBrowser(payload, { marketingConsent: true, phone: '1' })
+  const s = await studentBrowser(payload, { marketingConsent: true, phone: '1111111' })
   const read = async () => (({ marketing_consent, marketing_consent_at, phone, country }) => ({ marketing_consent, marketing_consent_at, phone, country }))((await row(payload, s.email))! as Record<string, unknown>)
   await w.open(s, '/account/profile')
   expect((await s.send('PATCH', `/accounts/${s.id}`, { marketingConsent: false, country: 'Elsewhere' })).status).toBe(200) // the other tab
-  w.fill({ phone: '2' })
+  w.fill({ phone: '2222222' })
   w.press('Save')
   await w.says('Saved.')
-  expect(await read()).toEqual({ marketing_consent: false, marketing_consent_at: null, phone: '2', country: 'Elsewhere' })
+  expect(await read()).toEqual({ marketing_consent: false, marketing_consent_at: null, phone: '2222222', country: 'Elsewhere' })
   // The page is read again: it shows what is stored, keeps what is typed meanwhile, and the old values stay unsent.
   w.fill({ name: 'Typed Meanwhile' })
   expect((await s.send('PATCH', `/accounts/${s.id}`, { name: 'The Other Tab' })).status).toBe(200)
   // Typed and saved here, or a choice: the browser and React leave both alone, so the page has to show the new ones.
-  expect((await s.send('PATCH', `/accounts/${s.id}`, { phone: '3', levelWanted: 'master' })).status).toBe(200)
+  expect((await s.send('PATCH', `/accounts/${s.id}`, { phone: '3333333', levelWanted: 'master' })).status).toBe(200)
   await w.redraw('/account/profile')
-  expect(w.$<HTMLInputElement>('[name=phone]').value).toBe('3')
+  expect(w.$<HTMLInputElement>('[name=phone]').value).toBe('3333333')
   expect(w.$<HTMLInputElement>('[name=levelWanted]').value).toBe('master')
   expect(w.$<HTMLInputElement>('[name=marketingConsent]').checked).toBe(false)
   expect(w.$<HTMLInputElement>('[name=country]').value).toBe('Elsewhere')
@@ -542,7 +556,7 @@ it('an old tab sends only what was changed in it, so a withdrawn consent stays w
 it('a test name or score without "Yes" is asked about, not dropped', async () => {
   const s = await studentBrowser(payload)
   const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
-  for (const [englishTest, more] of [['', { englishTestName: 'Example Test' }], ['not_yet', { englishTestScore: '7' }]] as const) {
+  for (const [englishTest, more] of [['', { englishTestName: 'ETAPP' }], ['not_yet', { englishTestScore: '7' }]] as const) {
     w.window.sessionStorage.clear() // each time a new tab: what was typed and refused is kept for this one
     await w.open(s, `/account/applications/${id}`)
     w.fill({ englishTest, ...more })
@@ -661,10 +675,10 @@ it('too many tries, a dead network, a broken answer, and a double press', async 
 it('profile: details, consent, password, email, the download and signing out', async () => {
   const s = await studentBrowser(payload)
   await w.open(s, '/account/profile')
-  w.fill({ name: 'New Name', phone: '+353 1 000', country: 'Example', levelWanted: 'master', intakeWanted: 'September 2027', marketingConsent: true })
+  w.fill({ name: 'New Name', phone: '+353 1 000 0000', country: 'Example', levelWanted: 'master', intakeWanted: 'September 2027', marketingConsent: true })
   w.press('Save')
   await w.says('Saved.')
-  expect(await row(payload, s.email)).toMatchObject({ name: 'New Name', phone: '+353 1 000', country: 'Example', level_wanted: 'master', intake_wanted: 'September 2027', marketing_consent: true })
+  expect(await row(payload, s.email)).toMatchObject({ name: 'New Name', phone: '+353 1 000 0000', country: 'Example', level_wanted: 'master', intake_wanted: 'September 2027', marketing_consent: true })
   await w.open(s, '/account/profile')
   expect(w.$<HTMLInputElement>('[name=country]').value).toBe('Example')
   w.fill({ levelWanted: '', marketingConsent: false })
@@ -673,7 +687,7 @@ it('profile: details, consent, password, email, the download and signing out', a
   expect(await row(payload, s.email)).toMatchObject({ level_wanted: null, marketing_consent: false })
 
   await w.open(s, '/account/profile')
-  const form = (button: string) => `form:nth-of-type(${[...w.window.document.querySelectorAll('form')].findIndex((f) => f.textContent!.includes(button)) + 1})`
+  const form = (button: string) => `main > form:nth-of-type(${[...w.window.document.querySelectorAll('main > form')].findIndex((f) => f.textContent!.includes(button)) + 1})`
   w.fill({ currentPassword: 'wrong-password-123', newPassword: 'another-password-22' }, form('Change password'))
   w.press('Change password')
   await w.says('The current password is not right.')
@@ -788,6 +802,89 @@ it('booking: one time is shown once, and a time just taken stays on the page wit
   const page = await htmlOf(s, '/account/consultations')
   expect(page).toMatch(/Join the meeting.*It has started\..*Book a time/s)
   expect(page).not.toContain('Cancel this consultation')
+})
+
+it('C1, C3: with a booking the free times are there to look at; when IEC cancels it, both pages and the open page say so', async () => {
+  const [a, s] = [await staffBrowser(payload, 'adviser'), await studentBrowser(payload)]
+  const [slot, free] = [await newSlot(payload, a.id), await newSlot(payload, a.id, `date_trunc('day', now()) + interval '300 days'`)]
+  await s.post('/consultation-slots/book', { slot })
+  await w.open(s, '/account/consultations')
+  await w.says('cancel yours first')
+  const [{ starts_at }] = (await payload.db.pool.query('SELECT starts_at FROM consultation_slots WHERE id = $1', [free])).rows
+  expect(w.text()).toContain(new Intl.DateTimeFormat('en-IE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(starts_at))
+  expect(w.window.document.querySelector('[name=slot]')).toBeNull() // to look at only
+  const asked = vi.fn<(question: string) => boolean>(() => true)
+  Object.assign(w.window, { confirm: asked })
+  expect((await a.send('POST', '/consultation-slots/cancel-for', { slot, student: s.id })).status).toBe(200)
+  refresh.mockClear()
+  w.press('Cancel this consultation')
+  await w.says(/IEC cancelled your consultation of .* Please book another\./)
+  expect(asked.mock.lastCall![0]).toMatch(/cannot take this time back/)
+  expect(w.text()).not.toContain('It may have started already')
+  expect(refresh).toHaveBeenCalled()
+  for (const page of ['/account', '/account/consultations']) expect(await htmlOf(s, page), page).toMatch(/IEC cancelled your consultation of <time.*<\/time>\. Please book another\./s)
+  await s.post('/consultation-slots/book', { slot: free })
+  for (const page of ['/account', '/account/consultations']) expect(await htmlOf(s, page), page).not.toContain('IEC cancelled')
+})
+
+it('F3: a phone number that is none is refused at its box and by the server; an old one stops no other box', async () => {
+  const s = await studentBrowser(payload)
+  const stored = async () => (await payload.db.pool.query('SELECT phone, country FROM accounts WHERE id = $1', [s.id])).rows[0]
+  await w.open(s, '/account/profile')
+  w.fill({ phone: 'call me maybe' })
+  w.press('Save')
+  await w.says('Enter a phone number of 7 to 15 digits')
+  expect(w.sent).toEqual([])
+  expect(w.$('[name=phone]').getAttribute('aria-invalid')).toBe('true')
+  const refused = await s.send('PATCH', `/accounts/${s.id}`, { phone: 'call me maybe' })
+  expect([refused.status, JSON.stringify(refused.body)]).toEqual([400, expect.stringContaining('7 to 15 digits')])
+  await payload.db.pool.query(`UPDATE accounts SET phone = 'call me maybe' WHERE id = $1`, [s.id])
+  expect((await s.send('PATCH', `/accounts/${s.id}`, { country: 'Nepal' })).status).toBe(200)
+  expect(await stored()).toEqual({ phone: 'call me maybe', country: 'Nepal' })
+  expect((await s.send('PATCH', `/accounts/${s.id}`, { phone: '12' })).status).toBe(400)
+  for (const phone of ['+353 1 234 5678', '']) expect((await s.send('PATCH', `/accounts/${s.id}`, { phone })).status, phone).toBe(200)
+})
+
+it('F4: the test is chosen from the list, or typed for "Another test"; what does not fit is said at its box', async () => {
+  const s = await studentBrowser(payload)
+  const { id } = await s.post('/applications/start', { offering: (await oneIntake()).offering })
+  const answers = async () => (await payload.db.pool.query('SELECT answers FROM applications WHERE id = $1', [id])).rows[0].answers
+  const box = (name: string) => w.$<HTMLInputElement>(`[name=${name}]`)
+  const page = `/account/applications/${id}`
+  const invalid = () => [...w.window.document.querySelectorAll('[aria-invalid=true]')].map((e) => e.getAttribute('name'))
+  await w.open(s, page)
+  expect([...w.window.document.querySelectorAll('[name=englishTestName] option')]).toHaveLength(15)
+  w.fill({ englishTest: 'taken', englishTestName: 'IELTS Academic', englishTestScore: 'B2', nationality: '12345' })
+  w.press('Save')
+  await vi.waitFor(() => expect(invalid()).toEqual(['nationality', 'englishTestScore']))
+  w.fill({ englishTestName: 'other', nationality: 'Nepali' })
+  w.press('Save')
+  await vi.waitFor(() => expect(invalid()).toEqual(['englishTestOther']))
+  expect(w.sent).toEqual([])
+  w.fill({ englishTestOther: 'Linguaskill' })
+  w.press('Save')
+  await w.says('Your answers are saved.')
+  expect(await answers()).toEqual({ englishTest: 'taken', englishTestName: 'Linguaskill', englishTestScore: 'B2', nationality: 'Nepali' })
+  await w.open(s, page)
+  expect([box('englishTestName').value, box('englishTestOther').value]).toEqual(['other', 'Linguaskill'])
+  w.fill({ englishTestName: 'PTE Academic', englishTestScore: '60' })
+  w.press('Save')
+  await vi.waitFor(() => expect(invalid()).toEqual(['englishTestOther'])) // two names
+  w.fill({ englishTestOther: '' })
+  w.press('Save')
+  await w.says('Your answers are saved.')
+  expect(await answers()).toMatchObject({ englishTestName: 'PTE Academic', englishTestScore: '60' })
+  // Typed before there was a list.
+  await payload.db.pool.query(`UPDATE applications SET answers = answers || '{"englishTestName": "ielts academic", "englishTestScore": "hello"}' WHERE id = $1`, [id])
+  await w.open(s, page)
+  expect([box('englishTestName').value, box('englishTestOther').value]).toEqual(['IELTS Academic', ''])
+  w.fill({ note: 'New' })
+  w.press('Save')
+  await w.says('Your answers are saved.')
+  expect(await answers()).toMatchObject({ englishTestName: 'ielts academic', englishTestScore: 'hello', note: 'New' })
+  w.press('Save and send to IEC')
+  await w.says('is not sent')
+  expect(invalid()).toContain('englishTestScore')
 })
 
 it('older messages: opening the newest page marks the unseen ones beyond its 50 as read too', async () => {

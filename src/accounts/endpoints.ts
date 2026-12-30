@@ -10,7 +10,7 @@ import { deletePerson } from './deletePerson'
 import { emails } from './emails'
 import { fileAnswer } from './exportPdf'
 import { exportPerson } from './exportPerson'
-import { birthDateError, cleanEmail, nameError, passwordError } from './rules'
+import { birthDateError, cleanEmail, nameError, OTHER_PAGE, passwordError } from './rules'
 import { checkPresent, jsonOnly, MAX_TRIES } from './tries'
 
 type Body = Record<string, unknown>
@@ -156,7 +156,7 @@ export const PAGE_HEADER = 'x-iec-student'
 export const refuseOtherPage = (req: PayloadRequest) => {
   const page = req.headers?.get(PAGE_HEADER)
   const id = accountId(req.user)
-  if (page != null && id && page !== String(id)) throw new APIError('This page was made for somebody else. Reload it.', 403)
+  if (page != null && id && page !== String(id)) throw new APIError(OTHER_PAGE, 403)
 }
 
 export const signedIn = (req: PayloadRequest): Account => {
@@ -181,7 +181,7 @@ const changedMeanwhile = () => new APIError('Your account was changed just now. 
 // The link proves the address, the password proves it is the same person who signed up (D-188). Without it, a stranger
 // who signs up with your address after you did has you confirm their password.
 const confirm = post('/confirm', async ({ payload }, body) => {
-  const badLink = new APIError('This link does not work any more. Use the newest email, or sign up again.', 400)
+  const badLink = new APIError('This link does not work any more. If you confirmed your address before, just sign in. If not, use the newest email, or sign up again.', 400)
   const token = typeof body.token === 'string' ? body.token : ''
   if (!token) throw badLink
   const account = await payload.db.findOne<Account>({ collection: 'accounts', where: { _verificationToken: { equals: token } } })

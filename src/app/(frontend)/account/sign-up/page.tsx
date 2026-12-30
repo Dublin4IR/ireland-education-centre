@@ -1,6 +1,7 @@
 import { getFooterPages } from '../../../../site/data'
 import { SignUpForm } from '../_lib/forms'
 import { one, safeNext, withNext, type Query } from '../_lib/next'
+import { Why } from '../_lib/parts'
 import { text } from '../_lib/text'
 
 export const metadata = { title: text.signUp.title }
@@ -11,7 +12,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Query
   return (
     <>
       <h1>{text.signUp.title}</h1>
-      <p>{text.signUp.intro}</p>
+      <Why next={next} />
       <SignUpForm next={next} privacy={hasNotice ? '/pages/privacy' : undefined} />
       <p>
         <a href={withNext('/account/sign-in', next)}>{text.signUp.have}</a>

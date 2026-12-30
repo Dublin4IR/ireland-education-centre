@@ -8,8 +8,8 @@ import { UUID } from '../collections/SavedItems'
 import { overLimit } from '../db/formRate'
 import { later } from '../later'
 import type { User } from '../payload-types'
-import { cleanMeetLink, readBlock, SLOT_MINUTES } from './rules'
-import { bookSlot, cancelBooking, freeSlots, giveSlot, lockAdviser, noStudent, ownBookings, refuseOverlap, refuseUsedLink, tellTime } from './slots'
+import { cleanMeetLink, irishTime, readBlock, SLOT_MINUTES } from './rules'
+import { bookSlot, cancelBooking, freeSlots, giveSlot, lockAdviser, noStudent, refuseOverlap, refuseUsedLink, studentTimes, tellTime } from './slots'
 
 export const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 export const idOf = (value: unknown, what: string): string => {
@@ -42,7 +42,14 @@ const book = post('/book', async (req, body) => {
 const cancel = post('/cancel', async (req, body) => {
   const { payload } = req
   const student = signedInStudent(req)
-  const freed = await cancelBooking(payload.db.drizzle, student.id, idOf(body.slot, 'time'))
+  const slot = idOf(body.slot, 'time')
+  const freed = await cancelBooking(payload.db.drizzle, student.id, slot)
+  if (!freed) {
+    // A page that was open when IEC cancelled it.
+    const { rows } = await payload.db.drizzle.execute<{ starts_at: string }>(sql`
+      SELECT starts_at FROM consultation_slots WHERE id = ${slot} AND booked_by_id = ${student.id} AND cancelled_at IS NOT NULL`)
+    if (rows[0]) throw new APIError(`IEC cancelled your consultation of ${irishTime(rows[0].starts_at)}. Please book another.`, 409)
+  }
   if (!freed) throw new APIError('This is not a booking you can cancel. It may have started already.', 409)
   later(payload, () =>
     Promise.all([
@@ -64,12 +71,18 @@ const free: Endpoint = {
 const mine: Endpoint = {
   path: '/mine',
   method: 'get',
-  handler: async (req) => Response.json({ bookings: await ownBookings(req.payload.db.drizzle, signedInStudent(req).id) }),
+  handler: async (req) => Response.json({ bookings: (await studentTimes(req.payload.db.drizzle, signedInStudent(req).id)).bookings }),
 }
 
 // ---- Staff ----
 
-const badLink = () => new APIError('Paste a Google Meet link, such as https://meet.google.com/abc-defg-hij.', 400)
+// "Ann Example, Thursday 28 January 2027 at 10:00 ...": which booking an answer is about.
+const about = async ({ payload }: PayloadRequest, student: string | null, startsAt: string) => {
+  const { rows } = student ? await payload.db.drizzle.execute<{ name: string }>(sql`SELECT name FROM accounts WHERE id = ${student}`) : { rows: [] }
+  return [...rows.map((r) => r.name), irishTime(startsAt)].join(', ')
+}
+
+const badLink = () => new APIError('This is not the link of one meeting. In Google Meet, click New meeting, choose Create a meeting for later, then copy the link. It looks like https://meet.google.com/abc-defg-hij.', 400)
 
 // A block of time becomes one row per 30 minutes (D-196). For oneself only.
 const open = post('/open', async (req, body) => {
@@ -109,7 +122,7 @@ const withdraw = post('/withdraw', async (req, body) => {
       ]),
     )
   }
-  return Response.json({ message: 'Withdrawn.' })
+  return Response.json({ message: `Withdrawn: ${await about(req, booked_by_id, starts_at)}.${booked_by_id ? ' The student gets an email.' : ''}` })
 })
 
 // For a student who phones or writes (D-206), in any Adviser's time. The student is named by exact email, or by id from
@@ -130,7 +143,7 @@ const bookFor = post('/book-for', async (req, body) => {
   later(payload, () =>
     Promise.all([tellTime(payload, 'bookedForYou', 'accounts', student, starts_at), tellTime(payload, 'slotBooked', 'users', adviser_id, starts_at)]),
   )
-  return Response.json({ message: 'Booked. The student and the Adviser get an email.' })
+  return Response.json({ message: `Booked: ${await about(req, student, starts_at)}. The student and the Adviser get an email.` })
 })
 
 // `student` is the one the page showed, so an old page cannot cancel the booking of whoever came next.
@@ -138,7 +151,7 @@ const cancelFor = post('/cancel-for', async (req, body) => {
   const { payload } = req
   await signedInAdviser(req)
   const student = idOf(body.student, 'student')
-  const freed = await cancelBooking(payload.db.drizzle, student, idOf(body.slot, 'time'))
+  const freed = await cancelBooking(payload.db.drizzle, student, idOf(body.slot, 'time'), undefined, true)
   if (!freed) throw new APIError('This booking has changed or started already. Reload the page.', 409)
   later(payload, () =>
     Promise.all([
@@ -146,7 +159,7 @@ const cancelFor = post('/cancel-for', async (req, body) => {
       tellTime(payload, 'bookingCancelled', 'users', freed.adviser_id, freed.starts_at),
     ]),
   )
-  return Response.json({ message: 'Cancelled. The student and the Adviser get an email.' })
+  return Response.json({ message: `Cancelled: ${await about(req, student, freed.starts_at)}. The student and the Adviser get an email.` })
 })
 
 // Before someone leaves, an Admin gives their booked times to another Adviser (doc 07 7.3), always with a new link: the one
@@ -168,7 +181,7 @@ const reassign = post('/reassign', async (req, body) => {
       ]),
     )
   }
-  return Response.json({ message: 'Changed.' })
+  return Response.json({ message: `Changed: ${await about(req, booked_by_id, starts_at)}.` })
 })
 
 export const slotEndpoints = [free, mine, book, cancel, open, withdraw, bookFor, cancelFor, reassign]

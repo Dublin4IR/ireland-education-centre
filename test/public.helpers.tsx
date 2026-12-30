@@ -66,10 +66,10 @@ type Props = { params?: Data; searchParams?: Data }
 // the visitor's address from the request, so a file that opens it needs the next/headers mock of test/http.ts.
 export const document = async (Page: (p: never) => unknown, props: Props = {}, visitor = new Browser()) => {
   const body = (await visitor.visit(() => Page({ params: Promise.resolve(props.params ?? {}), searchParams: Promise.resolve(props.searchParams ?? {}) } as never))) as ReactElement
-  return whole(body)
+  return whole(body, visitor)
 }
 // The document the visitor gets: the root layout is just html and body, the site layout adds the menu and footer.
-export const whole = async (view: ReactElement) => '<!DOCTYPE html><html lang="en"><body>' + html(await Layout({ children: view })) + '</body></html>'
+export const whole = async (view: ReactElement, visitor = new Browser()) => '<!DOCTYPE html><html lang="en"><body>' + html(await visitor.visit(() => Layout({ children: view }))) + '</body></html>'
 
 // Every public page of the site, with what it needs from the seed.
 export const routes = (s: Seed): [string, (p: never) => unknown, Props][] => [

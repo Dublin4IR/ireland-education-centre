@@ -108,12 +108,21 @@ describe('who sees a page', () => {
 })
 
 // The menu and footer come from the cache that all visitors share.
-it('nothing about a student goes into the shared cache, the menu or the footer', async () => {
+it('nothing about a student goes into the shared cache or the footer, and into the menu only that somebody is signed in', async () => {
   const outside = (page: string) => [page.split('<main')[0], page.split('</main>')[1]]
   const visitor = outside(await htmlOf(new Browser(), '/account/sign-up'))
   expect(visitor.join()).toContain('<footer')
   kept.length = 0
-  for (const path of own()) expect(outside(await htmlOf(student, path)), path).toEqual(visitor)
+  const signIn = '<li><a href="/account/sign-in">Sign in</a></li>'
+  expect(visitor[0]).toContain(signIn)
+  for (const path of own()) {
+    const [top, bottom] = outside(await htmlOf(student, path))
+    expect(bottom, path).toBe(visitor[1])
+    const [entries] = top.match(/<li><a href="\/account">Your account<\/a><\/li><li><form.*?<\/form><\/li>/) ?? ['']
+    expect(entries, path).toContain('Sign out')
+    expect(top.replace(entries, signIn), path).toBe(visitor[0])
+    for (const secret of [student.id, student.email, mine]) expect(top, path).not.toContain(secret)
+  }
   expect(kept.length).toBeGreaterThan(0)
   for (const secret of [student.id, student.email, mine]) expect(JSON.stringify(kept)).not.toContain(secret)
 })
@@ -190,7 +199,7 @@ it('a script in a name, an answer, a message and the address is shown as text', 
   const bad = '<script>alert(1)</script><img src=x onerror=alert(2)>"\'>'
   const s = await studentBrowser(payload, { name: bad })
   const { id } = await s.post('/applications/start', { offering: await offering(payload) })
-  await s.post(`/applications/${id}/answers`, { answers: { ...ANSWERS, nationality: bad, note: `</textarea>${bad}` } })
+  await s.post(`/applications/${id}/answers`, { answers: { ...ANSWERS, qualification: bad, note: `</textarea>${bad}` } })
   await s.post('/messages/send', { body: bad })
   const draft = await htmlOf(s, `/account/applications/${id}`)
   await s.post(`/applications/${id}/send`, {})
@@ -228,7 +237,7 @@ describe('a link from an email changes nothing until the button is pressed', () 
       w.press('Confirm')
       expect(await w.goes()).toBe('/account/sign-in?done=confirmed')
       expect((await row(payload, email))!._verified).toBe(true)
-      // The link is used now: the route's own answer is shown, not the "may have worked" sentence with its sign-in link.
+      // The link is used now: the route's own answer is shown, not the "may have worked" sentence. With a link to sign in (M4).
       await w.open(visitor, `/account/confirm?token=${token}`)
       w.fill({ password: 'not-a-real-password-1' }, 'form')
       w.press('Confirm')
@@ -236,7 +245,7 @@ describe('a link from an email changes nothing until the button is pressed', () 
       await vi.waitFor(() => expect(w.$('[role=alert]').textContent).not.toBe(''))
       expect(w.$('[role=alert]').textContent).toContain('This link does not work any more')
       expect(w.text()).not.toContain('confirmed all the same')
-      expect(w.$('[role=alert]').querySelector('a')).toBeNull()
+      expect(w.$('[role=alert]').querySelector('a')!.getAttribute('href')).toBe('/account/sign-in')
     } finally {
       await w.close()
     }

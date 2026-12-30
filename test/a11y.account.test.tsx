@@ -72,7 +72,7 @@ it('a form with errors, and what comes in its place, pass', async () => {
     await w.says('Wrong.')
     const [errors, title] = [await now(), w.text()]
     expect(errors).toEqual([])
-    expect(title).toContain('After 20 wrong tries')
+    expect(title).toContain('After 10 wrong tries')
     await w.open(new Browser(), '/account/forgot-password')
     w.fill({ email: 'a@test.invalid' })
     w.answerWith(async () => Response.json({ message: 'ok' }))
@@ -86,6 +86,6 @@ it('a form with errors, and what comes in its place, pass', async () => {
 
 it('the not found and error pages pass', async () => {
   for (const view of [<NotFound key="n" />, <AccountError key="e" error={new Error('x')} retry={() => undefined} />]) {
-    expect(await a11yProblems(`<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(await AccountLayout({ children: view }))}</body></html>`)).toEqual([])
+    expect(await a11yProblems(`<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(await new Browser().visit(() => AccountLayout({ children: view })))}</body></html>`)).toEqual([])
   }
 })

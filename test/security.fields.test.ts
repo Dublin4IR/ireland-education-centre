@@ -8,7 +8,7 @@ import { askLink, keyFor, open, PDF, put, raw, scan, upload, type Link } from '.
 import { publish } from './facts.helpers'
 import { newStaff, payloadInstance, staff } from './helpers'
 import { Browser } from './http'
-import { newSlot } from './portal.helpers'
+import { newMeet, newSlot } from './portal.helpers'
 import { checkScans } from '../src/documents/jobs'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -51,7 +51,7 @@ const FIELDS: Record<string, Record<string, Rule>> = {
   },
   'application-events': { application: none, fromStatus: none, toStatus: none, byUser: none, byName: virtual, byAccount: none, note: none, updatedAt: none, createdAt: none },
   'student-documents': {
-    application: { create: ['student', 'admin', 'adviser'] }, docType: { create: ['student', 'admin', 'adviser'] }, originalName: { create: ['student', 'admin', 'adviser'] },
+    application: { create: ['student', 'admin', 'adviser'] }, docType: { create: ['student', 'admin', 'adviser'] }, originalName: { create: ['student', 'admin', 'adviser'] }, studentName: {},
     ...Object.fromEntries(SYSTEM_DOC_FIELDS.map((f) => [f, none])),
     ...Object.fromEntries(['prefix', '_objectKey', 'url', 'thumbnailURL', 'filename', 'mimeType', 'filesize', 'width', 'height'].map((f) => [f, upload_(f)])),
     createdAt: none, updatedAt: none,
@@ -264,6 +264,7 @@ const nth = (() => {
 })()
 const hostile = (slug: string, field: Flat, current: unknown) => {
   const n = nth()
+  if (slug === 'accounts' && field.name === 'phone') return current === '+353 1 555 0100' ? '+353 1 555 0101' : '+353 1 555 0100'
   if (slug === 'applications' && field.name === 'status') return current === 'documents_needed' ? 'sent_to_university' : 'documents_needed'
   switch (field.type) {
     case 'email':
@@ -414,7 +415,7 @@ describe('endpoint bodies with forged system fields', () => {
     while (day.getUTCDay() !== 1) day.setUTCDate(day.getUTCDate() + 1)
     const date = day.toISOString().slice(0, 10)
     const forged = { adviser: spare, adviser_id: spare, bookedBy: V.id, booked_by_id: V.id, bookedByStaff: spare, booked_by_staff_id: spare, ...FORGED }
-    const res = await send(adviserBrowser, '/consultation-slots/open', { date, start: '10:00', end: '10:30', meetLink: `https://meet.google.com/${crypto.randomUUID()}`, ...forged })
+    const res = await send(adviserBrowser, '/consultation-slots/open', { date, start: '10:00', end: '10:30', meetLink: newMeet(), ...forged })
     expect(res.status).toBe(200)
     const [slot] = await q(`SELECT * FROM consultation_slots WHERE adviser_id = $1 AND starts_at::date = $2::date`, [adviserBrowser.id, date])
     expect(slot).toMatchObject({ adviser_id: adviserBrowser.id, booked_by_id: null, booked_by_staff_id: null, booked_at: null, cancelled_at: null })

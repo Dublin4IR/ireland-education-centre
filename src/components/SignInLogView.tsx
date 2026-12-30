@@ -56,6 +56,7 @@ export async function SignInLogView(props: AdminViewServerProps) {
             <p>All times are Irish time (Dublin).</p>
             <h2>Sign-ins</h2>
             <p>The newest {SIGN_INS}, newest first. Right means that the password was right; for staff the 2-step code comes after it. An address that nobody has is not kept.</p>
+            <p>Two things to know: while a login is locked, a right password is listed as wrong too. Wrong 2-step codes are not listed.</p>
             <form method="get">
               <p>
                 <input id="wrong" name="wrong" type="checkbox" value="1" defaultChecked={wrongOnly} /> <label htmlFor="wrong">Wrong only</label> <button type="submit">Show</button>

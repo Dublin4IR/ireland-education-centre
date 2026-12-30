@@ -109,7 +109,7 @@ describe('what a student sees', () => {
     const html = await htmlOf(await student(), '/account/profile')
     expect(html.replace(/<!-- -->/g, '')).toContain('3 April 1987')
     expect(html).not.toContain(OLD)
-    const near = html.slice(html.indexOf('April 1987'), html.indexOf('<form')).replace(/<[^>]+>/g, ' ')
+    const near = html.slice(html.indexOf('April 1987'), html.indexOf('<form', html.indexOf('April 1987'))).replace(/<[^>]+>/g, ' ')
     expect(near).toMatch(/wrong|not right|mistake|incorrect/i)
     expect(near).toMatch(/adviser|message|write to|ask|contact/i)
   })

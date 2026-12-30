@@ -11,8 +11,8 @@ import {
 import { adminOrOwnAccount, denyAll, ownAccount } from '../access'
 import { emails } from '../accounts/emails'
 import { accountEndpoints, refuseOtherPage } from '../accounts/endpoints'
-import { birthDateError, nameError, passwordError } from '../accounts/rules'
-import { COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, MAX_TRIES, refuseOtherSites, sameAnswer } from '../accounts/tries'
+import { birthDateError, nameError, passwordError, phoneError } from '../accounts/rules'
+import { clearAfterReset, COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, MAX_TRIES, refuseOtherSites, sameAnswer } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 
 const log = signInLog({ table: 'accounts', column: 'account_id' })
@@ -90,6 +90,7 @@ export const Accounts: CollectionConfig = {
     beforeChange: [stampConsent],
     afterLogin: [recordSignIn, log.afterLogin, giveBackVisit],
     afterOperation: [
+      clearAfterReset,
       // A new password cancels a waiting email change: whoever asked for it may be why the password was reset.
       async ({ operation, req, result }) => {
         const id = operation === 'resetPassword' && (result as { user?: { id?: string } }).user?.id
@@ -123,7 +124,8 @@ export const Accounts: CollectionConfig = {
         return birthDateError(value ? new Date(value as string).toISOString().slice(0, 10) : value) ?? true
       },
     },
-    { name: 'phone', type: 'text', maxLength: 40 },
+    // One stored before this rule stops nobody from saving another box.
+    { name: 'phone', type: 'text', validate: (value: unknown, { previousValue }: { previousValue?: unknown }) => (value === previousValue ? true : (phoneError(value) ?? true)) },
     { name: 'country', type: 'text', maxLength: 100 },
     { name: 'levelWanted', type: 'select', options: ['bachelor', 'master', 'diploma', 'short', 'not_sure'] },
     { name: 'intakeWanted', type: 'text', maxLength: 50 },

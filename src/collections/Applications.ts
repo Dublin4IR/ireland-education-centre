@@ -339,6 +339,7 @@ export const Applications: CollectionConfig = {
   hooks: { beforeOperation: [askLabel], beforeChange: [guard], afterChange: [firstEvent], afterRead: [addLabel] },
   fields: [
     applicationLabel,
+    { name: 'studentLinks', type: 'ui', admin: { components: { Field: '/components/StudentLinks#StudentLinks' }, disableListColumn: true } },
     {
       name: 'status',
       type: 'text', // a key from the site settings, checked in `guard`
@@ -413,14 +414,14 @@ const staffName: FieldHook = async ({ data, req }) => {
 // Written by the app only (C14).
 export const ApplicationEvents: CollectionConfig = {
   slug: 'application-events',
-  admin: { group: false }, // seen on its application, not in the menu
+  admin: { group: false, useAsTitle: 'toStatus' }, // seen on its application, not in the menu
   forceSelect: { byUser: true }, // `staffName` needs it
   access: { create: denyAll, read: staffOrOwn('application.student'), update: denyAll, delete: denyAll, readVersions: denyAll, unlock: denyAll },
   fields: [
     { name: 'application', type: 'relationship', relationTo: 'applications', maxDepth: 0 },
     { name: 'fromStatus', type: 'text', required: true },
     { name: 'toStatus', type: 'text', required: true },
-    { name: 'byUser', type: 'relationship', relationTo: 'users', access: { read: caseStaffField } },
+    { name: 'byUser', type: 'relationship', relationTo: 'users', access: { read: caseStaffField }, admin: { hidden: true } }, // `byName` says who
     {
       name: 'byName',
       type: 'text',
@@ -429,7 +430,7 @@ export const ApplicationEvents: CollectionConfig = {
       admin: { disableListFilter: true },
       hooks: { afterRead: [staffName] },
     },
-    { name: 'byAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0 },
+    { name: 'byAccount', type: 'relationship', relationTo: 'accounts', maxDepth: 0, admin: { hidden: true } },
     { name: 'note', type: 'text', access: { read: caseStaffField } },
   ],
 }

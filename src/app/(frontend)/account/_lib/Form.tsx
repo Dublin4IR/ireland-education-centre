@@ -2,9 +2,13 @@
 
 import { useRouter } from 'next/navigation'
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { OTHER_PAGE } from '../../../../accounts/rules'
 import { arrive, dropSent, hereOn, keepTyped, onLook, signedOut, typedAt, type Page } from '../../../../typed'
 import { signInPath } from './next'
 import { text } from './text'
+
+// A browser that translates the page puts every loose text into an element of its own, and React then cannot find or change it.
+// So on these pages a text that changes without a reload, beside other things, has a <span> to itself: React can replace what is in it.
 
 // `saved`: it failed, but what was typed is stored.
 export type Answer = { ok: true; res: Response } | { ok: false; status: number; message: string; errors: Record<string, string>; saved?: boolean }
@@ -18,8 +22,9 @@ let leaving = false
 const useHere = () => useSyncExternalStore(onLook, () => hereOn(page), () => 'mine' as const)
 export const isMine = () => hereOn(page) === 'mine'
 
-// First on every page of somebody who is signed in. `login`: loginOf() that person.
-export const ForStudent = ({ id, login }: { id?: string; login?: number }) => {
+// First on every page of somebody who is signed in (src/site/SiteShell.tsx). `login`: loginOf() that person. `site`: a public page,
+// where only the menu is about that person.
+export const ForStudent = ({ id, login, site }: { id?: string; login?: number; site?: boolean }) => {
   const here = useHere()
   // Before the effects of the forms, which look at what is kept.
   useLayoutEffect(() => {
@@ -37,8 +42,8 @@ export const ForStudent = ({ id, login }: { id?: string; login?: number }) => {
   return (
     <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 1, padding: '0.5em 1em', border: '2px solid', background: 'Canvas', color: 'CanvasText' }}>
       <p>
-        {text.form[here]}{' '}
-        {here === 'out' ? <a href={signInPath(window.location.pathname + window.location.search)} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
+        <span>{site ? text.form.menuOld : text.form[here]}</span>{' '}
+        {here === 'out' && !site ? <a href={signInPath(window.location.pathname + window.location.search)} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
       </p>
     </div>
   )
@@ -222,7 +227,8 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
       leaving = true
       return window.location.assign(to as string) // stays busy until the page is gone
     }
-    const refused = !answer.ok && !open && (answer.status === 401 || answer.status === 403)
+    const other = !answer.ok && !open && answer.status === 403 && answer.message === OTHER_PAGE
+    const refused = !answer.ok && !open && !other && (answer.status === 401 || answer.status === 403)
     const state = refused ? await sessionState() : 'down'
     const ended = state === 'ended'
     busy.current = false
@@ -239,11 +245,11 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
       markStored(el, data)
       keepNow(el)
     }
-    if (refused && state === 'other') {
-      // Made for somebody else, says the server: closed, also where the browser holds no mark. (A 401 can be the database, for the right person.)
-      if (page && answer.status === 403) page.old = true
-      return setProblem({ message: text.form.otherSession })
-    }
+    // Made for somebody else, says the server: closed, also where the browser holds no mark. (A 401 can be the database, for the right person.)
+    if (other && page) page.old = true
+    if (other || (state === 'other' && answer.status === 401)) return setProblem({ message: text.form.otherSession })
+    // Somebody is signed in, so this 403 is about something else: the storage, a filter of the network, a rule. The page stays open.
+    if (state === 'other' && answer.message !== text.form.failed) return setProblem({ message: answer.message })
     if (refused && !ended) return setProblem({ message: text.form.notNow })
     if (ended) {
       const signIn = signInPath(window.location.pathname + window.location.search)
@@ -286,7 +292,7 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
       <div role="alert">
         {problem ? (
           <p>
-            {problem.message}{' '}
+            <span>{problem.message}</span>{' '}
             {/* A signed-in form keeps its text, so signing in happens in another tab. `noopener`: that one gets no copy of what this one keeps. */}
             {problem.signIn ? open ? <a href={problem.signIn}>{text.signIn.title}</a> : <a href={problem.signIn} target="_blank" rel="noopener">{text.form.signInTab}</a> : null}
           </p>
@@ -387,7 +393,7 @@ export const Field = ({ name, label, hint, type = 'text', value = '', checked, c
       {/* Only the limit is tied to the field: a number that changes at every key must not be read out. */}
       {count ? (
         <div>
-          {text.form.used(count.of(typed))} <span id={`${id}m`}>{text.form.atMost(count.max)}</span>
+          <span>{text.form.used(count.of(typed))}</span> <span id={`${id}m`}>{text.form.atMost(count.max)}</span>
         </div>
       ) : null}
       {error ? <div id={`${id}e`}>{error}</div> : null}
