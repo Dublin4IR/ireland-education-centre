@@ -533,7 +533,7 @@ describe('S5: the login has ended', () => {
     await tab.load(messages)
     await tab.type({ body: SECRET })
     tab.session('other')
-    tab.answer(() => refusal(403))
+    tab.answer(() => refusal(403, 'This page was made for somebody else. Reload it.')) // the server's own words
     await tab.press('Send')
     expect(tab.text()).toContain('This was not saved. Copy what you typed, then reload this page.')
     expect(tab.text()).not.toMatch(/new tab/)

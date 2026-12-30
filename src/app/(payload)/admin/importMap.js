@@ -42,6 +42,7 @@ import { DocumentLogLink as DocumentLogLink_4996a6c8b0c604e2cb1758a7da6dcb74 } f
 import { SignInLogLink as SignInLogLink_50b3eb76bd1c77cba1cb1e2eb3052648 } from '../../../components/SignInLogView'
 import { StoppedRunsLink as StoppedRunsLink_5f4d32128ea9aad3f707abea45196d12 } from '../../../components/StoppedRunsView'
 import { S3ClientUploadHandler as S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24 } from '@payloadcms/storage-s3/client'
+import { StudentDoor as StudentDoor_ca8690476014eb0037246b0ddba4ee1a } from '../../../components/StudentDoor'
 import { TOTPProvider as TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
 import { SetupTotp as SetupTotp_4a21116efc39121192c2e68cbc54dc9f } from '../../../components/TotpPages'
 import { TOTPSetup as TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512 } from 'payload-totp/rsc'
@@ -100,6 +101,7 @@ export const importMap = {
   "/components/SignInLogView#SignInLogLink": SignInLogLink_50b3eb76bd1c77cba1cb1e2eb3052648,
   "/components/StoppedRunsView#StoppedRunsLink": StoppedRunsLink_5f4d32128ea9aad3f707abea45196d12,
   "@payloadcms/storage-s3/client#S3ClientUploadHandler": S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24,
+  "/components/StudentDoor#StudentDoor": StudentDoor_ca8690476014eb0037246b0ddba4ee1a,
   "payload-totp/rsc#TOTPProvider": TOTPProvider_4eaf6cb33cfb75be01716613e3c9a512,
   "/components/TotpPages#SetupTotp": SetupTotp_4a21116efc39121192c2e68cbc54dc9f,
   "payload-totp/rsc#TOTPSetup": TOTPSetup_4eaf6cb33cfb75be01716613e3c9a512,

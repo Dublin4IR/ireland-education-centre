@@ -62,6 +62,7 @@ const config = buildConfig({
     meta: { defaultOGImageType: 'off' }, // or /api/og draws a picture with any visitor's text
     importMap: { baseDir: dirname },
     components: {
+      beforeLogin: ['/components/StudentDoor#StudentDoor'],
       logout: { Button: '/components/SignOut#LogOut' },
       views: {
         // The add-on's own keys, so ours take the place of its two pages.

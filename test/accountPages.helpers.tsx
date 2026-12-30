@@ -24,6 +24,7 @@ import ForgotPasswordPage from '../src/app/(frontend)/account/forgot-password/pa
 import ResetPasswordPage from '../src/app/(frontend)/account/reset-password/page'
 import SignInPage from '../src/app/(frontend)/account/sign-in/page'
 import SignUpPage from '../src/app/(frontend)/account/sign-up/page'
+import StaffOnlyPage from '../src/app/(frontend)/account/staff-only/page'
 import CompanyHome from '../src/app/(frontend)/account/company/page'
 import CompanyMembers from '../src/app/(frontend)/account/company/members/page'
 import CompanyAccept from '../src/app/(frontend)/account/company/accept/page'
@@ -59,6 +60,7 @@ const COMPANY: Record<string, Page> = {
   '/account/company/members': CompanyMembers,
   '/account/company/accept': CompanyAccept,
   '/account/company/settings': CompanySettings,
+  '/account/staff-only': StaffOnlyPage, // for students too, and like these outside their group
 }
 export const openPages = Object.keys(OPEN)
 export const studentPages = Object.keys(STUDENT)

@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { accountId } from '../../../../access'
 import { SignInForm, SignOut } from '../_lib/forms'
 import { nextFor, one, safeNext, withNext, type Query } from '../_lib/next'
-import { Done } from '../_lib/parts'
+import { Done, Why } from '../_lib/parts'
 import { isCompany, isStudent, whoIsHere } from '../_lib/session'
 import { text } from '../_lib/text'
 
@@ -23,6 +23,10 @@ export default async function SignInPage({ searchParams }: { searchParams: Query
           <a href="/account/company">{text.signIn.toCompany}</a>
         </p>
       ) : null}
+      <p>
+        {text.signIn.students} <a href="/admin">{text.signIn.staff}</a>
+      </p>
+      <Why next={next} />
       <SignInForm next={next} />
       <p>
         <a href="/account/forgot-password">{text.signIn.forgot}</a>

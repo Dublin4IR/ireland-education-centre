@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { phoneError } from '../../../../accounts/rules'
 import { ENGLISH, isListed, LONG, OTHER_TEST, PAYMENT, readAnswers, TEST_NAMES, testName, type Answers } from '../../../../applications/answers'
 import { MAX_BYTES } from '../../../../documents/limits'
@@ -10,7 +10,7 @@ import { loginOf, signedIn } from '../../../../typed'
 import { BirthDateBoxes, typedDay } from './BirthDateBoxes'
 import { answerOf, call, dropKept, Errors, Field, Form, forStudent, isMine, leaveHere, NotIfSent, Trap, type Answer } from './Form'
 import { clockIn, dayIn, timeIn, useZone, ZoneNote } from './Time'
-import { forget, nextFor, recall, remember, withNext } from './next'
+import { forget, nextFor, recall, remember, STAFF_ONLY, withNext } from './next'
 import { text } from './text'
 
 // The forms of the account pages. Each sends JSON to one endpoint of openapi.json.
@@ -54,43 +54,51 @@ const Options = ({ of }: { of: Record<string, string> }) => (
 const BirthDate = () => <BirthDateBoxes error={useContext(Errors).dateOfBirth} hint={text.signUp.ageHint} signUp />
 
 // `privacy`: the address of the privacy notice, when there is one.
-export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }) => (
-  <Form
-    open
-    button={text.signUp.button}
-    run={async (d) => {
-      const answer = await call('/accounts/sign-up', {
-        name: d.get('name'),
-        email: d.get('email'),
-        dateOfBirth: typedDay((name) => d.get(name)),
-        password: d.get('password'),
-        privacyNotice: ticked(d, 'privacyNotice'),
-        marketingConsent: ticked(d, 'marketingConsent'),
-        website: d.get('website'),
-      })
-      if (answer.ok) remember(next)
-      return answer
-    }}
-    after={
-      <>
-        <h2>{text.signUp.sentTitle}</h2>
-        <p>{text.signUp.sent}</p>
-        <p>
-          <a href="/account/confirm">{text.signUp.again}</a>
-        </p>
-      </>
-    }
-  >
-    <Field name="name" label={f.name} autoComplete="name" maxLength={100} required />
-    <Email />
-    <BirthDate />
-    <Field name="password" label={f.password} hint={f.passwordHint} {...newPassword} />
-    <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required
-      hint={privacy && <a href={privacy} target="_blank" rel="noreferrer">{text.signUp.readPrivacy}</a>} />
-    <Field name="marketingConsent" label={f.marketing} type="checkbox" />
-    <Trap />
-  </Form>
-)
+export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }) => {
+  const [email, setEmail] = useState('') // where the email went. Only on this page, never in an address
+  return (
+    <Form
+      open
+      button={text.signUp.button}
+      onError={<p>{text.signUp.passwordAgain}</p>}
+      run={async (d) => {
+        setEmail(String(d.get('email')).trim())
+        const answer = await call('/accounts/sign-up', {
+          name: d.get('name'),
+          email: d.get('email'),
+          dateOfBirth: typedDay((name) => d.get(name)),
+          password: d.get('password'),
+          privacyNotice: ticked(d, 'privacyNotice'),
+          marketingConsent: ticked(d, 'marketingConsent'),
+          website: d.get('website'),
+        })
+        if (answer.ok) remember(next)
+        return answer
+      }}
+      after={
+        <>
+          <h2>{text.signUp.sentTitle}</h2>
+          <p style={{ overflowWrap: 'anywhere' }}>{text.signUp.sent(email)}</p>
+          <p>
+            <a href={withNext('/account/sign-up', next)}>{text.signUp.wrong}</a>
+          </p>
+          <p>
+            <a href="/account/confirm">{text.signUp.again}</a>
+          </p>
+        </>
+      }
+    >
+      <Field name="name" label={f.name} autoComplete="name" maxLength={100} required />
+      <Email />
+      <BirthDate />
+      <Field name="password" label={f.password} hint={f.passwordHint} {...newPassword} />
+      <Field name="privacyNotice" label={text.signUp.privacy} type="checkbox" required
+        hint={privacy && <a href={privacy} target="_blank" rel="noreferrer">{text.signUp.readPrivacy}</a>} />
+      <Field name="marketingConsent" label={f.marketing} type="checkbox" />
+      <Trap />
+    </Form>
+  )
+}
 
 const emailForm = (path: string, button: string, sent: string) => {
   const EmailForm = () => (
@@ -105,13 +113,27 @@ export const ResendForm = emailForm('/accounts/resend-confirmation', text.confir
 export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.button, text.forgot.sent)
 
 // The three below act on the button only: mail scanners open the links too.
-export const ConfirmForm = ({ token }: { token: string }) => (
-  <Form open lost={text.confirm.lost} button={text.confirm.button} run={(d) => call('/accounts/confirm', { token, password: d.get('password') })} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
-    <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
-  </Form>
-)
+export const ConfirmForm = ({ token }: { token: string }) => {
+  const [badLink, setBadLink] = useState(false)
+  const run = async (d: FormData) => {
+    const answer = await call('/accounts/confirm', { token, password: d.get('password') })
+    setBadLink(!answer.ok && answer.status === 400 && !Object.keys(answer.errors).length)
+    return answer
+  }
+  return (
+    <Form open lost={text.confirm.lost} button={text.confirm.button} run={run} onError={badLink && <p><a href="/account/sign-in">{text.signIn.title}</a></p>} go={() => withNext('/account/sign-in?done=confirmed', recall())}>
+      <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
+    </Form>
+  )
+}
+// Payload's own words for a link that was used, is too old or was never one.
+const BAD_RESET = 'Token is either invalid or has expired.'
+const reset = async (token: string, password: unknown): Promise<Answer> => {
+  const answer = await call('/accounts/reset-password', { token, password })
+  return !answer.ok && answer.message === BAD_RESET ? { ...answer, message: text.reset.badLink } : answer
+}
 export const ResetForm = ({ token }: { token: string }) => (
-  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(call('/accounts/reset-password', { token, password: d.get('password') }))} go={(answer) => (cameIn(answer), '/account')}>
+  <Form open lost={text.reset.lost} button={text.reset.button} run={(d) => andForget(reset(token, d.get('password')))} go={(answer) => (cameIn(answer), '/account')}>
     <Field name="password" label={f.newPassword} hint={f.passwordHint} {...newPassword} />
   </Form>
 )
@@ -135,26 +157,35 @@ export const ConfirmEmailForm = ({ token }: { token: string }) => (
 )
 
 // The server gives one answer for a wrong password, an unknown address, a locked account and one not confirmed, so the
-// two sentences below are always there.
-export const SignInForm = ({ next }: { next: string }) => (
-  <Form
-    open
-    button={text.signIn.button}
-    run={(d) => andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))}
-    go={(answer) => nextFor(cameIn(answer)?.kind, next)}
-    onError={
-      <>
-        <p>{text.signIn.paused}</p>
-        <p>
-          {text.signIn.confirmed} <a href="/account/confirm">{text.signIn.resend}</a>
-        </p>
-      </>
-    }
-  >
-    <Email />
-    <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
-  </Form>
-)
+// two sentences below are there for each of them. Too many tries is another answer, with a wait of its own (an hour), so the
+// 10 minutes are not said beside it.
+export const SignInForm = ({ next }: { next: string }) => {
+  const [hour, setHour] = useState(false)
+  const run = async (d: FormData) => {
+    const answer = await andForget(call('/accounts/login', { email: d.get('email'), password: d.get('password') }))
+    setHour(!answer.ok && answer.status === 429)
+    return answer
+  }
+  return (
+    <Form
+      open
+      button={text.signIn.button}
+      run={run}
+      go={(answer) => nextFor(cameIn(answer)?.kind, next)}
+      onError={
+        <>
+          {hour ? null : <p>{text.signIn.paused}</p>}
+          <p>
+            {text.signIn.confirmed} <a href="/account/confirm">{text.signIn.resend}</a>
+          </p>
+        </>
+      }
+    >
+      <Email />
+      <Field name="password" label={f.password} type="password" autoComplete="current-password" required />
+    </Form>
+  )
+}
 
 // ---- Profile ----
 
@@ -171,7 +202,8 @@ export const SignOut = ({ everywhere }: { everywhere?: boolean }) => (
       }
       return andLeave(signOut())
     }}
-    go="/account/sign-in?done=signed-out"
+    // From the page for somebody who opened /admin: on to the staff sign-in.
+    go={() => (window.location.pathname === STAFF_ONLY ? '/admin' : '/account/sign-in?done=signed-out')}
   />
 )
 

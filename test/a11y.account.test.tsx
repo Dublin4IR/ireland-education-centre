@@ -86,6 +86,6 @@ it('a form with errors, and what comes in its place, pass', async () => {
 
 it('the not found and error pages pass', async () => {
   for (const view of [<NotFound key="n" />, <AccountError key="e" error={new Error('x')} retry={() => undefined} />]) {
-    expect(await a11yProblems(`<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(await AccountLayout({ children: view }))}</body></html>`)).toEqual([])
+    expect(await a11yProblems(`<!DOCTYPE html><html lang="en"><body>${renderToStaticMarkup(await new Browser().visit(() => AccountLayout({ children: view })))}</body></html>`)).toEqual([])
   }
 })

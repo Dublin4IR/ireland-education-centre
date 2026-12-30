@@ -12,7 +12,8 @@ import { text } from './text'
 
 export const pillarPath = (pillar: string) => `/pillars/${pillar}`
 
-export function Shell({ settings, footerPages, children }: { settings: Settings; footerPages: { title: string; slug: string }[]; children: ReactNode }) {
+// `person`: the menu's entries for somebody who is signed in, in place of "Sign in".
+export function Shell({ settings, footerPages, person, children }: { settings: Settings; footerPages: { title: string; slug: string }[]; person?: ReactNode; children: ReactNode }) {
   const { companyName, legalForm, companyNumber, registeredOffice } = settings
   return (
     <>
@@ -37,9 +38,11 @@ export function Shell({ settings, footerPages, children }: { settings: Settings;
                 <li>
                   <a href={PORTAL.book}>{text.bookConsultation}</a>
                 </li>
-                <li>
-                  <a href={PORTAL.signIn}>{text.signIn}</a>
-                </li>
+                {person ?? (
+                  <li>
+                    <a href={PORTAL.signIn}>{text.signIn}</a>
+                  </li>
+                )}
               </>
             ) : null}
           </ul>
