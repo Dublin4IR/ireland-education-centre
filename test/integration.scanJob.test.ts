@@ -106,7 +106,8 @@ describe('C1 a file with no answer', () => {
     const [late, old, clean] = [await file('2 hours', NONE), await file('25 hours', NONE), await file('25 hours', CLEAN)]
     await run()
     for (const who of [student, adviser]) {
-      const { json } = await raw(who, 'GET', '/student-documents?limit=100&sort=-createdAt&depth=0')
+      // By id: staff see the files that other tests left here too, and those can fill a page of the newest 100.
+      const { json } = await raw(who, 'GET', `/student-documents?where[id][in]=${[late, old, clean].map((f) => f.id)}&depth=0`)
       const shown = (f: File) => json.docs.find((d: { id: string }) => d.id === f.id)?.scanStatus
       expect([shown(late), shown(old), shown(clean)]).toEqual(['pending', 'rejected', 'clean'])
       expect([(await open(who, late.filename)).status, (await open(who, old.filename)).status, (await open(who, clean.filename)).status]).toEqual([403, 403, 302])
