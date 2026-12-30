@@ -336,6 +336,7 @@ it('links asked for by email say the same for everyone', async () => {
     w.fill({ email: newEmail() })
     w.press(button)
     await w.says(sent)
+    expect(w.text()).not.toContain('Type your email address') // the box it speaks of is gone
   }
 })
 

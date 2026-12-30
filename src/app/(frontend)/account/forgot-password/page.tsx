@@ -7,7 +7,6 @@ export default function ForgotPasswordPage() {
   return (
     <>
       <h1>{text.forgot.title}</h1>
-      <p>{text.forgot.intro}</p>
       <ForgotForm />
       <p>
         <a href="/account/sign-in">{text.forgot.back}</a>

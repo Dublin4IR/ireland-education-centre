@@ -101,9 +101,10 @@ export const SignUpForm = ({ next, privacy }: { next: string; privacy?: string }
   )
 }
 
-const emailForm = (path: string, button: string, sent: string) => {
+const emailForm = (path: string, button: string, sent: string, intro?: string) => {
   const EmailForm = () => (
     <Form open button={button} run={(d) => call(path, { email: d.get('email'), website: d.get('website') })} after={<p>{sent}</p>}>
+      {intro && <p>{intro}</p>}
       <Email />
       <Trap />
     </Form>
@@ -111,7 +112,7 @@ const emailForm = (path: string, button: string, sent: string) => {
   return EmailForm
 }
 export const ResendForm = emailForm('/accounts/resend-confirmation', text.confirm.resend, text.confirm.sent)
-export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.button, text.forgot.sent)
+export const ForgotForm = emailForm('/accounts/forgot-password', text.forgot.button, text.forgot.sent, text.forgot.intro)
 
 // The three below act on the button only: mail scanners open the links too.
 export const ConfirmForm = ({ token }: { token: string }) => {
