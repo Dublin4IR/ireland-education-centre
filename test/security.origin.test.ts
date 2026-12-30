@@ -35,7 +35,7 @@ it.each(CASES)('student login from %s', async (_, headers, counts) => {
 it('a write from another site changes nothing', async () => {
   const { email, id } = await newAccount(payload)
   const { cookie } = await signIn(email)
-  const patch = (origin: string) => api('PATCH', `/accounts/${id}`, { phone: origin }, { cookie, headers: { origin } })
+  const patch = (origin: string) => api('PATCH', `/accounts/${id}`, { country: origin }, { cookie, headers: { origin } })
   expect((await patch('https://evil.test.invalid')).status).toBe(403)
   expect((await patch(OWN)).status).toBe(200)
 })

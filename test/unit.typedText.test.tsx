@@ -420,7 +420,7 @@ describe('S3: long text is never cut', () => {
     ['studyGaps', application(), 2000, 'Save', answerWords('studyGaps')],
     ['note', application(), 2000, 'Save', answerWords('note')],
   ]
-  const SHORT = [['nationality', 100], ['qualification', 200], ['qualificationGrade', 100], ['englishTestName', 100], ['englishTestScore', 50]] as const
+  const SHORT = [['nationality', 100], ['qualification', 200], ['qualificationGrade', 100], ['englishTestOther', 100], ['englishTestScore', 50]] as const
 
   it.each(BIG)('%s: the browser is not told to cut, and one too many is refused at the box in the words of the server', async (name, page, max, save, server) => {
     await tab.load(page)
@@ -437,17 +437,18 @@ describe('S3: long text is never cut', () => {
   })
 
   it.each(SHORT)('%s, a short box: the same', async (name, max) => {
-    await tab.load(application('app-1', { englishTest: 'taken' }))
+    const stored = name === 'englishTestOther' ? 'englishTestName' : name // one answer in two boxes
+    await tab.load(application('app-1', { englishTest: 'taken', ...(stored !== name && { englishTestName: 'Mine' }) }))
     expect(tab.box(name).hasAttribute('maxlength')).toBe(false)
     const long = 'x'.repeat(max + 1)
     await tab.type({ [name]: long })
     await tab.press('Save')
     expect(tab.calls).toEqual([])
-    expect(wordsAt(tab.box(name))).toContain(answerWords(name)(long))
+    expect(wordsAt(tab.box(name))).toContain(answerWords(stored)(long))
     expect(tab.box(name).value).toBe(long)
     await tab.type({ [name]: long.slice(1) })
     await tab.press('Save')
-    expect(tab.calls[0]?.body.answers).toEqual({ [name]: long.slice(1) })
+    expect(tab.calls[0]?.body.answers).toEqual({ [stored]: long.slice(1) })
   })
 
   it('a year with too many digits is not cut either', async () => {

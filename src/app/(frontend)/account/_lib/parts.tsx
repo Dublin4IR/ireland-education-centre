@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Said } from './Fresh'
 import { text } from './text'
+import { Time } from './Time'
 
 // What happened just before this page was loaded (?done=): one of our own sentences, never text from the address.
 // `when`: the ones this page has, each with whether it fits what is stored.
@@ -9,6 +10,15 @@ export const Done = ({ what, when }: { what: string | undefined; when: Partial<R
     <p role="status">
       {text.done[what as keyof typeof text.done]}
       <Said />
+    </p>
+  ) : null
+
+// A booking that IEC ended, until the student books again or its time has passed.
+export const IecCancelled = ({ at }: { at: string | undefined }) =>
+  at ? (
+    <p role="status">
+      {text.consultations.iecCancelled[0]} <Time at={at} />
+      {text.consultations.iecCancelled[1]}
     </p>
   ) : null
 

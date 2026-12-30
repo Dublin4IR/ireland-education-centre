@@ -11,7 +11,7 @@ import {
 import { adminOrOwnAccount, denyAll, ownAccount } from '../access'
 import { emails } from '../accounts/emails'
 import { accountEndpoints, refuseOtherPage } from '../accounts/endpoints'
-import { birthDateError, nameError, passwordError } from '../accounts/rules'
+import { birthDateError, nameError, passwordError, phoneError } from '../accounts/rules'
 import { COOKIES, countTry, countVisitor, giveBackVisit, LOCK_TIME, MAX_TRIES, refuseOtherSites, sameAnswer } from '../accounts/tries'
 import { signInLog } from '../signInLog'
 
@@ -123,7 +123,8 @@ export const Accounts: CollectionConfig = {
         return birthDateError(value ? new Date(value as string).toISOString().slice(0, 10) : value) ?? true
       },
     },
-    { name: 'phone', type: 'text', maxLength: 40 },
+    // One stored before this rule stops nobody from saving another box.
+    { name: 'phone', type: 'text', validate: (value: unknown, { previousValue }: { previousValue?: unknown }) => (value === previousValue ? true : (phoneError(value) ?? true)) },
     { name: 'country', type: 'text', maxLength: 100 },
     { name: 'levelWanted', type: 'select', options: ['bachelor', 'master', 'diploma', 'short', 'not_sure'] },
     { name: 'intakeWanted', type: 'text', maxLength: 50 },

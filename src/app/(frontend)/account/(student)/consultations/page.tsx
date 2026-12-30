@@ -1,7 +1,7 @@
-import { freeSlots, ownBookings } from '../../../../../consultations/slots'
-import { BookForm, CancelForm } from '../../_lib/forms'
+import { freeSlots, studentTimes } from '../../../../../consultations/slots'
+import { BookForm, CancelForm, FreeTimes } from '../../_lib/forms'
 import { one, type Query } from '../../_lib/next'
-import { Done, Facts } from '../../_lib/parts'
+import { Done, Facts, IecCancelled } from '../../_lib/parts'
 import { student } from '../../_lib/session'
 import { text } from '../../_lib/text'
 import { Time, ZoneNote } from '../../_lib/Time'
@@ -13,14 +13,16 @@ export default async function ConsultationsPage({ searchParams }: { searchParams
   const { payload, user } = await student('/account/consultations')
   const db = payload.db.drizzle
   const now = new Date()
-  const bookings = (await ownBookings(db, user.id)).map((b) => ({ ...b, started: new Date(b.startsAt) <= now }))
+  const [mine, free] = await Promise.all([studentTimes(db, user.id), freeSlots(db)])
+  const bookings = mine.bookings.map((b) => ({ ...b, started: new Date(b.startsAt) <= now }))
   // One that has started does not stand in the way of the next.
   const waits = bookings.some((b) => !b.started)
-  const slots = waits ? [] : await freeSlots(db)
+  const slots = free.map(({ id, startsAt }) => ({ id, startsAt }))
   return (
     <>
       <h1>{t.title}</h1>
       <Done what={one((await searchParams).done)} when={{ booked: waits, cancelled: !waits }} />
+      <IecCancelled at={mine.cancelled} />
       <p>{t.intro}</p>
       {bookings.length ? (
         <>
@@ -46,12 +48,22 @@ export default async function ConsultationsPage({ searchParams }: { searchParams
         </>
       ) : null}
       {waits ? (
-        <p>{t.onlyOne}</p>
+        <>
+          <h2>{t.free}</h2>
+          {slots.length ? (
+            <>
+              <p>{t.onlyOne}</p>
+              <FreeTimes slots={slots} />
+            </>
+          ) : (
+            <p>{t.noneToLookAt}</p>
+          )}
+        </>
       ) : (
         <>
           <h2>{t.book}</h2>
           {slots.length ? (
-            <BookForm slots={slots.map(({ id, startsAt }) => ({ id, startsAt }))} />
+            <BookForm slots={slots} />
           ) : (
             <p>
               {t.none} <a href="/account/messages">{text.messages.write}</a>

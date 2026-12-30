@@ -73,11 +73,11 @@ describe.each(['student', 'company'])('a signed-in %s', (kind) => {
   })
 
   it('can set the fields that are theirs (so the test above is not passing by accident)', async () => {
-    const mine = { name: 'New Name', phone: '000', country: 'Nowhere', levelWanted: 'master', intakeWanted: 'Sept 2027' }
+    const mine = { name: 'New Name', phone: '5550100', country: 'Nowhere', levelWanted: 'master', intakeWanted: 'Sept 2027' }
     expect((await api('PATCH', `/accounts/${me.id}`, mine, session)).status).toBe(200)
-    expect(await row(payload, me.email)).toMatchObject({ name: 'New Name', phone: '000', level_wanted: 'master', intake_wanted: 'Sept 2027' })
-    const res = await graphql(`mutation { updateAccount(id: "${me.id}", data: { phone: "111" }) { phone } }`, session)
-    expect(res.data).toEqual({ updateAccount: { phone: '111' } })
+    expect(await row(payload, me.email)).toMatchObject({ name: 'New Name', phone: '5550100', level_wanted: 'master', intake_wanted: 'Sept 2027' })
+    const res = await graphql(`mutation { updateAccount(id: "${me.id}", data: { phone: "1111111" }) { phone } }`, session)
+    expect(res.data).toEqual({ updateAccount: { phone: '1111111' } })
   })
 
   it('cannot change the password without the change-password endpoint', async () => {

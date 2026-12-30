@@ -1,4 +1,4 @@
-import { TEST_OR_NOT, type Answers } from '../../../../applications/answers'
+import { ETS_LINE, TEST_OR_NOT, type Answers } from '../../../../applications/answers'
 
 // Every word of the account pages that does not come from the database or an endpoint (T1-15). A translation replaces
 // this file.
@@ -208,6 +208,11 @@ export const text = {
     savedNotSent: 'Your answers are saved, but the application is not sent.',
     savedSentUnknown: 'Your answers are saved, but we got no answer about sending. We do not know whether the application was sent. Reload this page to see.',
     testOrNot: TEST_OR_NOT,
+    anotherTest: 'Another test',
+    otherName: 'Name of the other test',
+    otherHint: 'Only if you chose "Another test".',
+    nameTheTest: 'Type the name of the test.',
+    notAnother: 'Empty this box, or choose "Another test" above.',
     answersSaved: 'Your answers are saved.',
     remove: 'Delete this application',
     removeAsk: 'Delete this application, its answers and the files uploaded for it? This cannot be undone.',
@@ -228,8 +233,8 @@ export const text = {
   } satisfies Record<keyof Answers, string>,
   questionHints: {
     qualificationYear: 'Four digits, for example 2024.',
-    englishTestName: 'Only if you have taken one.',
-    englishTestScore: 'Only if you have taken one.',
+    englishTestName: `Only if you have taken one. Not in the list? Choose "Another test". ${ETS_LINE}`,
+    englishTestScore: 'Only if you have taken one. As it stands on your result, for example 7.5, 110 or B2.',
     workExperience: 'If you have none, write "None".',
     studyGaps: 'If you have none, write "None".',
     payment: 'Never write bank details here.',
@@ -258,13 +263,15 @@ export const text = {
     meet: 'Join the meeting (Google Meet)',
     started: 'It has started.',
     cancel: 'Cancel this consultation',
-    cancelAsk: 'Cancel this consultation?',
-    onlyOne: 'You can have one consultation booked at a time. Cancel this one first to choose another time.',
+    cancelAsk: 'Cancel this consultation? You cannot take this time back afterwards.',
+    onlyOne: 'You can have one consultation booked at a time. To choose one of these times, cancel yours first.',
+    iecCancelled: ['IEC cancelled your consultation of', '. Please book another.'],
     book: 'Book a time',
     free: 'Free times',
     chooseTime: 'Choose a time',
     button: 'Book',
     none: 'There are no free times now. Please look again later, or write us a message.',
+    noneToLookAt: 'There are no other free times now, so keep this one if you can.',
   },
   documents: {
     title: 'Documents',
@@ -292,10 +299,15 @@ export const text = {
     applicationField: 'For which application',
     kind: 'What it is',
     file: 'PDF file',
-    fileHint: 'PDF only, 10 MB at most.',
+    fileHint: [
+      'PDF only, 10 MB at most.',
+      'iPhone: open the photo in Preview, tap beside its name, tap Export, choose PDF.',
+      'Android: open Google Drive, tap Camera, photograph the paper itself, tap Done, choose .pdf, tap Save.',
+      'Word file: open it in Pages (iPhone) or Google Docs (Android) and export it as PDF.',
+    ],
     button: 'Upload',
     done: 'Your file is uploaded. The list above shows the result of its virus check.',
-    pdfOnly: 'Choose a PDF file.',
+    pdfOnly: 'This is not a PDF file. Make a PDF of it first: the lines above say how on an iPhone and on Android.',
     tooBig: 'This file is larger than 10 MB.',
     noFile: 'Choose a file.',
     sendFailed: 'The file did not reach our storage. Please try again.',
@@ -308,6 +320,10 @@ export const text = {
       reference: 'Reference',
       enrolment_proof: 'Proof of enrolment',
     },
+    englishTest: (name: string) => `English test result (${name})`,
+    ets: ETS_LINE,
+    whichTest: 'Which test is it? Write its name in your application.',
+    whichTestSent: 'Which test is it? Write to your adviser.',
     proofLater: 'Proof of enrolment can be added once the application is sent.',
   },
   messages: {

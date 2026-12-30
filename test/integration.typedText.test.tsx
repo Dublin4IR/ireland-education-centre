@@ -99,7 +99,7 @@ describe('S1: the endpoint changes the answers it gets', () => {
     }
     for (const stored of [{ englishTest: 'not_yet' }, {}]) {
       const { s, id } = await draft(stored)
-      await s.answer(id, { englishTestScore: '7', englishTestName: 'Example Test' })
+      await s.answer(id, { englishTestScore: '7', englishTestName: 'ETAPP' })
       expect(await answersOf(id)).toEqual(stored)
     }
     const { s, id } = await draft(ANSWERS)
@@ -133,7 +133,7 @@ describe('S1: the endpoint changes the answers it gets', () => {
   it('all questions at once, one save each, five times over', async () => {
     const { s, id } = await draft()
     for (let round = 0; round < 5; round++) {
-      const plain = without({ ...ANSWERS, nationality: `n${round}`, note: `note ${round}` }, 'englishTestName', 'englishTestScore')
+      const plain = without({ ...ANSWERS, nationality: `n${"x".repeat(round)}`, note: `note ${round}` }, 'englishTestName', 'englishTestScore')
       const saves = await Promise.all(Object.entries(plain).map(([key, value]) => s.answer(id, { [key]: value })))
       expect(saves.map((a) => a.status)).toEqual(saves.map(() => 200))
       expect(await answersOf(id)).toEqual(plain)

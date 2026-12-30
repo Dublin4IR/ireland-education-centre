@@ -264,6 +264,7 @@ const nth = (() => {
 })()
 const hostile = (slug: string, field: Flat, current: unknown) => {
   const n = nth()
+  if (slug === 'accounts' && field.name === 'phone') return current === '+353 1 555 0100' ? '+353 1 555 0101' : '+353 1 555 0100'
   if (slug === 'applications' && field.name === 'status') return current === 'documents_needed' ? 'sent_to_university' : 'documents_needed'
   switch (field.type) {
     case 'email':

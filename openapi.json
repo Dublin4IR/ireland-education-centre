@@ -834,7 +834,8 @@
                       "string",
                       "null"
                     ],
-                    "maxLength": 40
+                    "maxLength": 40,
+                    "description": "7 to 15 digits, a leading 00 not counted, with spaces and + ( ) - . only. Empty clears it."
                   },
                   "country": {
                     "type": [
@@ -7269,7 +7270,8 @@
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Letters, no digits."
           },
           "qualification": {
             "type": [
@@ -7284,7 +7286,8 @@
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "At least one letter or digit."
           },
           "qualificationYear": {
             "type": [
@@ -7307,7 +7310,7 @@
               "null"
             ],
             "maxLength": 100,
-            "description": "Needed when a test was taken; dropped otherwise."
+            "description": "Needed when a test was taken; dropped otherwise. A name of the list on the form, or any other."
           },
           "englishTestScore": {
             "type": [
@@ -7315,7 +7318,7 @@
               "null"
             ],
             "maxLength": 50,
-            "description": "Needed when a test was taken; dropped otherwise."
+            "description": "Needed when a test was taken; dropped otherwise. At least one letter or digit; only a number for a listed test whose result is one, such as IELTS Academic."
           },
           "workExperience": {
             "type": [

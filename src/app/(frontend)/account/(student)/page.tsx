@@ -1,6 +1,7 @@
 import { statusLabels } from '../../../../collections/Applications'
-import { ownBookings } from '../../../../consultations/slots'
+import { studentTimes } from '../../../../consultations/slots'
 import { thread } from '../../../../messages/messages'
+import { IecCancelled } from '../_lib/parts'
 import { student } from '../_lib/session'
 import { text } from '../_lib/text'
 import { Time } from '../_lib/Time'
@@ -10,8 +11,8 @@ export const metadata = { title: text.home.title }
 export default async function AccountPage() {
   const { payload, user } = await student('/account')
   const db = payload.db.drizzle
-  const [bookings, { docs: open }, statuses, { messages, hasOlder }] = await Promise.all([
-    ownBookings(db, user.id),
+  const [{ bookings, cancelled }, { docs: open }, statuses, { messages, hasOlder }] = await Promise.all([
+    studentTimes(db, user.id),
     payload.find({
       collection: 'applications', where: { closedAt: { exists: false } }, sort: '-createdAt', select: { courseTitle: true, partnerName: true, status: true },
       joins: false, depth: 0, pagination: false, overrideAccess: false, user,
@@ -29,6 +30,7 @@ export default async function AccountPage() {
       <h1>{text.home.title}</h1>
       <p style={{ overflowWrap: 'anywhere' }}>{text.home.hello(user.name)}</p>
       <h2>{text.home.consultation}</h2>
+      <IecCancelled at={cancelled} />
       {running ? (
         <p>
           {text.home.running} <a href="/account/consultations">{text.home.join}</a>

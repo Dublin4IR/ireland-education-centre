@@ -13,7 +13,7 @@ export const ANSWERS = {
   qualificationGrade: '2.1',
   qualificationYear: 2024,
   englishTest: 'taken',
-  englishTestName: 'Example Test',
+  englishTestName: 'ETAPP',
   englishTestScore: '7.0',
   workExperience: 'None',
   studyGaps: 'None',

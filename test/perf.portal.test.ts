@@ -3,7 +3,7 @@ import { PgDialect } from '@payloadcms/db-postgres/drizzle/pg-core'
 import { sql, type SQL } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { bookedSlots, bookSlot, cancelBooking, freeBookings, freeSlots, giveSlot, openSlots, ownBookings, refuseOverlap, refuseUsedLink, releaseSlots, type Db } from '../src/consultations/slots'
+import { bookedSlots, bookSlot, cancelBooking, freeBookings, freeSlots, giveSlot, openSlots, refuseOverlap, refuseUsedLink, releaseSlots, studentTimes, type Db } from '../src/consultations/slots'
 import { inbox, mark, thread, whomToTell } from '../src/messages/messages'
 import { payloadInstance } from './helpers'
 
@@ -70,7 +70,7 @@ it('free slots, bookings, the inbox and a thread stay within their page budgets'
       // name, pages at most, rows at least
       ['the free slots', 50, 190, freeSlots],
       ['book one', 60, 2, (db) => bookSlot(db, unbooked, slot)],
-      ['my bookings', 15, 1, (db) => ownBookings(db, student)],
+      ['my bookings', 15, 1, (db) => studentTimes(db, student)],
       ['the booked times for staff', 200, 200, (db) => bookedSlots(db, { id: adviser, role: 'adviser' })],
       ['the free times for staff', 200, 190, (db) => openSlots(db, { id: adviser, role: 'adviser' })],
       ['the overlap check', 10, 0, (db) => refuseOverlap(db, adviser, '2035-01-01T10:00:00.000Z', 600)],
