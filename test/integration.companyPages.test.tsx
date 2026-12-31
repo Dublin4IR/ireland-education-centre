@@ -110,6 +110,7 @@ describe('C4: the own row', () => {
   })
 
   it('leaving asks about "you", then leads to the company page, which says so', async () => {
+    const gone = 'You are not in this company now. Your account stays.'
     const co = await second()
     await w.open(co.admin, members(co.company))
     hearQuestions()
@@ -117,8 +118,12 @@ describe('C4: the own row', () => {
     const to = `/account/company?left=${co.company}`
     await vi.waitFor(() => expect(w.assign).toHaveBeenCalledWith(to))
     expect(asked).toEqual([expect.stringMatching(/^Leave this company\?.*you /)])
-    expect(await htmlOf(co.admin, to)).toContain('You left the company.')
-    expect(await htmlOf(co.member, to)).not.toContain('You left')
+    expect(await htmlOf(co.admin, to)).toContain(gone)
+    expect(await htmlOf(co.member, to)).not.toContain(gone) // still in it
+    // Anybody can write such an address, so the words are true for whoever never was in it.
+    const other = await htmlOf(co.member, `/account/company?left=${crypto.randomUUID()}`)
+    expect(other).toContain(gone)
+    expect(other).not.toMatch(/You left/)
   })
 
   it('the only admin is refused in the server words and stays on the page', async () => {

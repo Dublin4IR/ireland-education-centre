@@ -13,6 +13,7 @@ import { mail } from '../email/mail'
 import type { Account } from '../payload-types'
 import { adminThere, companiesLike, hashToken, inviteFor, roleIn, type Role } from './data'
 import { INVITE_DAYS } from './emails'
+import { plain } from './plain'
 
 // Company accounts (T1-32, doc 07 4.4 and 4.10). Sales or Admin invites a company from its quote; company admins invite,
 // renew, remove and change their own company's people. The last company admin who has joined cannot be removed or made a
@@ -132,7 +133,7 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
       // One at a time, so that two quotes of one company at the same moment do not both find nothing.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('company from a quote', 0))`)
       const like = body.newCompany === true ? [] : await companiesLike(tx, q.company_name, [email, cleanEmail(seen[0].email)])
-      if (like.length) throw new APIError(`We may have this company already: ${like.map((c) => `"${c.name}"`).join(', ')}. Link the quote to it, or invite as a new company all the same.`, 409)
+      if (like.length) throw new APIError(`We may have this company already: ${like.map((c) => `"${plain(c.name)}"`).join(', ')}. Link the quote to it, or invite as a new company all the same.`, 409)
       company = (await tx.execute<{ id: string }>(sql`INSERT INTO companies (name, trusted, blocked) VALUES (${q.company_name}, false, false) RETURNING id`)).rows[0].id
       // `updated_at` stays: the page the button is on is still open, and nothing its form can save has changed.
       await tx.execute(sql`UPDATE quote_requests SET company_id = ${company} WHERE id = ${quote}`)
@@ -159,7 +160,7 @@ const linkQuote = post('/link-quote', async (req, body) => {
     if (!company && !now) return 'This quote is in no company.'
     // The company may be deleted by the nightly job at this moment: then it is not there after the wait.
     if (!(await lockCompany(tx, (now ?? company)!))) throw noCompany()
-    const [{ name }] = (await tx.execute<{ name: string }>(sql`SELECT name FROM companies WHERE id = ${now ?? company}`)).rows
+    const name = plain((await tx.execute<{ name: string }>(sql`SELECT name FROM companies WHERE id = ${now ?? company}`)).rows[0].name)
     if (company && now && company !== now) throw new APIError(`Take it out of "${name}" first.`, 409)
     // `updated_at` stays, as above.
     await tx.execute(sql`UPDATE quote_requests SET company_id = ${company} WHERE id = ${quote}`)

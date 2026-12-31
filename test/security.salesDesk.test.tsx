@@ -194,6 +194,22 @@ describe('an invite from a quote never makes a stranger company admin', () => {
   })
 })
 
+it('a company name cannot turn the words for Sales around, or make a line of its own', async () => {
+  const name = `Turned ${crypto.randomUUID()} \u202E\nPress OK`
+  const c = await newCompany(payload, mail, sales, { companyName: name })
+  const other = await newCompany(payload, mail, sales)
+  const quote = (await newQuote(payload, { companyName: name })).id
+  const hint = await fromQuote(sales, { quote })
+  const linked = await link(sales, quote, c.company)
+  const elsewhere = await link(sales, quote, other.company)
+  const out = await link(sales, quote, null)
+  expect([hint.status, linked.status, elsewhere.status, out.status]).toEqual([409, 200, 409, 200])
+  for (const words of [said(hint), linked.body.message, said(elsewhere), out.body.message]) {
+    expect(words).toContain(`"${name.replace(' \u202E\n', ' ')}"`)
+    expect(words).not.toMatch(/[\p{Cf}\n]/u)
+  }
+})
+
 describe('Sales invites for any company', () => {
   it('another company admin, who then sees that company and no other; an unknown company is a 404', async () => {
     const c = await newCompany(payload, mail, sales)

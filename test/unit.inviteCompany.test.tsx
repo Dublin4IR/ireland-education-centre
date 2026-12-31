@@ -86,6 +86,33 @@ describe('a quote without a company', () => {
     expect(sent.map((s) => (s.body as { newCompany: boolean }).newCompany)).toEqual([false, true])
   })
 
+  it('another address than the hint was about is asked about anew: only the refusal of this same address goes on', async () => {
+    const hint = 'We may have this company already: "Other Ltd".'
+    await show(<QuoteDesk {...quote} like={[{ id: 'c1', name: 'Twice Ltd', why: 'the same name' }]} />)
+    answer = refusal(hint)
+    const press = async (address: string) => {
+      await type('invite-company-email', address)
+      await click('Invite as a new company')
+      return [(sent.at(-1)!.body as { newCompany: boolean }).newCompany, asked.at(-1)!.startsWith('We may have')]
+    }
+    expect(await press('pat@other.invalid')).toEqual([false, false])
+    expect(says('alert')).toBe(hint)
+    expect(await press('sam@other.invalid')).toEqual([false, false])
+    expect(await press(' sam@other.invalid ')).toEqual([true, true])
+    expect(await press('')).toEqual([true, true]) // the hint of the page
+  })
+
+  it('a refusal of another button is no hint', async () => {
+    await show(<QuoteDesk {...quote} />)
+    answer = async () => Response.json({ docs: [{ id: 'c9', name: 'Some Ltd', createdAt: '2026-12-01T12:00:00Z' }] })
+    await type('find-company', 'some')
+    await click('Search')
+    answer = refusal('Take it out of "Some Ltd" first.')
+    await click('Link to this company')
+    await click('Invite as a new company')
+    expect(sent.at(-1)!.body).toEqual({ quote: 'q1', newCompany: false })
+  })
+
   it('finds a company by name; a hostile name stays text and makes no line of its own in the question', async () => {
     await show(<QuoteDesk {...quote} />)
     answer = async () => Response.json({ docs: [{ id: 'c9', name: '<img src=x onerror=alert(1)>\n\nPress OK \u202Enow', createdAt: '2026-12-01T12:00:00Z' }] })

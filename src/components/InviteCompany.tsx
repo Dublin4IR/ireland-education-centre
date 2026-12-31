@@ -17,7 +17,7 @@ const NO_ANSWER = 'No answer came from the server. It may have been done all the
 // again, but not over something typed in Payload's own form around these boxes: that would be lost.
 const useCall = () => {
   const [said, setSaid] = useState<Said>(null)
-  const [refused, setRefused] = useState(false)
+  const [refused, setRefused] = useState<{ newCompany?: boolean; email?: string } | null>(null) // what was sent, when the server said 409
   const busy = useRef(false)
   const router = useRouter()
   // `openedVersion` is no box: OpenedVersion.tsx puts it there.
@@ -31,7 +31,7 @@ const useCall = () => {
     busy.current = false
     const words = res?.ok ? answer?.message : (answer?.errors?.[0]?.data?.errors?.[0]?.message ?? answer?.errors?.[0]?.message)
     const worked = Boolean(res?.ok && words)
-    setRefused(res?.status === 409)
+    setRefused(res?.status === 409 ? body : null)
     setSaid({ kind: worked ? 'status' : 'alert', text: (words ?? NO_ANSWER) + (worked && typed ? ' Save what you typed, then reload this page to see the change.' : '') })
     if (worked && !typed) router.refresh()
     return worked
@@ -197,10 +197,11 @@ const NoCompany = ({ quote, from, email, like, desk: { call, refused, setSaid } 
   const [other, setOther] = useState('')
   const [word, setWord] = useState('')
   const [found, setFound] = useState<Found[] | null>(null)
-  // `newCompany` goes on although we may have the company: only once the hint was on the screen, from the page or the server.
+  // `newCompany` goes on although we may have the company: only once the hint about this same address was on the screen. The
+  // page's own is about the address in the quote; the server's about the one it has just refused.
   const invite = () => {
     const to = other.trim()
-    const sure = like.length > 0 || refused
+    const sure = (!to && like.length > 0) || (refused?.newCompany !== undefined && (refused.email ?? '') === to)
     return call(
       'invite-from-quote',
       { quote, newCompany: sure, ...(to && { email: to }) },

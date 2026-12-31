@@ -14,7 +14,7 @@ export const companyText = {
     noNote: 'No note yet',
     joined: (company: string) => `You joined ${company}.`,
     nowMember: (company: string) => `You are now a member of ${company}, not a company admin.`,
-    left: 'You left the company.',
+    left: 'You are not in this company now. Your account stays.',
     settings: 'Your email address, your password, your data and deleting your account',
   },
   settings: {
