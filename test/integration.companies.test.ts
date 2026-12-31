@@ -7,6 +7,7 @@ import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { deletePerson } from '../src/accounts/deletePerson'
 import { exportPerson } from '../src/accounts/exportPerson'
+import { hashToken } from '../src/companies/data'
 import { lockCompany } from '../src/companies/endpoints'
 import { deleteOldLeads, eraseLeadsOf } from '../src/leads/data'
 import type { Account } from '../src/payload-types'
@@ -65,17 +66,35 @@ describe('a company from its quote', () => {
     expect(await q(payload, 'SELECT 1 FROM accounts_sessions WHERE _parent_id = $1', [admin.id])).toHaveLength(1)
   })
 
-  it('two clicks at once make one company; a second invite renews the first and stops its link', async () => {
+  it('two clicks at once make one company and one invite, and the newest link works', async () => {
     const quote = await newQuote(payload)
     const both = await Promise.all([1, 2].map(() => sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })))
     expect(both.map((r) => r.status)).toEqual([200, 200])
     expect(both[0].body.company).toBe(both[1].body.company)
     expect(both[0].body.member).toBe(both[1].body.member)
     await settle()
-    expect(await q(payload, 'SELECT 1 FROM company_members WHERE company_id = $1', [both[0].body.company])).toHaveLength(1)
-    const [first, second] = mail.map((m) => tokenOf(m.html))
-    expect((await new Browser().send('POST', '/company-members/accept', { token: first, name: 'X', password: PASSWORD })).status).toBe(400)
-    expect((await new Browser().send('POST', '/company-members/accept', { token: second, name: 'X', password: PASSWORD })).status).toBe(200)
+    const rows = await q(payload, 'SELECT invite_token_hash FROM company_members WHERE company_id = $1', [both[0].body.company])
+    expect(rows).toHaveLength(1)
+    // An email carries the link as it is when it goes out, so both can have the newest one.
+    const newest = mail.map((m) => tokenOf(m.html)).find((token) => hashToken(token) === rows[0].invite_token_hash)
+    expect((await new Browser().send('POST', '/company-members/accept', { token: newest, name: 'X', password: PASSWORD })).status).toBe(200)
+  })
+
+  it('a second invite and a new link each stop the link before, and "Send a new link" says so', async () => {
+    const quote = await newQuote(payload)
+    const press = async (path: string, body: object) => {
+      const res = await sales.send('POST', `/company-members/${path}`, body)
+      expect(res.status).toBe(200)
+      await settle()
+      return { ...res.body, token: tokenOf(mail.at(-1)!.html) }
+    }
+    const first = await press('invite-from-quote', { quote: quote.id })
+    const second = await press('invite-from-quote', { quote: quote.id })
+    const third = await press('resend', { member: first.member })
+    expect(second.message).toBe(`The invite was sent to ${quote.email}. The link works for 7 days.`)
+    expect(third.message).toBe(`The invite was sent to ${quote.email}. The link works for 7 days. The old link no longer works.`)
+    const join = async (token: string) => (await new Browser().send('POST', '/company-members/accept', { token, name: 'X', password: PASSWORD })).status
+    expect([await join(first.token), await join(second.token), await join(third.token)]).toEqual([400, 400, 200])
   })
 
   it('Sales can invite another company admin to the same company, at another address, after the first one left', async () => {

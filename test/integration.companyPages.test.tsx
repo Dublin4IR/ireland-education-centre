@@ -140,7 +140,7 @@ describe("the server's words after invite, send again, role and remove", () => {
     w.button('Send the invite').click()
     await said(`The invite was sent to ${fresh}. The link works for 7 days.`)
     w.button(`Send a new link: ${email}`).click()
-    await said(`The invite was sent to ${email}. The link works for 7 days.`)
+    await said(`The invite was sent to ${email}. The link works for 7 days. The old link no longer works.`)
     w.button(`Change role: ${co.member.email}`).click()
     await said('The role is changed.')
     w.button(`Remove: ${co.member.email}`).click()

@@ -274,6 +274,15 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
   needs it, and it is the only link back to the request. Every export and delete is a row in the table `privacy_log`, listed on
   the same screen (the newest 50): when, which Admin, the reference, the account id, never a name or an address. Nothing changes
   or deletes a row; how long rows are kept is not decided yet.
+- **A company and its people:** Companies, then the company, shows who joined, which invites wait, its quotes, and "no company admin"
+  when that is so. Sales and Admins (2-step) invite there, send a new link or withdraw an invite. A second quote of a company we
+  have is linked on the quote's own page. The names offered there are a hint: anybody can type any name into the quote form, so phone
+  first when unsure. From then on the company's admins read that quote with its status and note.
+- **Take somebody out of a company:** only an Admin with 2-step, also the last company admin; Sales cannot. Phone the company first: we
+  cannot know who is right inside it. The question says how many old requests are deleted the next night (only when nobody else has
+  joined) and which invites still wait: withdraw those that should not work. The log has one line `an Admin took somebody out of a
+  company`, with ids only. To bring somebody back, invite the address again on the same page. When only members are left, take one
+  out and invite them again as company admin.
 - Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step): quotes, sign-ups, clicks, accounts and applications.
 - Course links: publishing a course (in `/admin` or with the loader's `--publish`) makes its counted link `/go/...` in Short Links if it has
   none, and the course button uses it. It goes to the official address on the course. A course published before this rule gets

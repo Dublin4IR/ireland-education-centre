@@ -200,7 +200,7 @@ const resend = post('/resend', async (req, body) => {
         updated_at = now() WHERE id = ${member}`)
     return m.invite_email
   })
-  return Response.json({ message: await send(req, member, email) })
+  return Response.json({ message: `${await send(req, member, email)} The old link no longer works.` })
 })
 
 // The company is locked before the caller's own role is read, so two admins removing each other at once end with one.
