@@ -7,6 +7,7 @@ import { newStaff, payloadInstance } from './helpers'
 import { Browser, code, PASSWORD, SECRET } from './http'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: () => undefined })) // no emails here
 
 let payload: Payload
 let parked: string[] = []

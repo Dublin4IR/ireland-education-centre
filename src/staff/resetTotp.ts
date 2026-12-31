@@ -7,11 +7,12 @@ import { requireTx } from '../db/tables'
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
-type Action = 'code' | 'password' | 'email' | 'created'
-// In the transaction of the change itself: no log row, no change.
+export type Action = 'code' | 'password' | 'email' | 'created'
+// In the transaction of the change itself: no log row, no change. Answers with the id of one of its rows.
 export const logStaffChange = async (req: PayloadRequest, id: string, actions: Action[]) => {
   const rows = actions.map((action) => sql`(${id}, ${req.user!.id}, ${action})`)
-  if (rows.length) await (await requireTx(req)).execute(sql`INSERT INTO totp_reset_log (user_id, reset_by, action) VALUES ${sql.join(rows, sql`, `)}`)
+  if (!rows.length) return
+  return (await (await requireTx(req)).execute<{ id: string }>(sql`INSERT INTO totp_reset_log (user_id, reset_by, action) VALUES ${sql.join(rows, sql`, `)} RETURNING id`)).rows[0].id
 }
 
 // POST /api/users/:id/reset-2fa, for a lost phone (D-135). Clears the 2-step secret and every session, so the person signs
@@ -30,8 +31,7 @@ export const resetTotp: Endpoint = {
     const password = randomBytes(12).toString('base64url') // 16 characters, 96 bits
     await initTransaction(req)
     try {
-      await req.payload.update({ collection: 'users', id, data: { totpSecret: null, sessions: [], password }, overrideAccess: true, req })
-      await logStaffChange(req, id, ['code']) // guardStaffChange logs the password
+      await req.payload.update({ collection: 'users', id, data: { totpSecret: null, sessions: [], password }, overrideAccess: true, req, context: { resetsTotp: true } }) // guardStaffChange logs both
       await commitTransaction(req)
     } catch (error) {
       await killTransaction(req)

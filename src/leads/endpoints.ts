@@ -1,15 +1,18 @@
 import { sql } from '@payloadcms/db-postgres'
 import { createHash } from 'node:crypto'
-import { APIError, Forbidden, ValidationError, type Endpoint, type PayloadRequest } from 'payload'
+import { APIError, commitTransaction, Forbidden, initTransaction, killTransaction, ValidationError, type Endpoint, type PayloadRequest } from 'payload'
 import { totpAccess } from 'payload-totp'
-import { hasRole } from '../access'
+import { accountId, hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
+import { membershipsOf, roleIn } from '../companies/data'
+import { lockCompany } from '../companies/endpoints'
+import { requireTx } from '../db/tables'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
 import { newsToken } from '../email/kinds'
 import { mail } from '../email/mail'
 import { deleteLeadsOf, leadCounts, leadsOf, logPrivacy } from './data'
-import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN } from './rules'
+import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN, type QuoteInput } from './rules'
 import { cleanEmail } from '../accounts/rules'
 
 // The public lead forms (T1-11, T1-12, T1-13). Payload's own create is closed (G12), so these are the only way in.
@@ -52,6 +55,32 @@ const topicList = async (req: PayloadRequest): Promise<string[]> => {
   return (trainingTopics ?? []).map((t) => t.label)
 }
 
+// Of a signed-in admin of exactly one company the quote belongs to it, and this answers with its name. Only the login counts,
+// never what was typed: a stranger could put a quote on a company's page. The company is locked and the role asked again
+// after that, so a role taken away at this moment counts.
+const saveQuote = async (req: PayloadRequest, quote: QuoteInput): Promise<string | null> => {
+  const save = (company?: string) =>
+    req.payload.create({ collection: 'quote-requests', data: { ...quote, status: 'new', pillar: '4', company }, depth: 0, overrideAccess: true, req })
+  const me = accountId(req.user)
+  const [only, ...more] = me ? await membershipsOf(req.payload.db.drizzle, String(me)) : []
+  if (!only || more.length || only.role !== 'company_admin') {
+    await save()
+    return null
+  }
+  await initTransaction(req)
+  try {
+    const tx = await requireTx(req)
+    await lockCompany(tx, only.company)
+    const still = (await roleIn(tx, only.company, String(me))) === 'company_admin'
+    await save(still ? only.company : undefined)
+    await commitTransaction(req)
+    return still ? only.name : null
+  } catch (error) {
+    await killTransaction(req)
+    throw error
+  }
+}
+
 export const requestQuote: Endpoint = {
   path: '/submit',
   method: 'post',
@@ -62,8 +91,9 @@ export const requestQuote: Endpoint = {
     const checked = checkQuote(body, await topicList(req))
     if (!checked.ok) return form ? back('/corporate/quote', wrong(Object.keys(checked.errors))) : invalid('quote-requests', checked.errors)
     // `website` is the trap: hidden on the page, so only a bot fills it, and it is told all went well.
+    let company: string | null = null
     if (!body.website) {
-      await payload.create({ collection: 'quote-requests', data: { ...checked.data, status: 'new', pillar: '4' }, overrideAccess: true })
+      company = await saveQuote(req, checked.data)
       // After the answer, and with no name or message in it (D-097). A missing address must not fail the form.
       later(payload, async () => {
         if (!process.env.SALES_ALERT_EMAIL) return payload.logger.warn('quote alert: SALES_ALERT_EMAIL is not set, so Sales was not told (see .env.example)')
@@ -71,7 +101,7 @@ export const requestQuote: Endpoint = {
         if (!(await overLimit(req, 'quote-alert', { max: 3, who: 'sales' }))) await mail(payload, 'quoteAlert', {})
       })
     }
-    return form ? back('/corporate/quote', '?done=1') : Response.json({ message: 'We got your request.' })
+    return form ? back('/corporate/quote', '?done=1') : Response.json({ message: `We got your request. ${company ? `You find it on the page of ${company}. ` : ''}Someone will be in touch.` })
   },
 }
 

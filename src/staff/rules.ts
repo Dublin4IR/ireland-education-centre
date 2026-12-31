@@ -11,14 +11,17 @@ import {
   type CollectionBeforeOperationHook,
   type PayloadRequest,
 } from 'payload'
+import { emails } from '../accounts/emails'
 import { cleanEmail } from '../accounts/rules'
 import { checkPresent, clearVisits, isPassword } from '../accounts/tries'
 import { releaseSlots } from '../consultations/slots'
 import { requireTx } from '../db/tables'
+import { mail, mailNow } from '../email/mail'
 import { HOW_DATE } from '../facts/dateFormat'
 import { isDate } from '../facts/dates'
+import { later } from '../later'
 import { changed, iso } from '../saves/changed'
-import { logStaffChange } from './resetTotp'
+import { logStaffChange, type Action } from './resetTotp'
 
 export const MIN_PASSWORD = 12
 
@@ -70,12 +73,24 @@ export const judgeStaff = async (req: PayloadRequest, id: string, opened: unknow
   if (now && opened !== JSON.stringify([now.name, now.email, now.role, iso(now.deactivated_at) ?? null])) throw changed()
 }
 
+// After the answer, so when the change is stored for good. A save can still be refused after this was asked for: then the row
+// of the log, written in the same transaction, is not there.
+const tellStaff = ({ payload }: PayloadRequest, { id, name, email }: { id: string; name: string; email: string }, did: Action[], log: string) =>
+  later(payload, async () => {
+    if (!(await payload.db.drizzle.execute(sql`SELECT 1 FROM totp_reset_log WHERE id = ${log}`)).rowCount) return
+    const what = did.join(' ')
+    await Promise.all([
+      mail(payload, 'staffChanged', { id, what }),
+      did.includes('email') && mailNow(payload, { to: email, ...emails.staffChanged(name, what) }), // the row holds the old address no more
+    ])
+  })
+
 // Role, deactivation and the 2-step secret change only here; the database trigger in
 // src/db/staffGuard.ts refuses every other write to them.
 export const guardStaffChange: CollectionBeforeChangeHook = async ({ context, data, originalDoc, operation, req }) => {
   const { currentPassword } = data
   delete data.currentPassword // never stored, returned or logged
-  const { openedStaff } = context
+  const { openedStaff, resetsTotp } = context
   delete context.openedStaff // of this one save
   if (operation === 'create') {
     data.deactivatedAt = null
@@ -121,8 +136,10 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ context, da
   if (staff && staff.id !== originalDoc.id) {
     // The login does not say that it is locked: after earlier wrong tries the new password would look wrong for 10 minutes.
     if (newPassword) Object.assign(data, { loginAttempts: 0, lockUntil: null })
-    // The code of somebody switched off. `resetTotp` logs its own.
-    await logStaffChange(req, originalDoc.id, [...(off && before.secret ? ['code' as const] : []), ...(newPassword ? ['password' as const] : []), ...(newEmail ? ['email' as const] : [])])
+    // `code`: a reset, or somebody switched off who had one.
+    const did: Action[] = [...(resetsTotp || (off && before.secret) ? ['code' as const] : []), ...(newPassword ? ['password' as const] : []), ...(newEmail ? ['email' as const] : [])]
+    const log = await logStaffChange(req, originalDoc.id, did)
+    if (log && !off) tellStaff(req, originalDoc as { id: string; name: string; email: string }, did, log)
   }
   if (next.role === before.role && off === before.off && secret === before.secret) return data
 

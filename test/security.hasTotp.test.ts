@@ -6,6 +6,7 @@ import { newStaff, payloadInstance } from './helpers'
 import { Browser, SECRET } from './http'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: () => undefined })) // no emails here
 
 // `hasTotp` says whether a staff member has set up 2-step. payload-totp's access rules and screens go by it, so a wrong answer
 // would either lock staff out or let them past the forced setup.

@@ -1155,7 +1155,7 @@
           "Student accounts"
         ],
         "summary": "Download your own data",
-        "description": "Students and company people. One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
+        "description": "Students and company people. Quote requests and news sign-ups made with the account's email address are in it for both. One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
         "security": [
           {
             "login": []
@@ -4087,7 +4087,7 @@
           "Leads"
         ],
         "summary": "Send a corporate quote request",
-        "description": "The topic is one of the labels staff keep in site settings, or `Other` with `topicOther`. Staff get an email that says only that a request arrived. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
+        "description": "The topic is one of the labels staff keep in site settings, or `Other` with `topicOther`. Staff get an email that says only that a request arrived. Sent by a signed-in company admin of exactly one company, the request belongs to that company, and `message` names it; what is typed never decides this. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
         "security": [],
         "requestBody": {
           "required": true,

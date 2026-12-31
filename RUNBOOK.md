@@ -73,8 +73,12 @@ different made-up `x-vercel-forwarded-for` each time. The 11th must answer 429.
 Forms that take an email (sign-up, resend, forgot password, change email) answer first and work after. If someone says
 no email came, see "Email" below; `work after the answer failed` in the log means that the work before the email failed.
 
-The staff "Forgot password" screen says "Email sent" even when none was: at most one goes out per person per 15 seconds, and
-after 10 tries in an hour from one address (one office) none does until the next hour.
+The staff "Forgot password" screen says "If this address belongs to a staff member, an email is on its way" whoever asks: at most
+one goes out per person per 15 seconds and 5 an hour, and after 10 tries in an hour from one address (one office) none does until
+the next hour. An Admin can set a new password on the person's page.
+
+When an Admin changes a colleague's email, password or 2-step login, that colleague gets an email. For a new email address the old
+one gets it too: tried 3 times, then lost with one line `an email was given up` in the log. Somebody switched off gets none.
 
 The form limit is 10 calls an hour per address and form. To clear it: `DELETE FROM form_rate;`
 
