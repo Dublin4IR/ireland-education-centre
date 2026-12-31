@@ -15,6 +15,7 @@ import { CompanyDesk, QuoteDesk } from './InviteCompany'
 // behind them ask again.
 
 const day = new Intl.DateTimeFormat('en-IE', { day: 'numeric', month: 'long', timeZone: 'Europe/Dublin' })
+const dayAndTime = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 const longDay = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeZone: 'Europe/Dublin' })
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
 type Props = Pick<UIFieldServerProps, 'data' | 'payload' | 'req'>
@@ -66,7 +67,7 @@ export const CompanyPeople = async ({ data, payload, req }: Props) => {
             ? `Make ${plain(p.name ?? '')} (${p.email}) the company admin of "${name}"? They will see all its quotes and people, and can invite people and take them out.\n\nPhone the company first.`
             : null,
       }))}
-      quotes={quotes.map((q) => ({ id: q.id, text: `${q.topic}, ${longDay.format(new Date(q.sentAt))}`, status: q.status }))}
+      quotes={quotes.map((q) => ({ id: q.id, text: `${q.topic}, ${dayAndTime.format(new Date(q.sentAt))}`, status: q.status }))}
     />
   )
 }

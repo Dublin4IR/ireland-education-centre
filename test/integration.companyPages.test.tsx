@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { htmlOf, openWindow } from './accountPages.helpers'
+import { ask, htmlOf, openWindow } from './accountPages.helpers'
 import { fakeMail, newAccount, newEmail, PASSWORD, settle, waiting } from './accounts.helpers'
 import { staffBrowser } from './applications.helpers'
 import { accept, linkFor, newCompany, q, waitingInvite } from './companies.helpers'
@@ -205,7 +205,82 @@ describe('C6: the login ended', () => {
     type('input[name=name]', 'New Person')
     type('input[name=password]', PASSWORD)
     w.button('Accept the invite').click()
-    await vi.waitFor(() => expect(w.assign).toHaveBeenCalledWith('/account/company'))
+    const to = `/account/company?joined=${co.company}`
+    await vi.waitFor(() => expect(w.assign).toHaveBeenCalledWith(to))
+  })
+})
+
+describe('W1: the role was taken away, the login is there', () => {
+  const demoted = async () => {
+    const co = await company()
+    expect((await co.admin.send('POST', '/company-members/set-role', { member: co.memberRow, role: 'company_admin' })).status).toBe(200)
+    await w.open(co.admin, members(co.company))
+    expect((await co.member.send('POST', '/company-members/set-role', { member: co.adminRow, role: 'member' })).status).toBe(200)
+    return co
+  }
+
+  it('with typed text: the server says why, the text stays, and nobody is sent to sign in', async () => {
+    await demoted()
+    type('input[name=email]', 'typed@test.invalid')
+    w.button('Send the invite').click()
+    await said('Only a company admin can do this.')
+    expect(w.text()).not.toContain('Your login has ended')
+    expect(w.$<HTMLInputElement>('input[name=email]').value).toBe('typed@test.invalid')
+    expect(w.assign).not.toHaveBeenCalled()
+  })
+
+  it('with nothing typed: the same words, on the same page', async () => {
+    const co = await demoted()
+    w.button(`Remove: ${co.member.email}`).click()
+    await said('Only a company admin can do this.')
+    expect(w.assign).not.toHaveBeenCalled()
+  })
+})
+
+describe('W3: the link ends while its page is open', () => {
+  it('the form says so and offers to sign in; an error of a field does not', async () => {
+    const co = await company()
+    const { email, row } = await waitingInvite(payload, co.admin, co.company)
+    await w.open(new Browser(), `/account/company/accept?token=${linkFor(mail, email)}`)
+    const press = (password: string) => {
+      type('input[name=name]', 'New Person')
+      type('input[name=password]', password)
+      w.button('Accept the invite').click()
+    }
+    w.answerWith(async () => Response.json({ errors: [{ message: 'x', data: { errors: [{ path: 'password', message: 'Choose another one.' }] } }] }, { status: 400 }))
+    press(PASSWORD)
+    await said('Choose another one.')
+    expect(w.window.document.querySelector('form a')).toBeNull()
+    await co.admin.send('POST', '/company-members/remove', { member: row })
+    press(PASSWORD)
+    await said('If you have joined already, sign in.')
+    expect([w.$('form a').getAttribute('href'), w.$('form a').textContent]).toEqual(['/account/sign-in', 'Sign in'])
+  })
+})
+
+describe('W7: removing somebody who never joined', () => {
+  it('asks about the invite, not about an account; for somebody who joined the question stays', async () => {
+    const co = await company()
+    const { email } = await waitingInvite(payload, co.admin, co.company)
+    await w.open(co.admin, members(co.company))
+    hearQuestions()
+    w.button(`Remove: ${email}`).click()
+    await said('Removed from the company.')
+    w.button(`Remove: ${co.member.email}`).click()
+    await vi.waitFor(() => expect(asked).toHaveLength(2))
+    expect(asked[0]).toBe(`Remove ${email} from this company? They have not joined yet, and the link in their invite stops working.`)
+    expect(asked[1]).toContain('Their account stays')
+  })
+})
+
+describe('W8: the page of the link for a new address', () => {
+  it('has words for a student and for a company person, who has no profile', async () => {
+    const html = await htmlOf(new Browser(), '/account/confirm-email-change?token=x')
+    expect(html).toContain('Go to your account to ask for a new link')
+    expect(html).not.toContain('profile<')
+    const co = await company()
+    expect((await ask(co.admin, '/account/profile')).redirect).toBe('/account/company')
+    expect(await htmlOf(co.admin, '/account/company')).toContain('Your email address, your password, your data')
   })
 })
 

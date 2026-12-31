@@ -418,6 +418,21 @@ describe('the box on the company page', () => {
     expect(await drawnFor(CompanyPeople, c.company, 'sales')).toContain('This company has no company admin.')
   })
 
+  it('two quotes with one topic on one day differ by their time', async () => {
+    const c = await newCompany(payload, mail, sales)
+    const second = await newQuote(payload)
+    await link(sales, second.id, c.company)
+    await q(payload, `UPDATE quote_requests SET created_at = '2026-12-31T09:05:00Z' WHERE id = $1`, [c.quote.id])
+    await q(payload, `UPDATE quote_requests SET created_at = '2026-12-31T14:30:00Z' WHERE id = $1`, [second.id])
+    const html = await drawnFor(CompanyPeople, c.company, 'sales')
+    expect(html).toMatch(/Other, 31 December 2026 at 14:30<.*Other, 31 December 2026 at 09:05</)
+  })
+
+  it('a wide list of people scrolls in its own box, which the keyboard reaches', async () => {
+    const c = await newCompany(payload, mail, sales)
+    expect(await drawnFor(CompanyPeople, c.company, 'sales')).toMatch(/<fieldset style="[^"]*min-width:0[^"]*">.*<div role="region" aria-label="People" tabindex="0" style="overflow-x:auto"><table/)
+  })
+
   it('the question before taking out the last person counts the requests that go the next night, and names the open invites', async () => {
     const c = await newCompany(payload, mail, sales)
     // The question goes to the button as it is, so it is read from the props of what is drawn.

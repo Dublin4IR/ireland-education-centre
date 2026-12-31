@@ -51,7 +51,8 @@ const onEnter = (act: () => unknown) => (e: KeyboardEvent) => {
   e.preventDefault()
   void act()
 }
-const box = { margin: '1.5rem 0', padding: '0.5rem 1rem 1rem' }
+// `minWidth`: a fieldset grows with its content otherwise, and a wide table in it could not scroll.
+const box = { minWidth: 0, margin: '1.5rem 0', padding: '0.5rem 1rem 1rem' }
 const part = { margin: '1rem 0 0.25rem' }
 const page = (list: 'companies' | 'quote-requests', id: string) => `/admin/collections/${list}/${id}`
 const askAdmin = (email: string, name: string) => `Invite ${email} as a company admin of "${name}"? They will see all its quotes and people, and can take out its admins.`
@@ -90,49 +91,51 @@ export const CompanyDesk = ({ company, name, noAdmin, people, quotes }: { compan
           </p>
         )}
         {people.length > 0 && (
-          <table cellPadding={6}>
-            <thead>
-              <tr style={{ textAlign: 'left' }}>
-                <th scope="col">Name</th>
-                <th scope="col">Address</th>
-                <th scope="col">Role</th>
-                <th scope="col">Joined or invited</th>
-                <td />
-              </tr>
-            </thead>
-            <tbody>
-              {people.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td>{p.email}</td>
-                  <td>{p.role}</td>
-                  <td>{p.state}</td>
-                  <td>
-                    {!p.joined && (
-                      <>
-                        <button type="button" aria-label={`Send a new link: ${p.email}`} onClick={() => call('resend', { member: p.id }, `Email a new link to ${p.email}? The old link stops working.`)}>
-                          Send a new link
-                        </button>{' '}
-                        <button type="button" aria-label={`Withdraw: ${p.email}`} onClick={() => call('remove', { member: p.id, invite: true }, `Withdraw the invite to ${p.email}? Its link stops working.`)}>
-                          Withdraw
-                        </button>
-                      </>
-                    )}
-                    {p.lead && (
-                      <button type="button" aria-label={`Make company admin: ${p.email}`} onClick={() => call('set-role', { member: p.id, role: 'company_admin' }, p.lead!)}>
-                        Make company admin
-                      </button>
-                    )}{' '}
-                    {p.ask && (
-                      <button type="button" aria-label={`Take out: ${p.email}`} onClick={() => call('remove', { member: p.id }, p.ask!)}>
-                        Take out
-                      </button>
-                    )}
-                  </td>
+          <div role="region" aria-label="People" tabIndex={0} style={{ overflowX: 'auto' }}>
+            <table cellPadding={6}>
+              <thead>
+                <tr style={{ textAlign: 'left' }}>
+                  <th scope="col">Name</th>
+                  <th scope="col">Address</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Joined or invited</th>
+                  <td />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {people.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td>{p.email}</td>
+                    <td>{p.role}</td>
+                    <td>{p.state}</td>
+                    <td>
+                      {!p.joined && (
+                        <>
+                          <button type="button" aria-label={`Send a new link: ${p.email}`} onClick={() => call('resend', { member: p.id }, `Email a new link to ${p.email}? The old link stops working.`)}>
+                            Send a new link
+                          </button>{' '}
+                          <button type="button" aria-label={`Withdraw: ${p.email}`} onClick={() => call('remove', { member: p.id, invite: true }, `Withdraw the invite to ${p.email}? Its link stops working.`)}>
+                            Withdraw
+                          </button>
+                        </>
+                      )}
+                      {p.lead && (
+                        <button type="button" aria-label={`Make company admin: ${p.email}`} onClick={() => call('set-role', { member: p.id, role: 'company_admin' }, p.lead!)}>
+                          Make company admin
+                        </button>
+                      )}{' '}
+                      {p.ask && (
+                        <button type="button" aria-label={`Take out: ${p.email}`} onClick={() => call('remove', { member: p.id }, p.ask!)}>
+                          Take out
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         <InviteAdmin company={company} name={name} desk={desk} />
         {shown}

@@ -141,7 +141,7 @@ export const text = {
     lost: 'Your email address may be changed all the same. Try to sign in with the new one.',
     done: 'Your email address was changed. Use the new one to sign in from now on.',
     noLink: 'This address is not complete. Open the link in the email we sent you.',
-    toProfile: 'Ask for a new link in your profile',
+    toProfile: 'Go to your account to ask for a new link',
     toSignIn: 'Go to your account',
   },
   home: {

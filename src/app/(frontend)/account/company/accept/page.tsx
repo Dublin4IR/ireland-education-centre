@@ -1,6 +1,7 @@
 import { hashToken, inviteFor } from '../../../../../companies/data'
 import { one, type Query } from '../../_lib/next'
 import { whoIsHere } from '../../_lib/session'
+import { text } from '../../_lib/text'
 import { AcceptForm } from '../forms'
 import { companyText as t } from '../text'
 
@@ -17,7 +18,12 @@ export default async function AcceptPage({ searchParams }: { searchParams: Query
     <>
       <h1>{t.accept.title}</h1>
       {!invite || !token ? (
-        <p role="alert">{t.accept.bad}</p>
+        <>
+          <p role="alert">{t.accept.bad}</p>
+          <p>
+            <a href="/account/sign-in">{text.signIn.title}</a>
+          </p>
+        </>
       ) : (
         <>
           <p style={{ overflowWrap: 'anywhere' }}>{t.accept.intro(invite.company)}</p>

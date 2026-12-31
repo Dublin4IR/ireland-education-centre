@@ -41,7 +41,7 @@ const lastAdmin = () => new APIError('A company needs at least one company admin
 const studentThere = () =>
   new APIError('This email address has a student account, so it cannot join a company. Ask for an invite to another address.', 409)
 const noCompany = () => new APIError('There is no such company any more.', 404)
-const badLink = () => new APIError('This link does not work any more. Ask for a new invite.', 400)
+const badLink = () => new APIError('This link does not work any more. If you have joined already, sign in. If not, ask for a new invite.', 400)
 
 // Locks the company row: from here until the commit, nobody else changes who is admin there. Outside a transaction the
 // lock would end with the statement, so it refuses: only a drizzle transaction has `rollback`.

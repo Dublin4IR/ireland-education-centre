@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { call, Field, Form } from '../_lib/Form'
 import { signInPath } from '../_lib/next'
+import { text } from '../_lib/text'
 import { companyText as t } from './text'
 
 // The forms of the company pages. Each sends JSON to one endpoint of openapi.json. Only the join form is `open`: the others
@@ -56,25 +57,28 @@ export const MemberActions = ({ company, member, who, role, joined, you }: { com
           <RoleOptions />
         </Field>
       </Form>
-      <Form reply={tell} button={m.remove} about={who} ask={() => m.removeAsk(who)} run={remove} />
+      <Form reply={tell} button={m.remove} about={who} ask={() => (joined ? m.removeAsk(who) : m.removeInviteAsk(who))} run={remove} />
     </>
   )
 }
 
-// `company`: of the invite. Whoever signs in afterwards is told on their page that they joined it.
-export const AcceptForm = ({ token, company, hasAccount }: { token: string; company: string; hasAccount: boolean }) => (
-  <Form
-    open
-    lost={t.accept.lost}
-    button={t.accept.button}
-    run={(d) => call('/company-members/accept', hasAccount ? { token } : { token, name: d.get('name'), password: d.get('password') })}
-    go={(answer) => (answer.signedIn ? '/account/company' : signInPath(`/account/company?joined=${company}`))}
-  >
-    {hasAccount ? null : (
-      <>
-        <Field name="name" label={t.accept.name} autoComplete="name" maxLength={100} required />
-        <Field name="password" label={t.accept.password} hint={t.accept.passwordHint} type="password" autoComplete="new-password" required minLength={12} maxLength={200} />
-      </>
-    )}
-  </Form>
-)
+// `company`: of the invite. Their page then tells them that they joined it.
+export const AcceptForm = ({ token, company, hasAccount }: { token: string; company: string; hasAccount: boolean }) => {
+  const [badLink, setBadLink] = useState(false)
+  const joined = `/account/company?joined=${company}`
+  const run = async (d: FormData) => {
+    const answer = await call('/company-members/accept', hasAccount ? { token } : { token, name: d.get('name'), password: d.get('password') })
+    setBadLink(!answer.ok && answer.status === 400 && !Object.keys(answer.errors).length)
+    return answer
+  }
+  return (
+    <Form open lost={t.accept.lost} button={t.accept.button} run={run} onError={badLink && <p><a href="/account/sign-in">{text.signIn.title}</a></p>} go={(answer) => (answer.signedIn ? joined : signInPath(joined))}>
+      {hasAccount ? null : (
+        <>
+          <Field name="name" label={t.accept.name} autoComplete="name" maxLength={100} required />
+          <Field name="password" label={t.accept.password} hint={t.accept.passwordHint} type="password" autoComplete="new-password" required minLength={12} maxLength={200} />
+        </>
+      )}
+    </Form>
+  )
+}
