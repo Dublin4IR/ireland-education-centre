@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PASSWORD, newAccount, settle, signIn, waiting } from './accounts.helpers'
+import { newAccount, newEmail, PASSWORD, settle, signIn, waiting } from './accounts.helpers'
 import { staffBrowser, whileHeld } from './applications.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { seen } from './fakeS3'
@@ -411,7 +411,9 @@ describe('empty companies (D-234)', () => {
     const sales = await staffBrowser(payload, 'sales')
     for (let i = 0; i < 6; i++) {
       const c = await company(await ago(payload, '13 months'))
-      const [res] = await Promise.all([sales.send('POST', '/company-members/invite-from-quote', { quote: c.quote }), new Promise((r) => setTimeout(r, i * 3)).then(() => deleteEmptyCompanies(payload, NOW))])
+      const email = newEmail() // its own, and typed: the sender of a quote is invited to a company we have only when they are an admin there
+      await q(payload, 'UPDATE quote_requests SET email = $2 WHERE id = $1', [c.quote, email])
+      const [res] = await Promise.all([sales.send('POST', '/company-members/invite-from-quote', { quote: c.quote, email }), new Promise((r) => setTimeout(r, i * 3)).then(() => deleteEmptyCompanies(payload, NOW))])
       await settle()
       expect(res.status, JSON.stringify(res.body)).toBe(200)
       const [{ company_id }] = await q(payload, 'SELECT company_id FROM quote_requests WHERE id = $1', [c.quote])

@@ -254,7 +254,7 @@ export const LeadsPrivacyForm = () => {
             </>
           )}
           {found.companyInvites > 0 && (
-            <p>{found.companyInvites} invitation(s) to a company, not used. They are deleted automatically a week after their link ends, or sooner by Sales or an Admin under Company members.</p>
+            <p>{found.companyInvites} invitation(s) to a company, not used. They are deleted automatically a week after their link ends, or sooner by Sales or an Admin on the page of the company.</p>
           )}
           {leads > 0 && (
             <>

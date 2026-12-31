@@ -197,7 +197,7 @@ describe("a company person's own account (GDPR)", () => {
     const page = { 'x-iec-student': admin.id }
     const res = await admin.fetch('POST', '/accounts/export', JSON.stringify({ format: 'json', currentPassword: 'x' }), page)
     expect(res.status).toBe(400) // joined without a password: none works until "forgot password"
-    const withPassword = await newCompanyPerson()
+    const withPassword = await newCompanyPerson({ companyName: 'Password Ltd' })
     const json = await (await withPassword.browser.fetch('POST', '/accounts/export', JSON.stringify({ format: 'json', currentPassword: PASSWORD }), { 'x-iec-student': withPassword.id })).json()
     expect(Object.keys(json).indexOf('companies')).toBe(Object.keys(json).indexOf('messages') + 1)
     expect(json.companies).toEqual([{ company: 'Password Ltd', role: 'company_admin', since: expect.any(String) }])
@@ -262,8 +262,8 @@ describe('expired invites', () => {
 })
 
 // A company admin who chose a password when accepting.
-const newCompanyPerson = async () => {
-  const quote = await newQuote(payload, { companyName: 'Password Ltd' })
+const newCompanyPerson = async (more: { companyName?: string } = {}) => {
+  const quote = await newQuote(payload, more)
   expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })).status).toBe(200)
   await settle()
   const browser = await accept(mail, quote.email, { name: 'Pat Test', password: PASSWORD })

@@ -52,6 +52,23 @@ export const roleIn = async (db: Db, company: string, account: string): Promise<
   (await db.execute<{ member_role: Role }>(sql`
     SELECT member_role FROM company_members WHERE company_id = ${company} AND account_id = ${account}`)).rows[0]?.member_role ?? null
 
+// Joined as a company admin with this address, or invited as one.
+export const adminThere = async (db: Db, company: string, email: string) =>
+  Boolean((await db.execute(sql`
+    SELECT 1 FROM company_members m LEFT JOIN accounts a ON a.id = m.account_id
+    WHERE m.company_id = ${company} AND m.member_role = 'company_admin' AND coalesce(a.email, m.invite_email) = ${email}`)).rowCount)
+
+// For Sales only: companies that a quote may belong to, by the name (capitals do not count) or by somebody with one of
+// these addresses. A hint: anybody can type any name and address into the quote form.
+export type Like = { id: string; name: string; by_name: boolean }
+export const companiesLike = async (db: Db, name: string, emails: string[]) =>
+  (await db.execute<Like>(sql`
+    SELECT id, name, lower(btrim(name)) = lower(btrim(${name})) AS by_name FROM companies
+    WHERE lower(btrim(name)) = lower(btrim(${name})) OR id IN (
+      SELECT m.company_id FROM company_members m LEFT JOIN accounts a ON a.id = m.account_id
+      WHERE coalesce(a.email, m.invite_email) IN (${sql.join(emails.map((email) => sql`${email}`), sql`, `)}))
+    ORDER BY by_name, name, id LIMIT 10`)).rows
+
 // What the invite page shows before the button is pressed. Reads only: mail scanners open the link too.
 // `has_account`: one that signs in with its own password. An unconfirmed student account at the address does not count:
 // accepting deletes it (src/companies/endpoints.ts). `is_student`: accepting is refused.

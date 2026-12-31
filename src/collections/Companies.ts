@@ -20,19 +20,21 @@ export const Companies: CollectionConfig = {
   access: { create: denyAll, read: salesAndAdmin, update: salesAndAdmin, delete: denyAll, readVersions: denyAll, unlock: denyAll },
   fields: [
     { name: 'name', type: 'text', required: true, maxLength: 200 },
-    { name: 'mainContactAccount', type: 'relationship', relationTo: 'accounts', access: system },
+    { name: 'mainContactAccount', type: 'relationship', relationTo: 'accounts', access: system, admin: { hidden: true } }, // nothing writes it any more; round 6 drops it
     { name: 'trusted', type: 'checkbox', defaultValue: false }, // Launch 2 (D-114)
     { name: 'blocked', type: 'checkbox', defaultValue: false },
     { name: 'emptySince', type: 'date', access: system, admin: { readOnly: true, description: 'Nobody has been in this company and no invite has been open since then. Set by the nightly clean-up, which deletes the company after the period in the retention settings.' } },
     createdAt,
+    // Its people, invites and quotes, with the buttons of Sales. Stores nothing.
+    { name: 'people', type: 'ui', admin: { components: { Field: '/components/CompanyPeople#CompanyPeople' } } },
   ],
 }
 
 // Who is in which company, and the invites still waiting (doc 07 4.4). Written only by the endpoints, which hold the
-// last-admin rule (G12) under a lock on the company row.
+// last-admin rule (G12) under a lock on the company row. Not in the menu: Sales sees them on the company's page.
 export const CompanyMembers: CollectionConfig = {
   slug: 'company-members',
-  admin: { useAsTitle: 'inviteEmail', hidden, defaultColumns: ['company', 'account', 'inviteEmail', 'memberRole'] },
+  admin: { useAsTitle: 'inviteEmail', hidden: true },
   access: { create: denyAll, read: salesAndAdmin, update: denyAll, delete: denyAll, readVersions: denyAll, unlock: denyAll },
   endpoints: companyEndpoints,
   fields: [
@@ -44,8 +46,6 @@ export const CompanyMembers: CollectionConfig = {
     { name: 'inviteTokenHash', type: 'text', unique: true, hidden: true, access: { ...system, read: never } },
     { name: 'inviteExpiresAt', type: 'date', access: system },
     createdAt,
-    // "Withdraw the invite" for Sales and Admin, on a row nobody has joined with. Stores nothing.
-    { name: 'withdrawInvite', type: 'ui', admin: { components: { Field: '/components/InviteCompany#WithdrawInvite' } } },
   ],
 }
 
