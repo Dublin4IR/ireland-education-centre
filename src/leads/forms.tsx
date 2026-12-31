@@ -28,15 +28,17 @@ type Props = {
   problems?: ReactNode // what a refusal without JavaScript said: goes when the form is sent with it
   check: (body: Record<string, unknown>) => Checked<unknown> // the server's own check: what it refuses is not sent
   children: (box: Box, errors: Errors) => ReactNode
+  reply?: boolean // show the server's `message` in place of `done`
 }
 
-const LeadForm = ({ action, done, button, above, problems, check, children }: Props) => {
+const LeadForm = ({ action, done, button, above, problems, check, children, reply }: Props) => {
   const form = useRef<HTMLFormElement>(null)
   const thanks = useRef<HTMLParagraphElement>(null)
   const busy = useRef(false) // not state: a second press can come before React draws again
   const [state, setState] = useState<'new' | 'open' | 'sending' | 'done'>('new')
   const [errors, setErrors] = useState<Errors>({})
   const [problem, setProblem] = useState('')
+  const [words, setWords] = useState(done) // what is said when it worked
   const [refusals, setRefusals] = useState(0) // moves the focus, which a reason that goes must not
   useEffect(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), [refusals])
   // The browser's own bubble names one wrong box and stops the send. Here and not in the page: without JavaScript it stays.
@@ -74,14 +76,17 @@ const LeadForm = ({ action, done, button, above, problems, check, children }: Pr
     const res = await fetch(action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
     const error = res?.ok ? undefined : ((await res?.json().catch(() => null))?.errors?.[0] as { message?: string; data?: { errors?: { path: string; message: string }[] } } | undefined)
     busy.current = false
-    if (res?.ok) return setState('done')
+    if (res?.ok) {
+      if (reply) setWords((await res.json().catch(() => null))?.message || done)
+      return setState('done')
+    }
     const wrong = error?.data?.errors ?? []
     // A reason that has no box here still has to be seen.
     const rest = wrong.filter((e) => !el.elements.namedItem(e.path)).map((e) => e.message)
     refuse(Object.fromEntries(wrong.map((e) => [e.path, e.message])), wrong.length ? [text.check, ...rest].join(' ') : (error?.message ?? text.noAnswer))
   }
 
-  if (state === 'done') return <p ref={thanks} role="status" tabIndex={-1}>{done}</p>
+  if (state === 'done') return <p ref={thanks} role="status" tabIndex={-1}>{words}</p>
   const box: Box = (name) => ({ id: name, name, ...(errors[name] ? { 'aria-invalid': true, 'aria-describedby': `${name}-wrong` } : {}) })
   return (
     <>
@@ -106,6 +111,7 @@ export const QuoteForm = ({ topics, problems, children }: { topics: string[]; pr
     <LeadForm
       action="/api/quote-requests/submit"
       done={text.quote.done}
+      reply
       button={text.quote.submit}
       above={children}
       problems={problems}
