@@ -84,6 +84,17 @@ const config = buildConfig({
       afterNavLinks: ['/components/CountsView#CountsLink', '/components/LeadsPrivacyView#LeadsPrivacyLink', '/components/DocumentLogView#DocumentLogLink', '/components/SignInLogView#SignInLogLink', '/components/StoppedRunsView#StoppedRunsLink'],
     },
   },
+  // Payload's page after the staff's "Forgot password": it shows this for an address nobody has, too.
+  i18n: {
+    translations: {
+      en: {
+        authentication: {
+          emailSent: 'Check your email',
+          checkYourEmailForPasswordReset: 'If this address belongs to a staff member, an email is on its way. No email? Ask an Admin for a new password.',
+        },
+      },
+    },
+  },
   collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers, StudentDocuments],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob, countsEndpoint, privacyEndpoint, personPrivacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],

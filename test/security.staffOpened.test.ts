@@ -8,6 +8,7 @@ import { WORDS } from './openedVersion.helpers'
 import { NEW, printed, query, stored, tries } from './staffAccount.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: () => undefined })) // no emails here
 
 // P9: the page of a staff member sends the name, email, role and "Deactivated At" it was opened with as `openedVersion`. An old
 // page never gives a role back, and a sign-in, which changes the row too, never makes a save fail.

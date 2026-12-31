@@ -8,6 +8,7 @@ import { newRow } from './openedVersion.helpers'
 import { enter } from './totp.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: () => undefined })) // no emails here
 
 // F6: somebody whose login has ended still has the form open and saves. The browser still sends the old login cookie, the
 // server knows the login is over: the words must say so, and what to do. The status codes stay as they are.
