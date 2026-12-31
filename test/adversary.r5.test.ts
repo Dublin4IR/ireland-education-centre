@@ -341,4 +341,17 @@ describe('FINDINGS, red until they are repaired', () => {
     must(res.status === 409, 'no hint')
     return [/\p{Cf}/u.test(res.body.errors[0].message), false]
   })
+
+  finding('F7 a run of the queue is killed, and "send a new link" is refused too before that one is free again: one email goes out, not two', async () => {
+    s.on()
+    s.mode = 'down'
+    const email = realEmail()
+    const { body } = await act(sales, 'invite-from-quote', { quote: (await newQuote(payload, { companyName: firm(), email })).id })
+    await q(payload, `UPDATE payload_jobs SET processing = true, updated_at = now() - interval '11 minutes'`) // as a killed run leaves it
+    must((await act(sales, 'resend', { member: body.member })).body.message.includes('did not take the invite yet'), 'the second one did not wait')
+    await new Browser().fetch('POST', '/jobs/scan-check', undefined, { authorization: 'Bearer a-long-enough-secret' }) // every two minutes
+    const got = await s.later()
+    must(got.length && got.every(([to]) => to === email), JSON.stringify(got))
+    return [got.length, 1]
+  })
 })
