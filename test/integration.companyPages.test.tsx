@@ -91,14 +91,14 @@ describe('C3: "You joined" after signing in', () => {
 })
 
 describe('C4: the own row', () => {
-  const second = async () => {
-    const co = await company('Two Admins Ltd')
+  const second = async (name?: string) => {
+    const co = await company(name)
     expect((await co.admin.send('POST', '/company-members/set-role', { member: co.memberRow, role: 'company_admin' })).status).toBe(200)
     return co
   }
 
   it('giving up the admin role asks about "you", then leads to the company page, which says what happened', async () => {
-    const co = await second()
+    const co = await second('Two Admins Ltd')
     await w.open(co.admin, members(co.company))
     hearQuestions()
     w.button(`Stop being a company admin: ${co.admin.email}`).click()

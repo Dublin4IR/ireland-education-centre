@@ -26,7 +26,7 @@ const q = async (text: string) => (await payload.db.pool.query(text)).rows as { 
 // ---- Endpoints ----
 // Each operation of openapi.json (which test/security.openapi.test.ts ties to the code both ways) says who may call it and which
 // test file tries every other role. 'here' = this file does it; for the other rows `who` is a note, and the file named is the proof. A new endpoint fails until it has a row.
-type Who = 'public' | 'cron' | 'accounts' | 'students' | 'students and case staff' | 'case staff' | 'admin' | 'company admin' | 'sales and admin' | 'admin, adviser, editor and sales'
+type Who = 'public' | 'cron' | 'accounts' | 'students' | 'students and case staff' | 'case staff' | 'admin' | 'company admin' | 'sales and admin' | 'company admin, sales and admin' | 'admin, adviser, editor and sales'
 const row = (who: Who, tried: string) => ({ who, tried })
 const ACCOUNT_ONLY = (tried = 'here') => row('accounts', tried)
 const OPS: Record<string, { who: Who; tried: string }> = {
@@ -53,8 +53,9 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   documentUploadLink: row('students and case staff', 'security.documents.test.ts'), createDocument: row('students and case staff', 'security.documents.test.ts'),
   deleteDocument: row('students and case staff', 'security.documents.test.ts'), openDocument: row('students and case staff', 'security.documents.test.ts'),
   waitingDocuments: row('students', 'security.fileWays.test.ts'), correctBirthDate: row('admin', 'security.birthDate.test.tsx'),
-  inviteCompanyFromQuote: row('sales and admin', 'security.companies.test.ts'), inviteCompanyMember: row('company admin', 'security.companies.test.ts'),
-  resendCompanyInvite: row('company admin', 'security.companies.test.ts'), removeCompanyMember: row('company admin', 'security.companies.test.ts'),
+  inviteCompanyFromQuote: row('sales and admin', 'security.companies.test.ts'), linkQuoteToCompany: row('sales and admin', 'security.sweep.test.tsx'),
+  inviteCompanyMember: row('company admin, sales and admin', 'security.companies.test.ts'),
+  resendCompanyInvite: row('company admin, sales and admin', 'security.companies.test.ts'), removeCompanyMember: row('company admin, sales and admin', 'security.companies.test.ts'),
   setCompanyRole: row('company admin', 'security.companies.test.ts'), acceptCompanyInvite: row('public', 'security.companies.test.ts'),
 }
 
