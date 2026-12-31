@@ -248,10 +248,12 @@ it('34 a wrong password sends nothing, so it does not count towards the 5 change
   expect(await ask(PASSWORD)).toBe(429)
 })
 it('35 eight presses at once on a new quote: five go out, and the refused ones leave the link as it is', async () => {
-  const quote = await newQuote(payload, { companyName: `Firm ${crypto.randomUUID()}`, email: newEmail() })
-  const all = await Promise.all(Array.from({ length: 8 }, () => sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })))
-  expect(all.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 200, 409, 409, 409])
-  const [row] = await q(payload, 'SELECT invite_token_hash AS hash FROM company_members WHERE company_id = $1', [all.find((r) => r.status === 200)!.body.company]); expect(got.map((g) => hashToken(link(g)!))).toContain(row.hash)
+  for (let n = 0; n < 8; n++) { // the order in which they arrive decides, so more than once
+    got.length = 0; const quote = await newQuote(payload, { companyName: `Firm ${crypto.randomUUID()}`, email: newEmail() })
+    const all = await Promise.all(Array.from({ length: 8 }, () => sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })))
+    expect(all.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 200, 409, 409, 409])
+    const [row] = await q(payload, 'SELECT invite_token_hash AS hash FROM company_members WHERE company_id = $1', [all.find((r) => r.status === 200)!.body.company]); expect(got.map((g) => hashToken(link(g)!))).toContain(row.hash)
+  }
 })
 it('36 what Sales reads after an invite is what happened', async () => {
   const said = async (how: typeof mode) => { mode = how; const { email, res } = await invite(); return (res.body.message as string).replace(email, 'X') }

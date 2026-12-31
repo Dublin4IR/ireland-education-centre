@@ -78,9 +78,9 @@ const send = async (req: PayloadRequest, id: string, email: string): Promise<str
   })[await mail(req.payload, 'invite', { id })]
 
 // Nobody's mailbox is filled: 5 invites an hour from one company to one address. Counted before anything is changed, and
-// outside the transaction, where it would need a second connection. A 429 would not be shown: `Form` has its own words there.
-const notTooMany = async (req: PayloadRequest, company: string, email: string) => {
-  if (await overLimit(req, 'email invite', { max: 5, who: `${company} ${email}` })) throw new APIError('5 invites to this address were made in the last hour. Wait an hour, then try again.', 409)
+// outside the transaction; for a company made in it, on the same connection, so a refusal undoes everything. A 429 would not be shown: `Form` has its own words there.
+const notTooMany = async (req: PayloadRequest, company: string, email: string, tx?: Db) => {
+  if (await overLimit(req, 'email invite', { max: 5, who: `${company} ${email}`, db: tx })) throw new APIError('5 invites to this address were made in the last hour. Wait an hour, then try again.', 409)
 }
 
 const optionalEmail = (req: PayloadRequest, value: unknown): string | null => {
@@ -112,9 +112,9 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
       // `updated_at` stays: the page the button is on is still open, and nothing its form can save has changed.
       await tx.execute(sql`UPDATE quote_requests SET company_id = ${company} WHERE id = ${quote}`)
     } else await lockCompany(tx, company)
+    if (!seen[0].company_id) await notTooMany(req, company, email, tx)
     return { company, ...(await invite(req.payload, tx, company, email, 'company_admin')) }
   })
-  if (!seen[0].company_id) await notTooMany(req, done.company, email) // a company made just now: this one counts too
   return Response.json({ message: await send(req, done.member, email), company: done.company, member: done.member })
 })
 
