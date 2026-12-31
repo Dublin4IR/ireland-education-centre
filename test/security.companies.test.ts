@@ -62,7 +62,7 @@ describe('every endpoint, as every role', () => {
     invite: ['admin', 'sales', 'company admin'],
     resend: ['admin', 'sales', 'company admin'],
     remove: ['admin', 'sales', 'company admin'], // staff: a waiting invite (below); an Admin also who joined (security.salesDesk.test.tsx)
-    'set-role': ['company admin'],
+    'set-role': ['company admin'], // staff: only a first company admin, never "member" (security.salesDesk.test.tsx)
   }
 
   it('each refused caller changes nothing and gets its answer; each allowed one is let through', async () => {

@@ -56,7 +56,7 @@ const OPS: Record<string, { who: Who; tried: string }> = {
   inviteCompanyFromQuote: row('sales and admin', 'security.companies.test.ts'), linkQuoteToCompany: row('sales and admin', 'security.sweep.test.tsx'),
   inviteCompanyMember: row('company admin, sales and admin', 'security.companies.test.ts'),
   resendCompanyInvite: row('company admin, sales and admin', 'security.companies.test.ts'), removeCompanyMember: row('company admin, sales and admin', 'security.companies.test.ts'),
-  setCompanyRole: row('company admin', 'security.companies.test.ts'), acceptCompanyInvite: row('public', 'security.companies.test.ts'),
+  setCompanyRole: row('company admin, sales and admin', 'security.salesDesk.test.tsx'), acceptCompanyInvite: row('public', 'security.companies.test.ts'),
 }
 
 describe('every endpoint has a row', () => {

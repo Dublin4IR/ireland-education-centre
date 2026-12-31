@@ -75,7 +75,8 @@ const InviteAdmin = ({ company, name, desk: { call, setSaid } }: { company: stri
   )
 }
 
-type Person = { id: string; name: string | null; email: string; role: string; state: string; joined: boolean; ask: string | null }
+// `ask`, `lead`: the question before "Take out" and "Make company admin"; null: no such button.
+type Person = { id: string; name: string | null; email: string; role: string; state: string; joined: boolean; ask: string | null; lead: string | null }
 export const CompanyDesk = ({ company, name, noAdmin, people, quotes }: { company: string; name: string; noAdmin: boolean; people: Person[]; quotes: { id: string; text: string; status: string }[] }) => {
   const desk = useCall()
   const { call, shown } = desk
@@ -117,6 +118,11 @@ export const CompanyDesk = ({ company, name, noAdmin, people, quotes }: { compan
                         </button>
                       </>
                     )}
+                    {p.lead && (
+                      <button type="button" aria-label={`Make company admin: ${p.email}`} onClick={() => call('set-role', { member: p.id, role: 'company_admin' }, p.lead!)}>
+                        Make company admin
+                      </button>
+                    )}{' '}
                     {p.ask && (
                       <button type="button" aria-label={`Take out: ${p.email}`} onClick={() => call('remove', { member: p.id }, p.ask!)}>
                         Take out

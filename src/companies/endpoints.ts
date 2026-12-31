@@ -17,7 +17,7 @@ import { INVITE_DAYS } from './emails'
 // Company accounts (T1-32, doc 07 4.4 and 4.10). Sales or Admin invites a company from its quote; company admins invite,
 // renew, remove and change their own company's people. The last company admin who has joined cannot be removed or made a
 // member (G12): every path that could do that locks the company row first, then counts. The one
-// exception: an Admin of IEC may take out the last one.
+// exception: an Admin of IEC may take out the last one. When none is left, Sales or Admin makes a member the company admin.
 
 const ROLES: Role[] = ['company_admin', 'member']
 const MAILS_AN_HOUR = 10 // for one person, as many as a visitor has over all forms; each invite emails an address nobody has proved yet
@@ -58,10 +58,18 @@ const mustBeAdmin = async (tx: Db, company: string, me: string) => {
 }
 
 // Inside the caller's transaction. A waiting invite for the same address is renewed: a new link, the old one stops.
-const invite = async (payload: PayloadRequest['payload'], tx: Db, company: string, email: string, role: Role) => {
+// `bySales`: they may not change a role as a company admin may, so they read what to do instead.
+const invite = async (payload: PayloadRequest['payload'], tx: Db, company: string, email: string, role: Role, bySales: boolean) => {
   const { rowCount } = await tx.execute(sql`
     SELECT 1 FROM company_members m JOIN accounts a ON a.id = m.account_id WHERE m.company_id = ${company} AND a.email = ${email}`)
-  if (rowCount) throw new APIError('This person is in the company already.', 409)
+  if (rowCount) {
+    const next = !bySales
+      ? ''
+      : (await adminsLeft(tx, company))
+        ? ' A company admin can change their role.'
+        : ' It has no company admin: press "Make company admin" beside their name on the company\'s page.'
+    throw new APIError(`This person is in the company already.${next}`, 409)
+  }
   const until = new Date(Date.now() + INVITE_DAYS * 86_400_000)
   const { rows } = await tx.execute<{ id: string }>(sql`
     INSERT INTO company_members (company_id, invite_email, member_role, invite_token_hash, invite_expires_at)
@@ -133,7 +141,7 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
       await meant(tx, company)
     }
     if (!seen[0].company_id) await notTooMany(req, company, email, tx)
-    return { company, ...(await invite(req.payload, tx, company, email, 'company_admin')) }
+    return { company, ...(await invite(req.payload, tx, company, email, 'company_admin', true)) }
   })
   return Response.json({ message: await send(req, done.member, email), company: done.company, member: done.member })
 })
@@ -172,7 +180,7 @@ const inviteToCompany = post('/invite', async (req, body) => {
     const there = await lockCompany(tx, company)
     if (me) await mustBeAdmin(tx, company, me.id)
     else if (!there) throw noCompany()
-    return invite(req.payload, tx, company, email, body.role as Role)
+    return invite(req.payload, tx, company, email, body.role as Role, !me)
   })
   return Response.json({ message: await send(req, done.member, email), member: done.member })
 })
@@ -204,14 +212,15 @@ const resend = post('/resend', async (req, body) => {
 })
 
 // The company is locked before the caller's own role is read, so two admins removing each other at once end with one.
-const lockAsAdmin = async (tx: Db, me: string, member: string) => {
+// `me` is null for Sales and Admin, who have no role there.
+const lockAsAdmin = async (tx: Db, me: string | null, member: string) => {
   const { rows } = await tx.execute<{ company_id: string }>(sql`SELECT company_id FROM company_members WHERE id = ${member}`)
   if (!rows[0]) throw noSuch()
   const company = rows[0].company_id
   await lockCompany(tx, company)
-  await mustBeAdmin(tx, company, me)
-  const { rows: target } = await tx.execute<{ member_role: Role; joined: boolean }>(sql`
-    SELECT member_role, account_id IS NOT NULL AS joined FROM company_members WHERE id = ${member} FOR UPDATE`)
+  if (me) await mustBeAdmin(tx, company, me)
+  const { rows: target } = await tx.execute<{ member_role: Role; account: string | null; joined: boolean }>(sql`
+    SELECT member_role, account_id AS account, account_id IS NOT NULL AS joined FROM company_members WHERE id = ${member} FOR UPDATE`)
   if (!target[0]) throw noSuch() // removed meanwhile
   return { company, ...target[0] }
 }
@@ -249,16 +258,23 @@ const remove = post('/remove', async (req, body) => {
   return Response.json({ message: 'Removed from the company.' })
 })
 
+// A company admin for their own company. Sales or Admin only to make somebody who joined the company admin while there is
+// none. Asked under the lock, so two of them at once make one admin, and an admin who joined a moment ago counts.
 const setRole = post('/set-role', async (req, body) => {
-  const me = companyPerson(req)
+  const me = (await isSales(req)) ? null : companyPerson(req)
   const member = idOf(body.member, 'person')
   const role = body.role as Role
   invalid({ role: ROLES.includes(role) ? null : 'Choose company admin or member.' })
-  await req.payload.db.drizzle.transaction(async (tx) => {
-    const target = await lockAsAdmin(tx, me.id, member)
+  if (!me && role !== 'company_admin') throw new APIError('Only a company admin can make somebody a member.', 403)
+  const { account, company } = await req.payload.db.drizzle.transaction(async (tx) => {
+    const target = await lockAsAdmin(tx, me && me.id, member)
+    if (!me && !target.joined) throw new APIError('This person has not joined yet. Invite the same address as company admin instead.', 409)
+    if (!me && (await adminsLeft(tx, target.company))) throw new APIError('This company has a company admin. Only a company admin can change a role there.', 409)
     if (role === 'member' && target.joined && target.member_role === 'company_admin' && (await adminsLeft(tx, target.company)) <= 1) throw lastAdmin()
     await tx.execute(sql`UPDATE company_members SET member_role = ${role}, updated_at = now() WHERE id = ${member}`)
+    return target
   })
+  if (!me) req.payload.logger.info({ msg: 'Sales or an Admin made a member the company admin', by: req.user!.id, account, company })
   return Response.json({ message: 'The role is changed.' })
 })
 

@@ -281,8 +281,11 @@ missed clean-up is caught the next night, a missed Monday email has to be starte
 - **Take somebody out of a company:** only an Admin with 2-step, also the last company admin; Sales cannot. Phone the company first: we
   cannot know who is right inside it. The question says how many old requests are deleted the next night (only when nobody else has
   joined) and which invites still wait: withdraw those that should not work. The log has one line `an Admin took somebody out of a
-  company`, with ids only. To bring somebody back, invite the address again on the same page. When only members are left, take one
-  out and invite them again as company admin.
+  company`, with ids only. To bring somebody back, invite the address again on the same page.
+- **A company without a company admin:** Sales or an Admin (2-step) presses "Make company admin" beside a member who has joined, on
+  the company's page. The button is there only while the company has no company admin. Phone the company first: we cannot know who is
+  right inside it. The log has one line `Sales or an Admin made a member the company admin`, with ids only. Any other change of role is
+  the company admin's own.
 - Counts: `/admin/counts` (Admin, Adviser, Editor, Sales with 2-step): quotes, sign-ups, clicks, accounts and applications.
 - Course links: publishing a course (in `/admin` or with the loader's `--publish`) makes its counted link `/go/...` in Short Links if it has
   none, and the course button uses it. It goes to the official address on the course. A course published before this rule gets

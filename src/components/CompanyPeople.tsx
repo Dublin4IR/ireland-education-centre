@@ -61,6 +61,10 @@ export const CompanyPeople = async ({ data, payload, req }: Props) => {
         state: p.joined ? 'Joined' : `${new Date(p.expiresAt!) > now ? 'Invited until' : 'Not joined, the invite ended on'} ${longDay.format(new Date(p.expiresAt!))}`,
         joined: p.joined,
         ask: p.joined && hasRole(req.user, 'admin') ? ask(p) : null,
+        lead:
+          p.joined && !admins.length
+            ? `Make ${plain(p.name ?? '')} (${p.email}) the company admin of "${name}"? They will see all its quotes and people, and can invite people and take them out.\n\nPhone the company first.`
+            : null,
       }))}
       quotes={quotes.map((q) => ({ id: q.id, text: `${q.topic}, ${longDay.format(new Date(q.sentAt))}`, status: q.status }))}
     />
