@@ -7,7 +7,8 @@ import { inviteEmail } from '../companies/emails'
 import { leadEmails } from '../leads/emails'
 
 // A waiting email keeps only its kind and record ids (doc 07 4.8). What it says and whom it goes to is read when it is sent:
-// null when there is nothing to say any more (withdrawn, joined, deleted, confirmed).
+// null when there is nothing to say any more (withdrawn, joined, deleted, confirmed). A link that ran out still answers, with its
+// `until`: the email is late then, and `mail` writes a line about it.
 export type Ids = Record<string, string>
 type Ready = { to: string | string[]; subject: string; html: string; until?: Date }
 const row = async <T extends Record<string, unknown>>(payload: Payload, query: SQL) => (await payload.db.drizzle.execute<T>(query)).rows[0]
@@ -30,24 +31,24 @@ export const KINDS = {
   },
   resetPassword: async (payload, { id }) => {
     const a = await row<Named & { token: string; until: string }>(payload, sql`
-      SELECT email, name, reset_password_token AS token, reset_password_expiration AS until FROM accounts WHERE id = ${id} AND reset_password_token IS NOT NULL AND reset_password_expiration > now()`)
+      SELECT email, name, reset_password_token AS token, reset_password_expiration AS until FROM accounts WHERE id = ${id} AND reset_password_token IS NOT NULL`)
     return a ? { to: a.email, ...emails.resetPassword(a.name, a.token), until: new Date(a.until) } : null
   },
   emailChangeAsked: async (payload, { id }) => {
-    const a = await row<Named>(payload, sql`SELECT email, name FROM accounts WHERE id = ${id} AND pending_email IS NOT NULL`)
+    const a = await row<Named>(payload, sql`SELECT email, name FROM accounts WHERE id = ${id} AND pending_email_expires_at > now()`)
     return a ? { to: a.email, ...emails.emailChangeAsked(a.name) } : null
   },
   newAddress: async (payload, { id }) => {
     const a = await row<{ email: string; until: string; owner: string | null }>(payload, sql`
       SELECT a.pending_email AS email, a.pending_email_expires_at AS until, t.name AS owner FROM accounts a LEFT JOIN accounts t ON t.email = a.pending_email AND t._verified
-      WHERE a.id = ${id} AND a.pending_email_expires_at > now()`)
+      WHERE a.id = ${id} AND a.pending_email IS NOT NULL`)
     if (!a) return null
     const until = new Date(a.until)
     return { to: a.email, ...(a.owner ? emails.alreadyRegistered(a.owner) : emails.confirmNewEmail(newAddressToken(payload, id, a.email, until))), until }
   },
   staffReset: async (payload, { id }) => {
     const u = await row<Named & { token: string; until: string }>(payload, sql`
-      SELECT email, name, reset_password_token AS token, reset_password_expiration AS until FROM users WHERE id = ${id} AND deactivated_at IS NULL AND reset_password_token IS NOT NULL AND reset_password_expiration > now()`)
+      SELECT email, name, reset_password_token AS token, reset_password_expiration AS until FROM users WHERE id = ${id} AND deactivated_at IS NULL AND reset_password_token IS NOT NULL`)
     return u ? { to: u.email, ...emails.staffReset(u.name, u.token), until: new Date(u.until) } : null
   },
   // One for each Adviser: with the message alone as the id they would replace each other.
@@ -62,7 +63,7 @@ export const KINDS = {
   quoteAlert: async () => (process.env.SALES_ALERT_EMAIL ? { to: process.env.SALES_ALERT_EMAIL, ...leadEmails.quoteAlert() } : null),
   invite: async (payload, { id }) => {
     const m = await row<{ company: string; email: string; until: string }>(payload, sql`
-      SELECT company_id AS company, invite_email AS email, invite_expires_at AS until FROM company_members WHERE id = ${id} AND account_id IS NULL AND invite_expires_at > now()`)
+      SELECT company_id AS company, invite_email AS email, invite_expires_at AS until FROM company_members WHERE id = ${id} AND account_id IS NULL`)
     if (!m) return null
     const until = new Date(m.until)
     return { to: m.email, ...inviteEmail(inviteToken(payload, m.company, m.email, until)), until }

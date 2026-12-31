@@ -9,6 +9,7 @@ import { newQuote, q } from './companies.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { quoteBody } from './leads.helpers'
 import { Browser } from './http'
+import { hashToken } from '../src/companies/data'
 import { mailNow } from '../src/email/mail'
 import { resend } from '../src/email/resend'
 
@@ -62,8 +63,9 @@ it('1 daily limit: waits until after midnight UTC, holds no address and no link,
   const joined = await new Browser().send('POST', '/company-members/accept', { token: link(got[1]), name: 'Sam', password: 'a long enough password' }); expect(joined.status, JSON.stringify(joined.body)).toBe(200)
 })
 it.each(['key', 'nokey', 'sender'] as const)('2 our side is wrong (%s): loses nothing, the invite waits and goes out once that is right', async (wrong) => {
-  mode = wrong; const { email } = await invite(); expect(await jobs()).toHaveLength(1)
+  const error = vi.spyOn(payload.logger, 'error'); mode = wrong; const { email } = await invite(); expect(await jobs()).toHaveLength(1)
   for (let n = 0; n < 5; n++) { await due(); await payload.jobs.run() }
+  expect(JSON.stringify(error.mock.calls).match(/refuses this site/g)).toHaveLength(1); vi.restoreAllMocks()
   expect(await jobs()).toHaveLength(1); await due(); mode = 'ok'; await payload.jobs.run(); expect(got.at(-1)).toMatchObject({ mode: 'ok', to: [email] }); expect(await jobs()).toEqual([])
 })
 it('3 withdrawn meanwhile, or the account deleted: nothing goes out and nothing stays', async () => {
@@ -166,7 +168,7 @@ it('20 five presses at the same moment at the limit: one waits', async () => {
   expect(await jobs()).toHaveLength(1)
 })
 it('21 a message to two Advisers while the service refuses: both hear of it later, and nobody once it was read', async () => {
-  await q(payload, `UPDATE users SET deactivated_at = now() WHERE role = 'adviser'`); const two = [newEmail(), newEmail()]
+  await q(payload, `BEGIN; SET LOCAL iec.staff_change = 'on'; UPDATE users SET deactivated_at = now() WHERE role = 'adviser'; COMMIT`); const two = [newEmail(), newEmail()]
   for (const email of two) await payload.update({ collection: 'users', id: (await newStaff(payload, 'adviser')).id, data: { email } })
   const { b, id } = await student(); mode = 'down'
   expect((await b.send('POST', '/messages/send', { body: 'Hello' })).status).toBe(200); await settle(); expect(await jobs()).toHaveLength(2)
@@ -207,4 +209,54 @@ it('26 five invites an hour from one company to one address; the sixth is refuse
 })
 it('27 nobody starts the sending job by its address, also not the schedule', async () => {
   expect((await api('POST', '/jobs/send-email', undefined, { headers: { authorization: 'Bearer a-long-enough-secret' } })).status).toBe(404); expect(await jobs()).toEqual([])
+})
+it('28 "send a new link" goes out while the queue still tries the old one: that one is not sent again later', async () => {
+  mode = 'quota'; const { member } = await invite(); await due(); mode = 'hang'
+  const run = payload.jobs.run(); await new Promise((ok) => setTimeout(ok, 150)); mode = 'ok'
+  expect((await sales.send('POST', '/company-members/resend', { member })).status).toBe(200); await run
+  expect(await jobs()).toEqual([])
+})
+it('29 a change of address that is over: the old address hears nothing of it any more', async () => {
+  const { id, b } = await student(); mode = 'quota'
+  await b.send('POST', '/accounts/change-email', { email: newEmail(), currentPassword: PASSWORD }); await settle(); expect(await jobs()).toHaveLength(1)
+  await q(payload, `UPDATE accounts SET pending_email_expires_at = now() - interval '1 minute' WHERE id = $1`, [id]); expect(await later_()).toEqual([])
+})
+const lines = async (work: () => Promise<unknown>) => { const error = vi.spyOn(payload.logger, 'error'); await work(); const said = JSON.stringify(error.mock.calls); vi.restoreAllMocks(); return said }
+it('30 a link that ran out while its email waited: nothing goes out, and one line says so without the address', async () => {
+  const { email, id } = await student(); mode = 'down'; await api('POST', '/accounts/forgot-password', { email }); await settle(); expect(await jobs()).toHaveLength(1)
+  await q(payload, `UPDATE accounts SET reset_password_expiration = now() - interval '1 minute' WHERE id = $1`, [id])
+  const said = await lines(async () => expect(await later_()).toEqual([])); expect(said).toContain('an email was given up'); expect(said).not.toContain(email); expect(await jobs()).toEqual([])
+})
+it('31 the schedule stood still: an email that may have arrived is not sent after 23 hours, also when the service works again', async () => {
+  mode = 'hang'; await invite(); got.length = 0; mode = 'ok'; await due(); vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 23.5 * 3_600_000)
+  await payload.jobs.run(); vi.restoreAllMocks(); expect(got).toEqual([]); expect(await jobs()).toEqual([])
+})
+it('32 a failed job that only lies there holds up no change of address', async () => {
+  const { b } = await student(); const next = newEmail(); mode = 'down'
+  await b.send('POST', '/accounts/change-email', { email: next, currentPassword: PASSWORD }); await settle()
+  await q(payload, `UPDATE payload_jobs SET has_error = true WHERE input -> 'kept' ->> 'kind' = 'emailChangeAsked'`); expect(await later_()).toEqual([next])
+  expect((await b.send('POST', '/accounts/confirm-email-change', { token: link(got[0]), password: PASSWORD })).status).toBe(200)
+})
+it('33 the key dies while an email waits for the next day: one line says that the service refuses us, not none and not one for each try', async () => {
+  mode = 'quota'; await invite(); mode = 'key'
+  const said = await lines(async () => { for (let n = 0; n < 3; n++) { await due(); await payload.jobs.run() } }); expect(said.match(/refuses this site/g)).toHaveLength(1)
+})
+it('34 a wrong password sends nothing, so it does not count towards the 5 changes of address an hour', async () => {
+  const { b } = await student(); const ask = async (currentPassword: string) => (await b.send('POST', '/accounts/change-email', { email: newEmail(), currentPassword })).status
+  for (let n = 0; n < 5; n++) expect(await ask('not my password at all')).toBe(400)
+  for (let n = 0; n < 5; n++) expect(await ask(PASSWORD)).toBe(200)
+  expect(await ask(PASSWORD)).toBe(429)
+})
+it('35 eight presses at once on a new quote: five go out, and the refused ones leave the link as it is', async () => {
+  const quote = await newQuote(payload, { companyName: `Firm ${crypto.randomUUID()}`, email: newEmail() })
+  const all = await Promise.all(Array.from({ length: 8 }, () => sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })))
+  expect(all.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 200, 409, 409, 409])
+  const [row] = await q(payload, 'SELECT invite_token_hash AS hash FROM company_members WHERE company_id = $1', [all.find((r) => r.status === 200)!.body.company]); expect(got.map((g) => hashToken(link(g)!))).toContain(row.hash)
+})
+it('36 what Sales reads after an invite is what happened', async () => {
+  const said = async (how: typeof mode) => { mode = how; const { email, res } = await invite(); return (res.body.message as string).replace(email, 'X') }
+  expect(await said('ok')).toBe('The invite was sent to X. The link works for 7 days.')
+  expect(await said('down')).toBe('The email service did not take the invite yet. We try again by ourselves.')
+  expect(await said('bad')).toBe('The invite could not be sent to X. Check the address, then send it again.')
+  use(console_); expect(await said('ok')).toBe('Nothing was sent: this site cannot send emails yet.')
 })

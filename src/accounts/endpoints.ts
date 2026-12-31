@@ -237,8 +237,8 @@ const changeEmail = post('/change-email', async (req, body) => {
   const account = signedIn(req)
   const email = cleanEmail(body.email)
   invalid({ email: emailError(email, req) ?? (email === account.email ? 'This is already your email address.' : null) })
-  if (await overLimit(req, '/change-email', { who: account.id, max: 5 })) return tooMany() // each sends two emails
   const hash = await checkPassword(payload, account, body.currentPassword)
+  if (await overLimit(req, '/change-email', { who: account.id, max: 5 })) return tooMany() // each sends two emails; a wrong password sends none
   const until = new Date(Date.now() + 3_600_000)
   const { rowCount } = await payload.db.drizzle.execute(sql`
     UPDATE accounts SET pending_email = ${email}, pending_email_token_hash = ${hashToken(newAddressToken(payload, String(account.id), email, until))},
@@ -267,7 +267,8 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   }
   // The old address hears of it first: while that email still waits, the change waits too.
   const { rowCount: untold } = await payload.db.drizzle.execute(sql`
-    SELECT 1 FROM payload_jobs WHERE task_slug::text = 'send-email' AND input -> 'kept' ->> 'kind' = 'emailChangeAsked' AND input -> 'kept' -> 'ids' ->> 'id' = ${account.id} LIMIT 1`)
+    SELECT 1 FROM payload_jobs WHERE task_slug::text = 'send-email' AND input -> 'kept' ->> 'kind' = 'emailChangeAsked' AND input -> 'kept' -> 'ids' ->> 'id' = ${account.id}
+      AND completed_at IS NULL AND has_error IS NOT TRUE LIMIT 1`)
   if (untold) throw new APIError('We first have to tell your old address, and the email service does not answer. Your address is not changed yet. Try this link again in a few minutes.', 409)
   let moved: { name: string; old_email: string } | undefined
   try {

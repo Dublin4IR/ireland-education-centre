@@ -164,8 +164,8 @@ describe('A1 what else touches the count', () => {
     const p = await person(payload, 'accounts')
     const browser = new Browser()
     await browser.send('POST', '/accounts/login', { email: p.email, password: PASSWORD })
-    await wrong(p, 13)
-    for (let i = 0; i < 8; i++) expect((await post('/accounts/change-email', { email: newEmail(), currentPassword: PASSWORD }, { browser })).status).toBe(200)
+    await wrong(p, 16) // and 5 right ones: more than 20 together. 5 changes an hour is the limit
+    for (let i = 0; i < 5; i++) expect((await post('/accounts/change-email', { email: newEmail(), currentPassword: PASSWORD }, { browser })).status).toBe(200)
     expect((await signIn(p)).status).toBe(200)
 
     const { email } = await newAccount(payload, { _verified: false })

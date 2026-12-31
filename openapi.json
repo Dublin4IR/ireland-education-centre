@@ -5617,7 +5617,7 @@
           "Company accounts"
         ],
         "summary": "Invite a person to your company (company admin)",
-        "description": "A waiting invite to the same address is renewed, with the role sent now. At most 20 invites and renewals an hour per company admin.",
+        "description": "A waiting invite to the same address is renewed, with the role sent now. At most 10 invites and renewals an hour per company admin.",
         "security": [
           {
             "login": []
