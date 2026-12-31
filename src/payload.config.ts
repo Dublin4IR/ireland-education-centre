@@ -21,7 +21,7 @@ import { guardStaleWrites } from './db/staleWrites'
 import { staffTables } from './db/tables'
 import { orphanFiles, scanCheck } from './documents/jobs'
 import { sendEmailTask } from './email/mail'
-import { resend } from './email/resend'
+import { noService, resend } from './email/resend'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
 import { dateBoxes } from './facts/dates'
@@ -57,10 +57,9 @@ const env = (name: string): string => {
 const totp: Parameters<typeof payloadTotp>[0] = { collection: 'users', forceSetup: true, forceWhiteBackgroundOnQrCode: true, totp: { issuer: 'IEC' } }
 
 const config = buildConfig({
-  // Without a key Payload writes each email into the log and nothing leaves the site.
   email: process.env.RESEND_API_KEY
     ? resend({ apiKey: process.env.RESEND_API_KEY, from: 'info@mail.irelandeducation.ie', replyTo: 'info@irelandeducation.ie', url: process.env.RESEND_URL || undefined })
-    : undefined,
+    : noService,
   admin: {
     user: 'users',
     avatar: 'default', // the other choice sends a hash of each staff email to gravatar.com

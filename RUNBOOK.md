@@ -548,4 +548,4 @@ The Part B budgets (document open, student home, slot booking) belong to their o
 Set up: the Vercel project, the Supabase project (Free plan, see Backups) and the image bucket with its settings (live
 since 23 December 2026, see "Images"). Not set up yet:
 - Sentry: the code is there, `SENTRY_DSN` is not (see "Error reports"). The uptime check with `/api/health` is not built.
-- Resend: the code is there, `RESEND_API_KEY` is not (see "Email"). Until then emails stand only in the log.
+- Resend: the code is there, `RESEND_API_KEY` is not (see "Email"). Until then nothing is sent: the log has one line for each email, without address or subject.

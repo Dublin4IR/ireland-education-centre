@@ -45,3 +45,10 @@ export const resend = ({ apiKey, from, replyTo, url = 'https://api.resend.com/em
     }
   },
 })
+
+// Without a key nothing is sent. Payload's own stand-in writes the address and the subject into the log, this one does not.
+// It keeps the name 'console': `isOff` in mail.ts and `deleteUnusedAccounts` know a site without a service by it.
+export const noService: EmailAdapter = ({ payload }) => ({
+  name: 'console', defaultFromAddress: '', defaultFromName: '',
+  sendEmail: async () => payload.logger.info('an email was not sent: this site has no email service'),
+})

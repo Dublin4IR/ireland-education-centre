@@ -88,7 +88,7 @@ export const deleteOldCases = async (payload: Payload, now = new Date(), allowed
 }
 
 // Accounts nobody uses (D-151, D-153): a warning first, then the ordinary person delete.
-// Without an email adapter Payload's sendEmail writes a log line and answers as if it was sent (its console adapter), so
+// Without an email service `payload.sendEmail` writes a log line and answers as if it was sent (`noService`), so
 // then nobody is warned and nobody is deleted.
 export const deleteUnusedAccounts = async (payload: Payload, now = new Date(), allowed?: Counts) => {
   if (payload.email.name === 'console') {
