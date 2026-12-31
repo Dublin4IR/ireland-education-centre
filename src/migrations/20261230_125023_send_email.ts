@@ -8,7 +8,9 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
 
 export async function down({ db, payload, req }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
-   ALTER TABLE "payload_jobs_log" ALTER COLUMN "task_slug" SET DATA TYPE text;
+   DELETE FROM "payload_jobs_log" WHERE "task_slug" = 'send-email'; -- else the old job types refuse them; an email that still waits is lost
+  DELETE FROM "payload_jobs" WHERE "task_slug" = 'send-email';
+  ALTER TABLE "payload_jobs_log" ALTER COLUMN "task_slug" SET DATA TYPE text;
   DROP TYPE "public"."enum_payload_jobs_log_task_slug";
   CREATE TYPE "public"."enum_payload_jobs_log_task_slug" AS ENUM('inline', 'clear-old-logs', 'unconfirmed-accounts', 'overdue-facts-email', 'delete-old-leads', 'delete-old-papers', 'delete-old-cases', 'unused-accounts', 'empty-companies', 'scan-check', 'orphan-files');
   ALTER TABLE "payload_jobs_log" ALTER COLUMN "task_slug" SET DATA TYPE "public"."enum_payload_jobs_log_task_slug" USING "task_slug"::"public"."enum_payload_jobs_log_task_slug";
