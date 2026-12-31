@@ -1,14 +1,14 @@
 import { sql } from '@payloadcms/db-postgres'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { APIError, Forbidden, ValidationError, type Endpoint, type PayloadRequest } from 'payload'
 import { totpAccess } from 'payload-totp'
 import { hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
+import { newsToken } from '../email/kinds'
 import { mail } from '../email/mail'
 import { deleteLeadsOf, leadCounts, leadsOf, logPrivacy } from './data'
-import { leadEmails } from './emails'
 import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN } from './rules'
 import { cleanEmail } from '../accounts/rules'
 
@@ -100,20 +100,20 @@ const subscribe: Endpoint = {
       later(payload, async () => {
         // Per address, so nobody can fill a stranger's inbox. Silent: the answer above is already given.
         if (await overLimit(req, 'notify-email', { max: 3, who: email })) return
-        const token = randomBytes(32).toString('hex')
+        const at = new Date() // the link is made from it, so that a later try can make the same one again
         // A confirmed row is left alone, so a stranger cannot cancel its unsubscribe link or change its consent.
         // An unconfirmed one belongs to whoever asked last, as with sign-up: nobody has proved the address yet.
-        const { rows } = await payload.db.drizzle.execute(sql`
-          INSERT INTO signups (email, pillar, is_adult, marketing_consent, unsubscribe_token_hash)
-          VALUES (${email}, ${pillar}, true, ${marketingConsent}, ${hashToken(token)})
+        const { rows } = await payload.db.drizzle.execute<{ id: string }>(sql`
+          INSERT INTO signups (email, pillar, is_adult, marketing_consent, unsubscribe_token_hash, created_at)
+          VALUES (${email}, ${pillar}, true, ${marketingConsent}, ${hashToken(newsToken(payload, email, pillar, at))}, ${at.toISOString()})
           ON CONFLICT (email, pillar) DO UPDATE SET marketing_consent = EXCLUDED.marketing_consent,
             unsubscribe_token_hash = EXCLUDED.unsubscribe_token_hash, updated_at = now(),
-            created_at = now() -- a new try restarts the clock, or the leads job would delete a fresh sign-up the next night
+            created_at = EXCLUDED.created_at -- a new try restarts the clock, or the leads job would delete a fresh sign-up the next night
           WHERE signups.confirmed_at IS NULL
           RETURNING id`)
         // The email says plainly that confirming also agrees to marketing when the box was ticked: the person who
         // ticked it may not be the owner of the address.
-        if (rows.length) await payload.sendEmail({ to: email, ...leadEmails.confirmSignup(token, marketingConsent) })
+        if (rows[0]) await mail(payload, 'confirmSignup', { id: rows[0].id })
       })
     }
     return html ? back(`/notify/${pillar}`, '?done=1') : Response.json(DONE)

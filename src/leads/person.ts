@@ -9,6 +9,7 @@ import { applicationFacts, applicationRows, BY_STAFF, documentsOf, exportPerson,
 import { cleanEmail } from '../accounts/rules'
 import { UUID } from '../collections/SavedItems'
 import type { Db } from '../consultations/slots'
+import { mailNow } from '../email/mail'
 import { later } from '../later'
 import { leadsOf, logPrivacy, notKeptByCompany } from './data'
 import { adminOnlyTotp, allowed, noStore } from './endpoints'
@@ -207,7 +208,7 @@ export const personPrivacyEndpoint = noStore(post('/leads/privacy/person', async
   // The same email as after deleting it oneself. Not to an address nobody confirmed: the name in it may be a stranger's.
   if (account && body.emailConfirmed) {
     const { name, kind } = account
-    later(payload, () => payload.sendEmail({ to: email, ...(kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted)(name) }))
+    later(payload, () => mailNow(payload, { to: email, ...(kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted)(name) }))
   }
   return Response.json({ message: 'The account was deleted.' })
 }))

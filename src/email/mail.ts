@@ -1,7 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { Payload, TaskConfig } from 'payload'
-import { KINDS, type Ids, type Kind } from './kinds'
-import { MailRefused } from './resend'
+import { KINDS, LATER, type Ids, type Kind } from './kinds'
+import { MailRefused, usedToday } from './resend'
 
 export type Sent = 'sent' | 'waiting' | 'lost' | 'off'
 // `unsure`: a try got no clear answer, so the email may have arrived. `told`: the log has its line that the service refuses us.
@@ -10,6 +10,8 @@ type Kept = { kind: Kind; ids: Ids; key: string; first: number; tries: number; u
 type Result = { is: 'sent' | 'lost' | 'off' } | { is: 'waiting'; next: Kept; at: number }
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
+const AT_ONCE = 80 // of the 100 a day: the rest is for people who are waiting for a password, a link or an invite (E4)
+const nextDay = (now: number) => new Date(now).setUTCHours(24, 5, 0, 0) // the service counts anew at midnight UTC
 class NoService extends Error {}
 const isOff = (payload: Payload) => payload.email.name === 'console'
 
@@ -23,10 +25,15 @@ const attempt = async (payload: Payload, kept: Kept): Promise<Result> => {
   try {
     const found = await KINDS[kept.kind](payload, kept.ids)
     if (!found) return { is: 'lost' } // nothing to say any more
-    const { until: ends, ...message } = found as { until?: Date; to: string; subject: string; html: string }
+    const { until: ends, ...message } = found as { until?: Date; to: string | string[]; subject: string; html: string }
     if (ends) until = Math.min(until, ends.getTime())
     if (Date.now() > until) return giveUp('too late')
     if (isOff(payload) && kept.tries) throw new NoService() // the key was taken out: it goes on waiting
+    // Not when it would be over by then. ponytail: asked before each send, so some at the same moment can go a little over the 80; the other 20 have room for that.
+    const midnight = nextDay(Date.now())
+    if (LATER.includes(kept.kind) && !isOff(payload) && midnight <= until && (await usedToday(payload).catch(() => 0)) + [message.to].flat().length > AT_ONCE) {
+      return { is: 'waiting', next: { ...kept, tries: Math.max(1, kept.tries) }, at: midnight } // at least 1: without a key it goes on waiting
+    }
     await payload.sendEmail({ ...message, headers: { 'Idempotency-Key': kept.key } })
     return { is: isOff(payload) ? 'off' : 'sent' }
   } catch (caught) {
@@ -37,7 +44,7 @@ const attempt = async (payload: Payload, kept: Kept): Promise<Result> => {
   const unsure = kept.unsure || !(error instanceof NoService || (refused && refused.status < 500))
   if (unsure) until = Math.min(until, kept.first + 23 * HOUR) // the service knows a key for 24 hours: after that the same email could arrive twice
   const now = Date.now()
-  const at = refused && /quota/.test(refused.code) ? new Date(now).setUTCHours(24, 5, 0, 0) : now + Math.min(HOUR, 5 * MINUTE * 2 ** kept.tries)
+  const at = refused && /quota/.test(refused.code) ? nextDay(now) : now + Math.min(HOUR, 5 * MINUTE * 2 ** kept.tries)
   const kind = refused ? `${refused.status} ${refused.code}` : 'no answer'
   if (refused?.address || at > until) return giveUp(kind)
   // Our key, our domain or our own request is wrong: nobody hears of it unless this says so. Once for each email.

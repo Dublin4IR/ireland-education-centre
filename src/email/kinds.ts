@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto'
 import type { Payload } from 'payload'
 import { emails } from '../accounts/emails'
 import { inviteEmail } from '../companies/emails'
+import { irishTime } from '../consultations/rules'
 import { leadEmails } from '../leads/emails'
 
 // A waiting email keeps only its kind and record ids (doc 07 4.8). What it says and whom it goes to is read when it is sent:
@@ -19,7 +20,20 @@ export const inviteToken = (payload: Payload, company: string, email: string, un
 
 export const newAddressToken = (payload: Payload, account: string, email: string, until: Date) => linkToken(payload, 'new-address', account, email, String(until.getTime()))
 
+export const newsToken = (payload: Payload, email: string, pillar: string, at: Date) => linkToken(payload, 'news', email, pillar, String(at.getTime()))
+
 type Named = { email: string; name: string }
+// The emails about a consultation. `ids`: the time, and the student or the Adviser. A time is booked once at most and its row stays, so
+// it tells whether this is still true: `booked`, the person has the time; otherwise it was cancelled. Over at its start.
+type AboutTime = 'slotBooked' | 'bookedForYou' | 'consultationChanged' | 'bookingCancelled' | 'cancelledForYou' | 'slotWithdrawn'
+const aboutTime = (what: AboutTime, booked: boolean) => async (payload: Payload, { time, student, adviser }: Ids): Promise<Ready | null> => {
+  const p = await row<Named & { at: string }>(payload, student
+    ? sql`SELECT a.email, a.name, s.starts_at AS at FROM consultation_slots s, accounts a WHERE s.id = ${time} AND a.id = ${student}
+        AND ${booked ? sql`s.cancelled_at IS NULL AND s.booked_by_id = a.id` : sql`s.cancelled_at IS NOT NULL`}`
+    : sql`SELECT u.email, u.name, s.starts_at AS at FROM consultation_slots s JOIN users u ON u.id = s.adviser_id WHERE s.id = ${time} AND u.id = ${adviser} AND u.deactivated_at IS NULL
+        AND ${booked ? sql`s.cancelled_at IS NULL AND s.booked_by_id IS NOT NULL` : sql`s.cancelled_at IS NOT NULL`}`)
+  return p ? { to: p.email, ...emails[what](p.name, irishTime(p.at), student ? 'student' : 'staff'), until: new Date(p.at) } : null
+}
 export const KINDS = {
   confirm: async (payload, { id }) => {
     const a = await row<{ email: string; token: string | null }>(payload, sql`SELECT email, _verificationtoken AS token FROM accounts WHERE id = ${id} AND _verified IS NOT TRUE`)
@@ -68,5 +82,29 @@ export const KINDS = {
     const until = new Date(m.until)
     return { to: m.email, ...inviteEmail(inviteToken(payload, m.company, m.email, until)), until }
   },
+  // With the status: a newer change is an email of its own, and one that was undone is none.
+  somethingChanged: async (payload, { id, status }) => {
+    const a = await row<{ email: string }>(payload, sql`SELECT student_email AS email FROM applications WHERE id = ${id} AND status = ${status} AND student_id IS NOT NULL`)
+    return a ? { to: a.email, ...emails.somethingChanged() } : null
+  },
+  // One email to all Admins.
+  applicationWaits: async (payload, { id }) => {
+    const u = await row<{ all: string[] | null }>(payload, sql`
+      SELECT array_agg(email::text) AS all FROM users WHERE role = 'admin' AND deactivated_at IS NULL AND EXISTS (SELECT 1 FROM applications WHERE id = ${id} AND status = 'sent_to_iec')`)
+    return u?.all ? { to: u.all, ...emails.applicationWaits() } : null
+  },
+  confirmSignup: async (payload, { id }) => {
+    const s = await row<{ email: string; pillar: string; marketing: boolean; at: string }>(payload, sql`
+      SELECT email, pillar, marketing_consent AS marketing, created_at AS at FROM signups WHERE id = ${id} AND confirmed_at IS NULL`)
+    return s ? { to: s.email, ...leadEmails.confirmSignup(newsToken(payload, s.email, s.pillar, new Date(s.at)), s.marketing) } : null
+  },
+  slotBooked: aboutTime('slotBooked', true),
+  bookedForYou: aboutTime('bookedForYou', true),
+  consultationChanged: aboutTime('consultationChanged', true),
+  bookingCancelled: aboutTime('bookingCancelled', false),
+  cancelledForYou: aboutTime('cancelledForYou', false),
+  slotWithdrawn: aboutTime('slotWithdrawn', false),
 } satisfies Record<string, (payload: Payload, ids: Ids) => Promise<Ready | null>>
 export type Kind = keyof typeof KINDS
+// From the 81st email of a day these go out after midnight: what they tell stands on the person's page already (E4).
+export const LATER: Kind[] = ['somethingChanged', 'messageForStaff', 'messageForStudent', 'applicationWaits', 'confirmSignup']
