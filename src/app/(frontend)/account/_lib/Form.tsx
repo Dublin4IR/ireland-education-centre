@@ -153,10 +153,12 @@ type Props = {
   go?: string | ((answer: Record<string, unknown>, pressed: string) => string | undefined)
   after?: ReactNode
   said?: string
+  // After it worked: the server's `message` in place of `said`. A function takes it elsewhere, such as above a list whose row goes.
+  reply?: boolean | ((message: string) => void)
   children?: ReactNode
 }
 
-export const Form = ({ run, button, second, about, open, lost, ask, onError, warn, keep, back: backSays = text.form.kept, clear, go, after, said, children }: Props) => {
+export const Form = ({ run, button, second, about, open, lost, ask, onError, warn, keep, back: backSays = text.form.kept, clear, go, after, said, reply, children }: Props) => {
   const router = useRouter()
   const form = useRef<HTMLFormElement>(null)
   const result = useRef<HTMLDivElement>(null)
@@ -238,7 +240,9 @@ export const Form = ({ run, button, second, about, open, lost, ask, onError, war
       if (clear) empty(el, data)
       else markStored(el, data)
       keepNow(el)
-      setDone(said ?? text.form.saved)
+      const words = (reply && (await answer.res.json().catch(() => null))?.message) || (said ?? text.form.saved)
+      if (typeof reply === 'function') reply(words)
+      else setDone(words)
       return router.refresh()
     }
     if (answer.saved) {
