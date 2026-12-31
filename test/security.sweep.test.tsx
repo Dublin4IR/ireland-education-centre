@@ -627,14 +627,16 @@ describe('hostile input on every public form', () => {
     expect((await q(payload, 'SELECT count(*)::int AS n, count(confirmed_at)::int AS c FROM signups'))[0]).toEqual(before)
   })
 
-  it('search takes no hostile text to the database: it answers 400 or finds nothing else, never 500', async () => {
+  it('search takes no hostile text to the database: it answers 400, or just what the plain words find, never 500', async () => {
     for (const q of ['', ' ', 'x'.repeat(101)]) expect((await caller.anonymous.send('GET', `/search?q=${q}`)).status, q).toBe(400)
-    for (const text of ["%'; DROP TABLE courses;--", '& | ! ( ) : * <->', '\\', '%00', '<script>alert(1)</script>', '\u202e', "'", '"', 'a'.repeat(100)]) {
+    const found = async (text: string) => {
       const res = await caller.anonymous.send('GET', `/search?q=${encodeURIComponent(text)}`)
       expect([text, res.status]).toEqual([text, 200])
-      // A page may really have this title: `security.public` publishes such pages, now and then into the same database.
-      expect(res.body.hits.filter((hit: { title: string }) => !hit.title.includes(text)), text).toEqual([])
+      return res.body
     }
+    for (const text of ['& | ! ( ) : * <->', '\\', '\u202e', "'", '"']) expect((await found(text)).hits, text).toEqual([])
+    // Not "nothing": a title may have one of these words, "Subject 1" is enough.
+    for (const [text, words] of [["%'; DROP TABLE courses;--", 'drop table courses'], ['<script>alert(1)</script>', 'script alert 1'], ['%00', '00'], ['a'.repeat(100), 'A'.repeat(100)]]) expect(await found(text), text).toEqual(await found(words))
     expect((await payload.find({ collection: 'courses', limit: 1 })).totalDocs).toBeGreaterThan(0)
   })
 })
