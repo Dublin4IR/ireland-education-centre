@@ -396,9 +396,10 @@ describe('the company and document endpoints, as every caller', () => {
     ['POST', '/company-members/accept', { token: 'not-a-token' }, () => true, 400, 400, 'open on purpose: the emailed token is the credential, so a wrong one is refused the same for everyone'],
     ['POST', '/company-members/invite-from-quote', { quote: id }, is('admin', 'sales'), 404, 401, 'Sales or Admin with 2-step turn a quote into a company'],
     ['POST', '/company-members/resend', { member: id }, is('admin', 'sales'), 404, 401, 'Sales or Admin with 2-step renew an invite (a company admin does too, tested in security.companies.test.ts)'],
-    ['POST', '/company-members/remove', { member: id }, is('admin', 'sales'), 404, 401, 'same rule as resend'],
-    ['POST', '/company-members/invite', { company: id, email: 'a@test.invalid', role: 'member' }, () => false, 0, 401, 'only a company admin invites: no staff role, no student'],
-    ['POST', '/company-members/set-role', { member: id, role: 'member' }, () => false, 0, 401, 'only a company admin changes a role: no staff role, no student'],
+    ['POST', '/company-members/remove', { member: id }, is('admin', 'sales'), 404, 401, 'same rule as resend; only an Admin takes out somebody who joined (security.salesDesk.test.tsx)'],
+    ['POST', '/company-members/invite', { company: id, email: 'a@test.invalid', role: 'member' }, is('admin', 'sales'), 404, 401, 'Sales or Admin with 2-step for any company (a company admin does too, tested in security.companies.test.ts)'],
+    ['POST', '/company-members/link-quote', { quote: id, company: null }, is('admin', 'sales'), 404, 401, 'Sales or Admin with 2-step say which company a quote belongs to'],
+    ['POST', '/company-members/set-role', { member: id, role: 'company_admin' }, is('admin', 'sales'), 404, 401, 'Sales or Admin with 2-step, only for a company without a company admin (security.salesDesk.test.tsx); a company admin in their own company'],
     ['POST', '/storage-s3-generate-signed-url', { collectionSlug: 'student-documents', filename: 'a.pdf', mimeType: 'application/pdf', filesize: 100 }, is('admin', 'adviser', 'student'), 200, 401, 'a student, or an Adviser or Admin with 2-step, may ask for an upload link'],
     ['POST', `/student-documents/${id}/delete`, {}, is('admin', 'adviser', 'student'), 404, 401, 'a student their own file, an Adviser or Admin any; no other role'],
   ]
@@ -626,13 +627,16 @@ describe('hostile input on every public form', () => {
     expect((await q(payload, 'SELECT count(*)::int AS n, count(confirmed_at)::int AS c FROM signups'))[0]).toEqual(before)
   })
 
-  it('search takes no hostile text to the database: it answers 400 or an empty list, never 500', async () => {
+  it('search takes no hostile text to the database: it answers 400, or just what the plain words find, never 500', async () => {
     for (const q of ['', ' ', 'x'.repeat(101)]) expect((await caller.anonymous.send('GET', `/search?q=${q}`)).status, q).toBe(400)
-    for (const text of ["%'; DROP TABLE courses;--", '& | ! ( ) : * <->', '\\', '%00', '<script>alert(1)</script>', '\u202e', "'", '"', 'a'.repeat(100)]) {
+    const found = async (text: string) => {
       const res = await caller.anonymous.send('GET', `/search?q=${encodeURIComponent(text)}`)
       expect([text, res.status]).toEqual([text, 200])
-      expect(res.body.hits, text).toEqual([])
+      return res.body
     }
+    for (const text of ['& | ! ( ) : * <->', '\\', '\u202e', "'", '"']) expect((await found(text)).hits, text).toEqual([])
+    // Not "nothing": a title may have one of these words, "Subject 1" is enough.
+    for (const [text, words] of [["%'; DROP TABLE courses;--", 'drop table courses'], ['<script>alert(1)</script>', 'script alert 1'], ['%00', '00'], ['a'.repeat(100), 'A'.repeat(100)]]) expect(await found(text), text).toEqual(await found(words))
     expect((await payload.find({ collection: 'courses', limit: 1 })).totalDocs).toBeGreaterThan(0)
   })
 })

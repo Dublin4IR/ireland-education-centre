@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PASSWORD, newAccount, settle, signIn, waiting } from './accounts.helpers'
+import { newAccount, newEmail, PASSWORD, settle, signIn, waiting } from './accounts.helpers'
 import { staffBrowser, whileHeld } from './applications.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { seen } from './fakeS3'
@@ -293,6 +293,18 @@ describe('unused accounts', () => {
     expect((await warnedAt(good.id)).dormant_warned_at).not.toBeNull()
   })
 
+  it('the service refuses every warning, night after night: nobody is ever deleted unwarned, also a month later; the notice counts from the night it was sent', async () => {
+    const p = await newPerson(payload, { lastSignin: await ago(payload, '25 months') })
+    const send = payload.sendEmail
+    payload.sendEmail = (async () => { throw new Error('429 daily_quota_exceeded') }) as typeof send
+    for (const day of [0, 1, 31, 32, 62]) await expect(deleteUnusedAccounts(payload, later(day))).rejects.toThrow('1 row(s)')
+    expect(await personThere(payload, p.id)).toBe(true)
+    payload.sendEmail = send
+    expect(await deleteUnusedAccounts(payload, later(63))).toEqual({ warnings: 1, unusedAccounts: 0 })
+    expect(await deleteUnusedAccounts(payload, later(92))).toEqual({ warnings: 0, unusedAccounts: 0 })
+    expect(await personThere(payload, p.id)).toBe(true)
+  })
+
   // Runs `during` in the middle of the first email.
   const duringFirstEmail = (during: () => Promise<unknown>) => {
     const send = payload.sendEmail
@@ -411,7 +423,9 @@ describe('empty companies (D-234)', () => {
     const sales = await staffBrowser(payload, 'sales')
     for (let i = 0; i < 6; i++) {
       const c = await company(await ago(payload, '13 months'))
-      const [res] = await Promise.all([sales.send('POST', '/company-members/invite-from-quote', { quote: c.quote }), new Promise((r) => setTimeout(r, i * 3)).then(() => deleteEmptyCompanies(payload, NOW))])
+      const email = newEmail() // its own, and typed: the sender of a quote is invited to a company we have only when they are an admin there
+      await q(payload, 'UPDATE quote_requests SET email = $2 WHERE id = $1', [c.quote, email])
+      const [res] = await Promise.all([sales.send('POST', '/company-members/invite-from-quote', { quote: c.quote, email }), new Promise((r) => setTimeout(r, i * 3)).then(() => deleteEmptyCompanies(payload, NOW))])
       await settle()
       expect(res.status, JSON.stringify(res.body)).toBe(200)
       const [{ company_id }] = await q(payload, 'SELECT company_id FROM quote_requests WHERE id = $1', [c.quote])

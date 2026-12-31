@@ -18,7 +18,7 @@ let page: HTMLElement
 let root: Root
 beforeEach(() => {
   sent = []
-  answer = async () => Response.json({ message: 'ok' })
+  answer = async () => Response.json({ message: text.quote.done }) // what the server says (point 9 of fix round 5)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => (sent.push({ url, body: JSON.parse(init.body) }), answer())))
   page = document.body.appendChild(document.createElement('main'))
 })
@@ -54,6 +54,15 @@ describe('the quote form', () => {
     expect(page.querySelector('form')).toBeNull()
     expect(page.textContent).toBe(text.quote.done)
     expect(document.activeElement).toBe(page.querySelector('[role=status]'))
+  })
+
+  it("shows the server's words, which say where the request is found", async () => {
+    await show(quote)
+    await fill()
+    const words = 'We got your request. You find it on the page of Sample Foods. Someone will be in touch.'
+    answer = async () => Response.json({ message: words })
+    await send()
+    expect(page.textContent).toBe(words)
   })
 
   it("keeps every box after a refusal, with the server's words at the boxes and the focus in the first wrong one", async () => {
@@ -220,5 +229,16 @@ describe('the notify-me form', () => {
     expect(page.querySelectorAll('[role=alert]')).toHaveLength(1)
     await act(async () => box('isAdult').click())
     expect(Object.keys(reasons())).toEqual(['email'])
+  })
+})
+
+describe('the news form', () => {
+  it("keeps its own words, not the server's", async () => {
+    await show(<NotifyForm pillar="5"><p>Intro</p></NotifyForm>)
+    await type('email', 'demo@test.invalid')
+    await act(async () => box('isAdult').click())
+    answer = async () => Response.json({ message: 'something else' })
+    await send()
+    expect(page.textContent).toBe(text.notify.done)
   })
 })

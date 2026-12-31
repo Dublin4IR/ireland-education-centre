@@ -48,15 +48,15 @@ const keyOf = (payload: PayloadRequest['payload'], form: string, who: string) =>
 const halfOf = (payload: PayloadRequest['payload'], login: string) => keyOf(payload, 'login', login).slice(0, 32)
 
 // True when this visitor has used `form` more than `max` times this clock hour. Counts the call.
-// Runs outside the request's transaction, so a rolled-back request still counts.
+// Runs outside the request's transaction, so a rolled-back request still counts. With `db`, a transaction, it does not.
 export const overLimit = async (
   { headers, payload }: Pick<PayloadRequest, 'headers' | 'payload'>,
   form: string,
-  { max = 10, who = clientAddress(headers) }: { max?: number; who?: string } = {},
+  { max = 10, who = clientAddress(headers), db = payload.db.drizzle }: { max?: number; who?: string; db?: Pick<typeof payload.db.drizzle, 'execute'> } = {},
 ): Promise<boolean> => {
   checkAddress(payload, who)
   const keyHash = keyOf(payload, form, who)
-  const { rows } = await payload.db.drizzle.execute<{ count: number }>(sql`
+  const { rows } = await db.execute<{ count: number }>(sql`
     INSERT INTO form_rate (key_hash, hour, count) VALUES (${keyHash}, date_trunc('hour', now()), 1)
     ON CONFLICT (key_hash, hour) DO UPDATE SET count = form_rate.count + 1
     RETURNING count`)

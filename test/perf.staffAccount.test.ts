@@ -7,6 +7,7 @@ import { newStaff, payloadInstance } from './helpers'
 import { PASSWORD } from './http'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: () => undefined })) // no emails here
 
 // Budgets in statements sent to the database, BEGIN and COMMIT included. Measured on 28 Dec 2026, before a reset gave a password
 // and before colleagues' changes were logged: 20, 15 and 15. Room for one more log row on a reset and two on a colleague's change;

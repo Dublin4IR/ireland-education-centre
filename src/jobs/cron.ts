@@ -1,3 +1,4 @@
+import { sql } from '@payloadcms/db-postgres'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Endpoint, PayloadRequest } from 'payload'
 
@@ -19,10 +20,15 @@ export const startJob: Endpoint = {
   handler: async (req) => {
     if (!isCron({ req })) return Response.json({ errors: [{ message: 'Unauthorized.' }] }, { status: 401 })
     const { payload } = req
-    const task = payload.config.jobs.tasks?.find(({ slug }) => slug === req.routeParams?.task)
+    const task = payload.config.jobs.tasks?.find(({ slug }) => slug === req.routeParams?.task && slug !== 'send-email') // that one belongs to src/email/mail.ts
     if (!task) return Response.json({ errors: [{ message: 'Not found.' }] }, { status: 404 })
+    // A run that was killed leaves its emails claimed for ever. No function lives 10 minutes. (::text: right also before the value exists in the database.)
+    // Whatever happens to this one, the job itself starts.
+    await payload.db.drizzle
+      .execute(sql`UPDATE payload_jobs SET processing = false WHERE task_slug::text = 'send-email' AND processing AND updated_at < now() - interval '10 minutes'`)
+      .catch(() => null)
     const job = await payload.jobs.queue({ task: task.slug as 'clear-old-logs', input: {} })
-    const { jobStatus } = await payload.jobs.run()
+    const { jobStatus } = await payload.jobs.runByID({ id: job.id }) // only its own: waiting emails must not push it out
     const status = jobStatus?.[job.id]?.status ?? 'queued'
     return Response.json({ status }, { status: status === 'success' ? 200 : 500 }) // a 500 shows as failed in Vercel
   },

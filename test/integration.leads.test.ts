@@ -36,7 +36,7 @@ describe('corporate quote form', () => {
   it('saves the request as new, for pillar 4, tidied, and tells Sales without a single personal detail', async () => {
     const body = quoteBody({ email: ' Sam@Test.INVALID ', topic: 'Leadership', topicOther: undefined, companyName: ' Example Ltd ' })
     const res = await submit(body)
-    expect([res.status, res.json]).toEqual([200, { message: 'We got your request.' }])
+    expect([res.status, res.json]).toEqual([200, { message: 'We got your request. Someone will be in touch.' }])
     const [row] = await quotesOf(payload, 'sam@test.invalid')
     expect(row).toMatchObject({ company_name: 'Example Ltd', contact_name: 'Sam Example', topic: 'Leadership', topic_other: null, status: 'new', pillar: '4', acted_on: null })
     expect(Number(row.team_size)).toBe(20)
@@ -115,7 +115,7 @@ describe('corporate quote form', () => {
   it('the trap field: a bot is told all went well, and nothing is saved or sent', async () => {
     const body = quoteBody()
     const res = await submit({ ...body, website: 'http://spam.invalid' })
-    expect([res.status, res.json]).toEqual([200, { message: 'We got your request.' }])
+    expect([res.status, res.json]).toEqual([200, { message: 'We got your request. Someone will be in touch.' }])
     const viaForm = await form('/quote-requests/submit', { ...quoteBody({ email: body.email }), teamSize: '5', website: 'x' })
     expect([viaForm.status, viaForm.location]).toEqual([303, '/corporate/quote?done=1'])
     await settle()

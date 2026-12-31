@@ -1,14 +1,18 @@
 import { sql } from '@payloadcms/db-postgres'
-import { createHash, randomBytes } from 'node:crypto'
-import { APIError, Forbidden, ValidationError, type Endpoint, type PayloadRequest } from 'payload'
+import { createHash } from 'node:crypto'
+import { APIError, commitTransaction, Forbidden, initTransaction, killTransaction, ValidationError, type Endpoint, type PayloadRequest } from 'payload'
 import { totpAccess } from 'payload-totp'
-import { hasRole } from '../access'
+import { accountId, hasRole } from '../access'
 import { tooMany } from '../accounts/endpoints'
+import { membershipsOf, roleIn } from '../companies/data'
+import { lockCompany } from '../companies/endpoints'
+import { requireTx } from '../db/tables'
 import { later } from '../later'
 import { overLimit } from '../db/formRate'
+import { newsToken } from '../email/kinds'
+import { mail } from '../email/mail'
 import { deleteLeadsOf, leadCounts, leadsOf, logPrivacy } from './data'
-import { leadEmails } from './emails'
-import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN } from './rules'
+import { checkQuote, checkSignup, cleanReference, COUNT_ROLES, emailError, PILLARS, referenceError, TOKEN, type QuoteInput } from './rules'
 import { cleanEmail } from '../accounts/rules'
 
 // The public lead forms (T1-11, T1-12, T1-13). Payload's own create is closed (G12), so these are the only way in.
@@ -51,6 +55,32 @@ const topicList = async (req: PayloadRequest): Promise<string[]> => {
   return (trainingTopics ?? []).map((t) => t.label)
 }
 
+// Of a signed-in admin of exactly one company the quote belongs to it, and this answers with its name. Only the login counts,
+// never what was typed: a stranger could put a quote on a company's page. The company is locked and the role asked again
+// after that, so a role taken away at this moment counts.
+const saveQuote = async (req: PayloadRequest, quote: QuoteInput): Promise<string | null> => {
+  const save = (company?: string) =>
+    req.payload.create({ collection: 'quote-requests', data: { ...quote, status: 'new', pillar: '4', company }, depth: 0, overrideAccess: true, req })
+  const me = accountId(req.user)
+  const [only, ...more] = me ? await membershipsOf(req.payload.db.drizzle, String(me)) : []
+  if (!only || more.length || only.role !== 'company_admin') {
+    await save()
+    return null
+  }
+  await initTransaction(req)
+  try {
+    const tx = await requireTx(req)
+    await lockCompany(tx, only.company)
+    const still = (await roleIn(tx, only.company, String(me))) === 'company_admin'
+    await save(still ? only.company : undefined)
+    await commitTransaction(req)
+    return still ? only.name : null
+  } catch (error) {
+    await killTransaction(req)
+    throw error
+  }
+}
+
 export const requestQuote: Endpoint = {
   path: '/submit',
   method: 'post',
@@ -61,16 +91,17 @@ export const requestQuote: Endpoint = {
     const checked = checkQuote(body, await topicList(req))
     if (!checked.ok) return form ? back('/corporate/quote', wrong(Object.keys(checked.errors))) : invalid('quote-requests', checked.errors)
     // `website` is the trap: hidden on the page, so only a bot fills it, and it is told all went well.
+    let company: string | null = null
     if (!body.website) {
-      await payload.create({ collection: 'quote-requests', data: { ...checked.data, status: 'new', pillar: '4' }, overrideAccess: true })
+      company = await saveQuote(req, checked.data)
       // After the answer, and with no name or message in it (D-097). A missing address must not fail the form.
       later(payload, async () => {
-        const to = process.env.SALES_ALERT_EMAIL
-        if (!to) return payload.logger.warn('quote alert: SALES_ALERT_EMAIL is not set, so Sales was not told (see .env.example)')
-        await payload.sendEmail({ to, ...leadEmails.quoteAlert() })
+        if (!process.env.SALES_ALERT_EMAIL) return payload.logger.warn('quote alert: SALES_ALERT_EMAIL is not set, so Sales was not told (see .env.example)')
+        // 3 an hour, whoever sends: they all say the same, and the list shows every quote.
+        if (!(await overLimit(req, 'quote-alert', { max: 3, who: 'sales' }))) await mail(payload, 'quoteAlert', {})
       })
     }
-    return form ? back('/corporate/quote', '?done=1') : Response.json({ message: 'We got your request.' })
+    return form ? back('/corporate/quote', '?done=1') : Response.json({ message: `We got your request. ${company ? `You find it on the page of ${company}. ` : ''}Someone will be in touch.` })
   },
 }
 
@@ -92,26 +123,27 @@ const subscribe: Endpoint = {
     const checked = checkSignup(body)
     if (!checked.ok) return html ? back(page, wrong(Object.keys(checked.errors))) : invalid('signups', checked.errors)
     const { email, pillar, marketingConsent } = checked.data
+    if (await overLimit(req, 'emails', { max: 10 })) return html ? back(page, wrong(['limit'])) : tooMany()
     // The same answer whatever is in the table, and the work comes after it, so neither the words nor the time say
     // whether the address is already listed.
     if (!body.website) {
       later(payload, async () => {
         // Per address, so nobody can fill a stranger's inbox. Silent: the answer above is already given.
         if (await overLimit(req, 'notify-email', { max: 3, who: email })) return
-        const token = randomBytes(32).toString('hex')
+        const at = new Date() // the link is made from it, so that a later try can make the same one again
         // A confirmed row is left alone, so a stranger cannot cancel its unsubscribe link or change its consent.
         // An unconfirmed one belongs to whoever asked last, as with sign-up: nobody has proved the address yet.
-        const { rows } = await payload.db.drizzle.execute(sql`
-          INSERT INTO signups (email, pillar, is_adult, marketing_consent, unsubscribe_token_hash)
-          VALUES (${email}, ${pillar}, true, ${marketingConsent}, ${hashToken(token)})
+        const { rows } = await payload.db.drizzle.execute<{ id: string }>(sql`
+          INSERT INTO signups (email, pillar, is_adult, marketing_consent, unsubscribe_token_hash, created_at)
+          VALUES (${email}, ${pillar}, true, ${marketingConsent}, ${hashToken(newsToken(payload, email, pillar, at))}, ${at.toISOString()})
           ON CONFLICT (email, pillar) DO UPDATE SET marketing_consent = EXCLUDED.marketing_consent,
             unsubscribe_token_hash = EXCLUDED.unsubscribe_token_hash, updated_at = now(),
-            created_at = now() -- a new try restarts the clock, or the leads job would delete a fresh sign-up the next night
+            created_at = EXCLUDED.created_at -- a new try restarts the clock, or the leads job would delete a fresh sign-up the next night
           WHERE signups.confirmed_at IS NULL
           RETURNING id`)
         // The email says plainly that confirming also agrees to marketing when the box was ticked: the person who
         // ticked it may not be the owner of the address.
-        if (rows.length) await payload.sendEmail({ to: email, ...leadEmails.confirmSignup(token, marketingConsent) })
+        if (rows[0]) await mail(payload, 'confirmSignup', { id: rows[0].id })
       })
     }
     return html ? back(`/notify/${pillar}`, '?done=1') : Response.json(DONE)

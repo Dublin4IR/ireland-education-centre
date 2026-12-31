@@ -1,26 +1,15 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import { APIError, type Payload } from 'payload'
-import { emails } from '../accounts/emails'
-import { quietly } from '../later'
+import { mail } from '../email/mail'
 import type { User } from '../payload-types'
-import { irishTime, meetRoom } from './rules'
+import { meetRoom } from './rules'
 
 // Reads and writes of `consultation_slots` (doc 07 8.2); the endpoints are in endpoints.ts. Locks are always taken in the same order: the person first,
 // then the slot.
 
 export type Db = Pick<Payload['db']['drizzle'], 'execute'>
 export const iso = (value: unknown) => new Date(value as string).toISOString()
-
-// Sends nothing when the person has left in the meantime, and never throws.
-export const tell = (payload: Payload, table: 'users' | 'accounts', id: string, email: (name: string) => { subject: string; html: string }) =>
-  quietly(payload, async () => {
-    const { rows } = await payload.db.drizzle.execute<{ name: string; email: string }>(sql`SELECT name, email FROM ${sql.identifier(table)} WHERE id = ${id}`)
-    if (rows[0]) await payload.sendEmail({ to: rows[0].email, ...email(rows[0].name) })
-  })
-const who = { users: 'staff', accounts: 'student' } as const
-export const tellTime = (payload: Payload, what: 'slotBooked' | 'bookingCancelled' | 'slotWithdrawn' | 'bookedForYou' | 'cancelledForYou' | 'consultationChanged', table: 'users' | 'accounts', id: string, startsAt: unknown) =>
-  tell(payload, table, id, (name) => emails[what](name, irishTime(startsAt as string), who[table]))
 
 // ---- Students ----
 
@@ -159,16 +148,16 @@ export const releaseSlots = async (tx: Db, adviser: string) => {
 // booked them; the database blanks the student there. Returns whom to tell, after the commit: not for times that were
 // withdrawn before, which were told already.
 export const freeBookings = async (tx: Db, student: string) => {
-  const { rows } = await tx.execute<{ adviser_id: string; starts_at: string }>(sql`
+  const { rows } = await tx.execute<{ id: string; adviser_id: string }>(sql`
     UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, cancelled_at = now(), updated_at = now()
-    WHERE booked_by_id = ${student} AND starts_at > now() AND cancelled_at IS NULL RETURNING adviser_id, starts_at`)
+    WHERE booked_by_id = ${student} AND starts_at > now() AND cancelled_at IS NULL RETURNING id, adviser_id`)
   await tx.execute(sql`
     UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, updated_at = now()
     WHERE booked_by_id = ${student} AND booked_by_staff_id IS NOT NULL`)
   return rows
 }
 export const tellFreed = (payload: Payload, freed: Awaited<ReturnType<typeof freeBookings>>) =>
-  Promise.all(freed.map((s) => tellTime(payload, 'bookingCancelled', 'users', s.adviser_id, s.starts_at)))
+  Promise.all(freed.map((s) => mail(payload, 'bookingCancelled', { time: s.id, adviser: s.adviser_id })))
 
 // For the staff page: every Adviser sees every booking (D-129), and the Meet link of their own only; an Admin sees all.
 // Call it only after isAdviser.

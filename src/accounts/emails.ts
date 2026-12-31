@@ -69,6 +69,24 @@ export const emails = {
     ),
   }),
   // Nothing about what changed: the email provider keeps a copy (T1-27).
+  staffReset: (name: string, token: string) => ({
+    subject: 'Choose a new password',
+    html: page(hello(name), `Somebody asked for a new password for your staff account. To choose one: <a href="${siteUrl}/admin/reset/${token}">${siteUrl}/admin/reset/${token}</a>`, 'The link works for one hour. If it was not you, you need not do anything: your password stays as it is.'),
+  }),
+  // An Admin changed a colleague's login. `what`: which parts, as `logStaffChange` names them.
+  staffChanged: (name: string, what: string) => {
+    const did = what.split(' ')
+    const parts = { email: 'your email address', password: 'your password', code: 'your 2-step login' }
+    return {
+      subject: 'Your staff login was changed',
+      html: page(
+        hello(name),
+        `An Admin changed this on your staff login: ${Object.entries(parts).flatMap(([part, words]) => (did.includes(part) ? [words] : [])).join(', ')}.`,
+        ...(did.includes('email') ? ['From now on only the new email address signs in.'] : []),
+        'If you did not expect this, tell another Admin at once.',
+      ),
+    }
+  },
   somethingChanged: () => ({
     subject: 'Something changed in your account',
     html: page('Hello,', `Something changed in your account. Sign in to see it: ${link('sign-in')}`),

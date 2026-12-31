@@ -17,7 +17,6 @@ import {
   type PayloadRequest,
 } from 'payload'
 import { accountId, advisers, denyAll, hasRole, verifiedStaffField } from '../access'
-import { emails } from '../accounts/emails'
 import { post, signedInStudent } from '../accounts/endpoints'
 import { correctionError, dublinToday, isRealDay } from '../accounts/rules'
 import { missing, readAnswers, sameAnswers, text, type Answers } from '../applications/answers'
@@ -25,6 +24,7 @@ import { addLabel, applicationLabel, askLabel } from '../applications/label'
 import { requireTx } from '../db/tables'
 import { dropDocuments } from '../documents/files'
 import { removeFiles } from '../documents/storage'
+import { mail } from '../email/mail'
 import { later } from '../later'
 import type { Application, Campus, Course, Offering, Partner } from '../payload-types'
 import { UUID } from './SavedItems'
@@ -44,14 +44,8 @@ const addEvent = (tx: Tx, e: { id: string; from: string; to: string; user?: unkn
     INSERT INTO application_events (application_id, from_status, to_status, by_user_id, by_account_id, note, created_at)
     VALUES (${e.id}, ${e.from}, ${e.to}, ${e.user ?? null}, ${e.account ?? null}, ${e.note ?? null}, clock_timestamp())`)
 
-// Runs after the answer. Reads the row again then, so a change that was undone or an account deleted meanwhile sends nothing.
-const tellStudent = (payload: Payload, id: string, status: string) =>
-  later(payload, async () => {
-    const { rows } = await payload.db.drizzle.execute<{ student_email: string }>(
-      sql`SELECT student_email FROM applications WHERE id = ${id} AND status = ${status} AND student_id IS NOT NULL`,
-    )
-    if (rows[0]) await payload.sendEmail({ to: rows[0].student_email, ...emails.somethingChanged() })
-  })
+// Runs after the answer. The row is read again then, so a change that was undone or an account deleted meanwhile sends nothing.
+const tellStudent = (payload: Payload, id: string, status: string) => later(payload, () => mail(payload, 'somethingChanged', { id, status }))
 
 // Locks the student's row, so two requests cannot both see a free place, and a delete of the account waits or wins
 // (doc 07 8.1). Throws outside a transaction, where the lock would be let go at once.
@@ -227,10 +221,7 @@ const send = onDraft('/:id/send', async ({ payload }, draft, body) => {
   })
   if (!sent) throw changedElsewhere()
   tellStudent(payload, draft.id, 'sent_to_iec')
-  later(payload, async () => {
-    const { docs } = await payload.find({ collection: 'users', where: { role: { equals: 'admin' }, deactivatedAt: { exists: false } }, pagination: false, depth: 0 })
-    if (docs.length) await payload.sendEmail({ to: docs.map((d) => d.email), ...emails.applicationWaits() })
-  })
+  later(payload, () => mail(payload, 'applicationWaits', { id: draft.id }))
   return Response.json({ message: 'Your application was sent to IEC.' })
 })
 

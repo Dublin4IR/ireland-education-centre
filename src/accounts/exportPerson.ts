@@ -125,8 +125,9 @@ export const exportPerson = async (req: PayloadRequest, { id }: Pick<Account, 'i
     SELECT s.starts_at, s.length_minutes::int AS length, s.booked_at, s.booked_by_staff_id IS NOT NULL AS by_staff, s.cancelled_at, u.name AS adviser
     FROM consultation_slots s LEFT JOIN users u ON u.id = s.adviser_id WHERE s.booked_by_id = ${id} ORDER BY s.starts_at DESC`)
   const applications = await applicationRows(req.payload.db.drizzle, sql`student_id = ${id}`)
-  // Quotes and sign-ups with this address (doc 07 7.2 step 7): the same rule as the delete, a confirmed student only.
-  const ours = a.kind === 'student' && a._verified === true
+  // Quotes and sign-ups with this address (doc 07 7.2 step 7), once it is confirmed. A company person reads them here too,
+  // though deleting the account leaves them (D-153).
+  const ours = a._verified === true
   const address = String(a.email).toLowerCase()
   const leads = ours ? await leadsOf(req.payload.db.drizzle, address, MAX_QUOTES) : { quoteRequests: [], signups: [] }
   const quoteTotal = ours ? (await req.payload.db.drizzle.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM quote_requests WHERE email = ${address}`)).rows[0].n : 0
@@ -186,7 +187,7 @@ export const exportPerson = async (req: PayloadRequest, { id }: Pick<Account, 'i
     },
     companies: companies.map((c) => ({ company: c.name, role: c.member_role, since: iso(c.created_at) })), // step 4, like the messages
     documents, // doc 07 7.2 step 6
-    // Doc 07 7.2 step 7: the same address, a confirmed student only.
+    // Doc 07 7.2 step 7: the same address, once confirmed.
     quoteRequests: { total: quoteTotal, newest: leads.quoteRequests },
     signups: leads.signups,
     sessions: a.sessions.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),

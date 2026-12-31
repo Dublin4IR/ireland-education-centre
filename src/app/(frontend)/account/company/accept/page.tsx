@@ -1,6 +1,7 @@
 import { hashToken, inviteFor } from '../../../../../companies/data'
 import { one, type Query } from '../../_lib/next'
 import { whoIsHere } from '../../_lib/session'
+import { text } from '../../_lib/text'
 import { AcceptForm } from '../forms'
 import { companyText as t } from '../text'
 
@@ -17,16 +18,27 @@ export default async function AcceptPage({ searchParams }: { searchParams: Query
     <>
       <h1>{t.accept.title}</h1>
       {!invite || !token ? (
-        <p role="alert">{t.accept.bad}</p>
+        <>
+          <p role="alert">{t.accept.bad}</p>
+          <p>
+            <a href="/account/sign-in">{text.signIn.title}</a>
+          </p>
+        </>
       ) : (
         <>
           <p style={{ overflowWrap: 'anywhere' }}>{t.accept.intro(invite.company)}</p>
           <p style={{ overflowWrap: 'anywhere' }}>
             {t.accept.address}: {invite.email}
           </p>
-          {invite.has_account ? <p>{t.accept.hasAccount}</p> : null}
-          {here ? <p style={{ overflowWrap: 'anywhere' }}>{t.accept.signedInAs(here)}</p> : null}
-          <AcceptForm token={token} hasAccount={invite.has_account} />
+          {invite.is_student ? (
+            <p role="alert">{t.accept.student}</p>
+          ) : (
+            <>
+              {invite.has_account ? <p>{t.accept.hasAccount}</p> : null}
+              {here ? <p style={{ overflowWrap: 'anywhere' }}>{t.accept.signedInAs(here)}</p> : null}
+              <AcceptForm token={token} company={invite.company_id} hasAccount={invite.has_account} />
+            </>
+          )}
         </>
       )}
     </>

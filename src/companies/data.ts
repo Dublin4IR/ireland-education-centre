@@ -52,12 +52,30 @@ export const roleIn = async (db: Db, company: string, account: string): Promise<
   (await db.execute<{ member_role: Role }>(sql`
     SELECT member_role FROM company_members WHERE company_id = ${company} AND account_id = ${account}`)).rows[0]?.member_role ?? null
 
+// Joined as a company admin with this address, or invited as one.
+export const adminThere = async (db: Db, company: string, email: string) =>
+  Boolean((await db.execute(sql`
+    SELECT 1 FROM company_members m LEFT JOIN accounts a ON a.id = m.account_id
+    WHERE m.company_id = ${company} AND m.member_role = 'company_admin' AND coalesce(a.email, m.invite_email) = ${email}`)).rowCount)
+
+// For Sales only: companies that a quote may belong to, by the name (capitals do not count) or by somebody with one of
+// these addresses. A hint: anybody can type any name and address into the quote form.
+export type Like = { id: string; name: string; by_name: boolean }
+export const companiesLike = async (db: Db, name: string, emails: string[]) =>
+  (await db.execute<Like>(sql`
+    SELECT id, name, lower(btrim(name)) = lower(btrim(${name})) AS by_name FROM companies
+    WHERE lower(btrim(name)) = lower(btrim(${name})) OR id IN (
+      SELECT m.company_id FROM company_members m LEFT JOIN accounts a ON a.id = m.account_id
+      WHERE coalesce(a.email, m.invite_email) IN (${sql.join(emails.map((email) => sql`${email}`), sql`, `)}))
+    ORDER BY by_name, name, id LIMIT 10`)).rows
+
 // What the invite page shows before the button is pressed. Reads only: mail scanners open the link too.
 // `has_account`: one that signs in with its own password. An unconfirmed student account at the address does not count:
-// accepting deletes it (src/companies/endpoints.ts).
+// accepting deletes it (src/companies/endpoints.ts). `is_student`: accepting is refused.
 export const inviteFor = async (db: Db, hash: string) =>
-  (await db.execute<{ company_id: string; company: string; email: string; has_account: boolean }>(sql`
-    SELECT c.id AS company_id, c.name AS company, m.invite_email AS email, EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email AND (a.kind = 'company' OR a._verified)) AS has_account
+  (await db.execute<{ company_id: string; company: string; email: string; has_account: boolean; is_student: boolean }>(sql`
+    SELECT c.id AS company_id, c.name AS company, m.invite_email AS email, EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email AND (a.kind = 'company' OR a._verified)) AS has_account,
+      EXISTS (SELECT 1 FROM accounts a WHERE a.email = m.invite_email AND a.kind = 'student' AND a._verified) AS is_student
     FROM company_members m JOIN companies c ON c.id = m.company_id
     WHERE m.invite_token_hash = ${hash} AND m.invite_expires_at > now() AND m.account_id IS NULL`)).rows[0] ?? null
 

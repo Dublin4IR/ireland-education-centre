@@ -1118,6 +1118,10 @@
               }
             }
           },
+          "409": {
+            "description": "The old address was not told yet, because the email service did not take that email. Nothing is changed and the link still works: try again in a few minutes.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
           "400": {
             "description": "The body is not a JSON object; or the link was used, has run out, is unknown, or someone took the address meanwhile. Also when the password is wrong or the account is locked (field `password`): then the link still works.",
             "content": {
@@ -1151,7 +1155,7 @@
           "Student accounts"
         ],
         "summary": "Download your own data",
-        "description": "Students and company people. One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
+        "description": "Students and company people. Quote requests and news sign-ups made with the account's email address are in it for both. One file per call, made on the spot and kept nowhere. For both files, call twice. The PDF is the readable copy of the same data; it lists the newest 100 sign-ins and up to 200 messages, the JSON the newest 10,000 sign-ins and 0.9 MB of messages, less if the applications are very long.",
         "security": [
           {
             "login": []
@@ -4083,7 +4087,7 @@
           "Leads"
         ],
         "summary": "Send a corporate quote request",
-        "description": "The topic is one of the labels staff keep in site settings, or `Other` with `topicOther`. Staff get an email that says only that a request arrived. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
+        "description": "The topic is one of the labels staff keep in site settings, or `Other` with `topicOther`. Staff get an email that says only that a request arrived. Sent by a signed-in company admin of exactly one company, the request belongs to that company, and `message` names it; what is typed never decides this. A plain HTML form post (`application/x-www-form-urlencoded`) is accepted too, so the pages work without JavaScript: it answers 303 and sends the browser back to the page, with `?done=1` or `?error=<field>`.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -5488,7 +5492,7 @@
           "Company accounts"
         ],
         "summary": "Invite a company from its quote request (Sales, Admin)",
-        "description": "The first time, makes a company with the quote's company name and links the quote to it; later, adds another company admin to that company. A waiting invite to the same address is renewed: a new link, and the old one stops working. The email holds only the link (7 days, works once).",
+        "description": "The first time, makes a company with the quote's company name and links the quote to it; later, adds another company admin to that company. When we may have the company already (the same name, or somebody with this address), the first time is a 409 with the names, until `newCompany` is true. A waiting invite to the same address is renewed: a new link, and the old one stops working. The email holds only the link (7 days, works once).",
         "security": [
           {
             "login": [],
@@ -5520,7 +5524,14 @@
                     "examples": [
                       "person@example.invalid"
                     ],
-                    "description": "Who to invite. Leave it out to use the quote's address."
+                    "description": "Who to invite. Leave it out to use the quote's address; on a quote with a company only when that address is a company admin there already, or invited as one."
+                  },
+                  "newCompany": {
+                    "type": "boolean",
+                    "description": "Sent when the quote has no company on the screen. True: make a new company although we may have it already.",
+                    "examples": [
+                      false
+                    ]
                   }
                 }
               }
@@ -5558,7 +5569,7 @@
             }
           },
           "400": {
-            "description": "The body is not a JSON object, `quote` is not an id, or `email` is not an address.",
+            "description": "The body is not a JSON object, `quote` is not an id, `email` is not an address, or it is missing where it is needed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5591,7 +5602,116 @@
             }
           },
           "409": {
-            "description": "This person is in the company already.",
+            "description": "We may have this company already (with the names), the quote was linked to a company meanwhile, this person is in the company already, or 5 invites from this company to this address were made in the last hour.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/NotJson"
+          }
+        }
+      }
+    },
+    "/company-members/link-quote": {
+      "post": {
+        "operationId": "linkQuoteToCompany",
+        "tags": [
+          "Company accounts"
+        ],
+        "summary": "Link a quote request to a company, or take it out (Sales, Admin)",
+        "description": "The company's admins then see the quote's topic, status and note, not its message. A quote that is in another company has to be taken out of it first. Staff need 2-step.",
+        "security": [
+          {
+            "login": [],
+            "twoStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quote",
+                  "company"
+                ],
+                "properties": {
+                  "quote": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The quote request.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "company": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid",
+                    "description": "The company; null takes the quote out of its company.",
+                    "examples": [
+                      "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Linked or taken out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object, or `quote` or `company` is not an id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "description": "Not Sales or Admin with 2-step passed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such quote request, or no such company any more.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The quote is in another company, which is named.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5612,8 +5732,8 @@
         "tags": [
           "Company accounts"
         ],
-        "summary": "Invite a person to your company (company admin)",
-        "description": "A waiting invite to the same address is renewed, with the role sent now. At most 20 invites and renewals an hour per company admin.",
+        "summary": "Invite a person to your company (company admin), or to any company (Sales or Admin)",
+        "description": "A waiting invite to the same address is renewed, with the role sent now. At most 10 invites and renewals an hour per company admin. Staff need 2-step.",
         "security": [
           {
             "login": []
@@ -5703,7 +5823,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "Not a company account, or only a member (not a company admin) of this company, or a page made for somebody else.",
+            "description": "Not a company account, staff without the right role or 2-step, or only a member (not a company admin) of this company, or a page made for somebody else.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5713,7 +5833,7 @@
             }
           },
           "404": {
-            "description": "You are not in this company.",
+            "description": "You are not in this company; for Sales or Admin, there is no such company.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5723,7 +5843,7 @@
             }
           },
           "409": {
-            "description": "This person is in the company already.",
+            "description": "This person is in the company already, or 5 invites from this company to this address were made in the last hour.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5748,7 +5868,7 @@
           "Company accounts"
         ],
         "summary": "Send a new link for a waiting invite (company admin, Sales, Admin)",
-        "description": "The old link stops working; the new one lasts 7 days. Staff need 2-step. At most 20 an hour per company admin, counted with the invites.",
+        "description": "The old link stops working; the new one lasts 7 days. Staff need 2-step. At most 10 an hour per company admin, counted with the invites.",
         "security": [
           {
             "login": []
@@ -5811,6 +5931,10 @@
               }
             }
           },
+          "409": {
+            "description": "5 invites from this company to this address were made in the last hour. Nothing is changed.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
           "404": {
             "description": "No waiting invite with this id in your company (also when it was accepted already).",
             "content": {
@@ -5836,8 +5960,8 @@
         "tags": [
           "Company accounts"
         ],
-        "summary": "Remove a person or a waiting invite from a company (company admin), or withdraw a waiting invite (Sales or Admin)",
-        "description": "Ends the membership only: the person's account stays. The last company admin who has joined cannot be removed. Sales or Admin, after 2-step, may withdraw only an invite nobody has joined with; its link stops working.",
+        "summary": "Remove a person or a waiting invite from a company (company admin, Admin), or withdraw a waiting invite (Sales)",
+        "description": "Ends the membership only: the person's account stays. A company admin cannot remove the last company admin who has joined. Sales, after 2-step, may withdraw only an invite nobody has joined with; its link stops working. An Admin, after 2-step, may also take out anybody who joined, the last company admin too.",
         "security": [
           {
             "login": []
@@ -5859,6 +5983,13 @@
                     "description": "The person or invite.",
                     "examples": [
                       "5f0c6a3e-8d1b-4c53-9a53-1f1f6f5b7a10"
+                    ]
+                  },
+                  "invite": {
+                    "type": "boolean",
+                    "description": "Sales and Admin: true withdraws an invite only, never somebody who joined meanwhile.",
+                    "examples": [
+                      true
                     ]
                   }
                 }
@@ -5901,7 +6032,7 @@
             }
           },
           "404": {
-            "description": "No such person or invite in your company; for Sales or Admin, no such invite still waiting.",
+            "description": "No such person or invite in your company; for Sales, no such invite still waiting.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5932,8 +6063,8 @@
         "tags": [
           "Company accounts"
         ],
-        "summary": "Change a person's role in your company (company admin)",
-        "description": "The last company admin who has joined cannot be made a member.",
+        "summary": "Change a person's role in your company (company admin), or make a member the company admin while there is none (Sales, Admin)",
+        "description": "The last company admin who has joined cannot be made a member. Sales and Admin, after 2-step, may only send `company_admin`, for somebody who has joined a company without a company admin who has joined.",
         "security": [
           {
             "login": []
@@ -5999,7 +6130,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "Not a company account, or only a member of this company.",
+            "description": "Not a company account, staff without the right role or 2-step, only a member of this company, or Sales or Admin who send `member`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6019,7 +6150,7 @@
             }
           },
           "409": {
-            "description": "This is the last company admin.",
+            "description": "This is the last company admin; for Sales and Admin: the person has not joined, or the company has a company admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6041,7 +6172,7 @@
           "Company accounts"
         ],
         "summary": "Accept a company invite",
-        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie); without a password they choose one later with 'forgot password'. Someone who has a company account already joins with it, is signed out of this browser and signs in as usual. An unconfirmed student account at the address is deleted first (it cannot sign in and owns nothing). The link works once.",
+        "description": "The link proves the address. A new person gets a company account and is signed in (the cookie). Someone who has a company account already joins with it, is signed out of this browser and signs in as usual. An unconfirmed student account at the address is deleted first (it cannot sign in and owns nothing). The link works once.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -6069,7 +6200,7 @@
                     "type": "string",
                     "minLength": 12,
                     "maxLength": 200,
-                    "description": "Optional; only when you have no account yet."
+                    "description": "Needed when you have no account yet; refused when you have one."
                   }
                 }
               }

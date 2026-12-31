@@ -4,6 +4,8 @@ import { APIError, generateExpiredPayloadCookie, UnauthorizedError, ValidationEr
 import { email as checkEmail } from 'payload/shared'
 import { accountId } from '../access'
 import { overLimit, TOO_MANY } from '../db/formRate'
+import { newAddressToken } from '../email/kinds'
+import { mail, mailNow } from '../email/mail'
 import { later } from '../later'
 import type { Account } from '../payload-types'
 import { deletePerson } from './deletePerson'
@@ -47,15 +49,18 @@ const publicForm = (path: string, check: (req: PayloadRequest, body: Body) => ()
   post(path, async (req, body) => {
     if (await overLimit(req, path)) return tooMany()
     const work = check(req, body)
+    if (await overLimit(req, 'emails', { max: 10 })) return tooMany() // over all public forms together, and only for a form that is right
     if (!body.website) later(req.payload, work)
     return Response.json(SENT)
   })
+
+const tooManyTo = (req: PayloadRequest, what: 'confirm' | 'reset' | 'staffReset', email: string) => overLimit(req, `email ${what}`, { max: 5, who: email })
 
 const findByEmail = (payload: Payload, email: string) =>
   payload.db.findOne<Account>({ collection: 'accounts', where: { email: { equals: email } } })
 
 const sendConfirmation = async (payload: Payload, account: Account) => {
-  if (account._verificationToken) await payload.sendEmail({ to: account.email, ...emails.confirm(account._verificationToken) })
+  if (account._verificationToken) await mail(payload, 'confirm', { id: account.id })
 }
 
 const signUp = publicForm('/sign-up', (req, body) => {
@@ -82,11 +87,17 @@ const signUp = publicForm('/sign-up', (req, body) => {
   }
   return async () => {
     const existing = await findByEmail(payload, email)
-    if (!existing) return payload.create({ collection: 'accounts', data, overrideAccess: true }) // sends the confirmation
-    if (existing._verified) return payload.sendEmail({ to: email, ...emails.alreadyRegistered(existing.name) })
+    // At most 5 an hour to one address. Over that the newest sign-up still counts, but no email goes out: the link already there works with the newest password.
+    const quiet = await tooManyTo(req, 'confirm', email)
+    if (!existing) {
+      await payload.create({ collection: 'accounts', data, overrideAccess: true, disableVerificationEmail: true })
+      const made = await findByEmail(payload, email)
+      return made && !quiet && sendConfirmation(payload, made)
+    }
+    if (existing._verified) return quiet || mail(payload, 'alreadyRegistered', { id: existing.id })
     // Nobody has proved this address is theirs yet, so the newest sign-up wins and older links stop working.
     // Keeping the first would let a stranger sign up with your address and have you confirm their password.
-    const token = randomBytes(20).toString('hex')
+    const token = (quiet && existing._verificationToken) || randomBytes(20).toString('hex')
     // `_verified` is in both places so that a confirmation at this very moment can never end up with this password.
     const { docs } = await payload.update({
       collection: 'accounts',
@@ -94,8 +105,8 @@ const signUp = publicForm('/sign-up', (req, body) => {
       data: { ...data, createdAt: now, _verified: false, _verificationToken: token },
       overrideAccess: true,
     })
-    if (!docs.length) return
-    return payload.sendEmail({ to: email, ...emails.confirm(token) })
+    if (!docs.length || quiet) return
+    return mail(payload, 'confirm', { id: existing.id })
   }
 })
 
@@ -104,7 +115,7 @@ const resendConfirmation = publicForm('/resend-confirmation', (req, body) => {
   invalid({ email: emailError(email, req) })
   return async () => {
     const account = await findByEmail(req.payload, email)
-    if (account && !account._verified) await sendConfirmation(req.payload, account)
+    if (account && !account._verified && !(await tooManyTo(req, 'confirm', email))) await sendConfirmation(req.payload, account)
   }
 })
 
@@ -124,9 +135,10 @@ const forgotPassword = publicForm('/forgot-password', (req, body) => {
   return async () => {
     const account = await findByEmail(req.payload, email)
     if (!account) return
-    if (!account._verified) return sendConfirmation(req.payload, account) // a new password would not let them in yet
-    if (!(await mayReset(req.payload, 'accounts', email))) return
-    await req.payload.forgotPassword({ collection: 'accounts', data: { email }, overrideAccess: true })
+    if (!account._verified) return (await tooManyTo(req, 'confirm', email)) ? undefined : sendConfirmation(req.payload, account) // a new password would not let them in yet
+    if (!(await mayReset(req.payload, 'accounts', email)) || (await tooManyTo(req, 'reset', email))) return
+    const token = await req.payload.forgotPassword({ collection: 'accounts', data: { email }, overrideAccess: true, disableEmail: true })
+    if (token) await mail(req.payload, 'resetPassword', { id: account.id })
   }
 })
 
@@ -141,9 +153,12 @@ export const staffForgotPassword: Endpoint = {
     const body = (await read().catch(() => null)) as Body | null
     const email = cleanEmail(body?.email)
     invalid({ email: emailError(email, req) })
+    if (await overLimit(req, 'emails', { max: 10 })) return tooMany()
     later(req.payload, async () => {
-      // `req` gives the link in the email its host.
-      if (await mayReset(req.payload, 'users', email)) await req.payload.forgotPassword({ collection: 'users', data: { email }, req })
+      if (!(await mayReset(req.payload, 'users', email)) || (await tooManyTo(req, 'staffReset', email))) return
+      const token = await req.payload.forgotPassword({ collection: 'users', data: { email }, disableEmail: true })
+      const { rows } = await req.payload.db.drizzle.execute<{ id: string }>(sql`SELECT id FROM users WHERE email = ${email}`)
+      if (token && rows[0]) await mail(req.payload, 'staffReset', { id: rows[0].id })
     })
     return Response.json(SENT)
   },
@@ -192,7 +207,7 @@ const confirm = post('/confirm', async ({ payload }, body) => {
   // A sign-up since the check above has changed the token with the password, so this then finds nothing.
   const { rowCount } = await payload.db.drizzle.execute(sql`
     UPDATE accounts SET _verified = true, _verificationtoken = NULL, login_attempts = 0, lock_until = NULL, updated_at = now()
-    WHERE id = ${account.id} AND _verificationtoken = ${token} AND _verified IS NOT TRUE`)
+    WHERE id = ${account.id} AND _verificationtoken = ${token} AND hash = ${account.hash} AND _verified IS NOT TRUE`)
   if (!rowCount) throw badLink
   return Response.json({ message: 'Your email address is confirmed. You can sign in now.' })
 })
@@ -222,21 +237,17 @@ const changeEmail = post('/change-email', async (req, body) => {
   const account = signedIn(req)
   const email = cleanEmail(body.email)
   invalid({ email: emailError(email, req) ?? (email === account.email ? 'This is already your email address.' : null) })
-  if (await overLimit(req, '/change-email', { who: account.id })) return tooMany()
   const hash = await checkPassword(payload, account, body.currentPassword)
-  const token = randomBytes(32).toString('hex')
+  if (await overLimit(req, '/change-email', { who: account.id, max: 5 })) return tooMany() // each sends two emails; a wrong password sends none
+  const until = new Date(Date.now() + 3_600_000)
   const { rowCount } = await payload.db.drizzle.execute(sql`
-    UPDATE accounts SET pending_email = ${email}, pending_email_token_hash = ${hashToken(token)},
-      pending_email_expires_at = now() + interval '1 hour', updated_at = now()
+    UPDATE accounts SET pending_email = ${email}, pending_email_token_hash = ${hashToken(newAddressToken(payload, String(account.id), email, until))},
+      pending_email_expires_at = ${until.toISOString()}, updated_at = now()
     WHERE id = ${account.id} AND hash = ${hash}`)
   if (!rowCount) throw changedMeanwhile()
   later(payload, async () => {
-    await payload.sendEmail({ to: account.email, ...emails.emailChangeAsked(account.name) })
-    const taken = await findByEmail(payload, email)
-    await payload.sendEmail({
-      to: email,
-      ...(taken?._verified ? emails.alreadyRegistered(taken.name) : emails.confirmNewEmail(token)),
-    })
+    await mail(payload, 'emailChangeAsked', { id: account.id })
+    await mail(payload, 'newAddress', { id: account.id })
   })
   return Response.json(SENT)
 })
@@ -254,6 +265,11 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   if (!(await checkPresent(payload, 'accounts', account.id, body.password))) {
     invalid({ password: `This is not the password of the account that asked for this change. After ${MAX_TRIES} wrong tries, wait 10 minutes.` })
   }
+  // The old address hears of it first: while that email still waits, the change waits too.
+  const { rowCount: untold } = await payload.db.drizzle.execute(sql`
+    SELECT 1 FROM payload_jobs WHERE task_slug::text = 'send-email' AND input -> 'kept' ->> 'kind' = 'emailChangeAsked' AND input -> 'kept' -> 'ids' ->> 'id' = ${account.id}
+      AND completed_at IS NULL AND has_error IS NOT TRUE LIMIT 1`)
+  if (untold) throw new APIError('We first have to tell your old address, and the email service does not answer. Your address is not changed yet. Try this link again in a few minutes.', 409)
   let moved: { name: string; old_email: string } | undefined
   try {
     moved = await payload.db.drizzle.transaction(async (tx) => {
@@ -284,7 +300,7 @@ const confirmEmailChange = post('/confirm-email-change', async ({ payload }, bod
   }
   if (!moved) throw badLink
   const { name, old_email: to } = moved
-  later(payload, () => payload.sendEmail({ to, ...emails.emailChanged(name) }))
+  later(payload, () => mailNow(payload, { to, ...emails.emailChanged(name) }))
   return Response.json({ message: 'Your email address was changed.' })
 })
 
@@ -297,7 +313,7 @@ const deleteAccount = post('/delete', async (req, body) => {
   const hash = await checkPassword(payload, account, body.currentPassword)
   if (!(await deletePerson(payload, account.id, { hash }))) throw changedMeanwhile()
   const email = account.kind === 'company' ? emails.companyAccountDeleted : emails.accountDeleted
-  later(payload, () => payload.sendEmail({ to: account.email, ...email(account.name) }))
+  later(payload, () => mailNow(payload, { to: account.email, ...email(account.name) }))
   const cookie = generateExpiredPayloadCookie({
     collectionAuthConfig: payload.collections.accounts.config.auth,
     cookiePrefix: payload.config.cookiePrefix,

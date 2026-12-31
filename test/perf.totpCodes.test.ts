@@ -8,6 +8,7 @@ import { anyAddress } from './signIn.helpers'
 import { enrolled, enter, session, wrongCode } from './totp.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: () => undefined })) // no emails here
 
 // What one 2-step code asks of the database, with 5,000 counters in the table: statements sent (BEGIN and COMMIT included) and
 // 8 kB pages of all of them together, from Postgres's own count (pg_stat_statements).

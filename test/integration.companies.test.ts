@@ -7,6 +7,7 @@ import { payloadInstance } from './helpers'
 import { Browser } from './http'
 import { deletePerson } from '../src/accounts/deletePerson'
 import { exportPerson } from '../src/accounts/exportPerson'
+import { hashToken } from '../src/companies/data'
 import { lockCompany } from '../src/companies/endpoints'
 import { deleteOldLeads, eraseLeadsOf } from '../src/leads/data'
 import type { Account } from '../src/payload-types'
@@ -33,12 +34,11 @@ beforeEach(() => {
 })
 
 describe('a company from its quote', () => {
-  it('Sales invites, the contact joins with one click and is the first company admin; the quote is linked', async () => {
+  it('Sales invites, the contact joins with a password and is the first company admin; the quote is linked', async () => {
     const quote = await newQuote(payload, { companyName: 'Joined Ltd' })
     const res = await sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })
     expect(res.status).toBe(200)
-    expect(waiting).toHaveLength(1) // the email waits until after the answer
-    await settle()
+    expect(res.body.message).toBe(`The invite was sent to ${quote.email}. The link works for 7 days.`) // so it was sent before the answer
     expect(mail.map((m) => m.to)).toEqual([quote.email])
     expect(mail[0].html).toContain('/account/company/accept?token=')
     const [company] = await q(payload, 'SELECT name, trusted, blocked, main_contact_account_id FROM companies WHERE id = $1', [res.body.company])
@@ -59,23 +59,42 @@ describe('a company from its quote', () => {
     expect(await q(payload, 'SELECT member_role, invite_email, invite_token_hash, invite_expires_at FROM company_members WHERE account_id = $1', [admin.id])).toEqual([
       { member_role: 'company_admin', invite_email: null, invite_token_hash: null, invite_expires_at: null },
     ])
-    expect((await q(payload, 'SELECT main_contact_account_id FROM companies WHERE id = $1', [res.body.company]))[0].main_contact_account_id).toBe(admin.id)
+    // Nothing writes the old main contact any more: the people list says who the admins are.
+    expect((await q(payload, 'SELECT main_contact_account_id FROM companies WHERE id = $1', [res.body.company]))[0].main_contact_account_id).toBeNull()
     // The usual sign-in: a session row and a successful line in the sign-in log.
     expect(await q(payload, 'SELECT success FROM signin_log WHERE account_id = $1', [admin.id])).toEqual([{ success: true }])
     expect(await q(payload, 'SELECT 1 FROM accounts_sessions WHERE _parent_id = $1', [admin.id])).toHaveLength(1)
   })
 
-  it('two clicks at once make one company; a second invite renews the first and stops its link', async () => {
+  it('two clicks at once make one company and one invite, and the newest link works', async () => {
     const quote = await newQuote(payload)
     const both = await Promise.all([1, 2].map(() => sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })))
     expect(both.map((r) => r.status)).toEqual([200, 200])
     expect(both[0].body.company).toBe(both[1].body.company)
     expect(both[0].body.member).toBe(both[1].body.member)
     await settle()
-    expect(await q(payload, 'SELECT 1 FROM company_members WHERE company_id = $1', [both[0].body.company])).toHaveLength(1)
-    const [first, second] = mail.map((m) => tokenOf(m.html))
-    expect((await new Browser().send('POST', '/company-members/accept', { token: first, name: 'X' })).status).toBe(400)
-    expect((await new Browser().send('POST', '/company-members/accept', { token: second, name: 'X' })).status).toBe(200)
+    const rows = await q(payload, 'SELECT invite_token_hash FROM company_members WHERE company_id = $1', [both[0].body.company])
+    expect(rows).toHaveLength(1)
+    // An email carries the link as it is when it goes out, so both can have the newest one.
+    const newest = mail.map((m) => tokenOf(m.html)).find((token) => hashToken(token) === rows[0].invite_token_hash)
+    expect((await new Browser().send('POST', '/company-members/accept', { token: newest, name: 'X', password: PASSWORD })).status).toBe(200)
+  })
+
+  it('a second invite and a new link each stop the link before, and "Send a new link" says so', async () => {
+    const quote = await newQuote(payload)
+    const press = async (path: string, body: object) => {
+      const res = await sales.send('POST', `/company-members/${path}`, body)
+      expect(res.status).toBe(200)
+      await settle()
+      return { ...res.body, token: tokenOf(mail.at(-1)!.html) }
+    }
+    const first = await press('invite-from-quote', { quote: quote.id })
+    const second = await press('invite-from-quote', { quote: quote.id })
+    const third = await press('resend', { member: first.member })
+    expect(second.message).toBe(`The invite was sent to ${quote.email}. The link works for 7 days.`)
+    expect(third.message).toBe(`The invite was sent to ${quote.email}. The link works for 7 days. The old link no longer works.`)
+    const join = async (token: string) => (await new Browser().send('POST', '/company-members/accept', { token, name: 'X', password: PASSWORD })).status
+    expect([await join(first.token), await join(second.token), await join(third.token)]).toEqual([400, 400, 200])
   })
 
   it('Sales can invite another company admin to the same company, at another address, after the first one left', async () => {
@@ -102,21 +121,17 @@ describe('a company from its quote', () => {
     ])
   })
 
-  it('a password chosen when accepting works for signing in; without one, "forgot password" sets it', async () => {
+  it('a new person chooses a password when joining: without one, or with a short one, nothing happens and the link still works', async () => {
     const { company, admin } = await newCompany(payload, mail, sales)
-    const withPassword = await waitingInvite(payload, admin, company)
-    await accept(mail, withPassword.email, { name: 'P', password: PASSWORD })
-    expect((await new Browser().send('POST', '/accounts/login', { email: withPassword.email, password: PASSWORD })).status).toBe(200)
-
-    const without = await waitingInvite(payload, admin, company)
-    await accept(mail, without.email)
-    expect((await new Browser().send('POST', '/accounts/login', { email: without.email, password: PASSWORD })).status).toBe(401)
-    mail.length = 0
-    expect((await new Browser().send('POST', '/accounts/forgot-password', { email: without.email })).status).toBe(200)
-    await settle()
-    const reset = await new Browser().send('POST', '/accounts/reset-password', { token: linkFor(mail, without.email), password: PASSWORD })
-    expect(reset.status).toBe(200)
-    expect((await new Browser().send('POST', '/accounts/login', { email: without.email, password: PASSWORD })).status).toBe(200)
+    const { email } = await waitingInvite(payload, admin, company)
+    for (const password of [undefined, null, '', 'too-short-1']) {
+      const res = await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'P', password })
+      expect(res.status, String(password)).toBe(400)
+      expect(JSON.stringify(res.body)).toContain('Use at least 12 characters.')
+    }
+    expect(await q(payload, 'SELECT 1 FROM accounts WHERE email = $1', [email])).toEqual([])
+    await accept(mail, email)
+    expect((await new Browser().send('POST', '/accounts/login', { email, password: PASSWORD })).status).toBe(200)
   })
 
   it('someone with a company account already (removed earlier) joins again with it and signs in with their own password', async () => {
@@ -141,7 +156,7 @@ describe('a company from its quote', () => {
     expect((await admin.send('POST', '/company-members/invite', { company, email, role: 'member' })).status).toBe(200) // says nothing about the address
     await settle()
     const token = linkFor(mail, email)
-    const res = await new Browser().send('POST', '/company-members/accept', { token, name: 'X' })
+    const res = await new Browser().send('POST', '/company-members/accept', { token, name: 'X', password: PASSWORD })
     expect(res.status).toBe(409)
     expect(await q(payload, 'SELECT 1 FROM company_members WHERE account_id = $1', [id])).toEqual([])
     expect(await q(payload, 'SELECT invite_token_hash IS NOT NULL AS waiting FROM company_members WHERE invite_email = $1', [email])).toEqual([{ waiting: true }])
@@ -173,7 +188,7 @@ describe('a company from its quote', () => {
       return found
     })
     try {
-      expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'X' })).status).toBe(409)
+      expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'X', password: PASSWORD })).status).toBe(409)
     } finally {
       spy.mockRestore()
     }
@@ -186,7 +201,7 @@ describe('a company from its quote', () => {
     const { email } = await waitingInvite(payload, admin, company)
     const spy = vi.spyOn(payload, 'create').mockRejectedValueOnce(new Error('database said no'))
     try {
-      expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'X' })).status).toBe(500)
+      expect((await new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'X', password: PASSWORD })).status).toBe(500)
     } finally {
       spy.mockRestore()
     }
@@ -201,7 +216,7 @@ describe("a company person's own account (GDPR)", () => {
     const page = { 'x-iec-student': admin.id }
     const res = await admin.fetch('POST', '/accounts/export', JSON.stringify({ format: 'json', currentPassword: 'x' }), page)
     expect(res.status).toBe(400) // joined without a password: none works until "forgot password"
-    const withPassword = await newCompanyPerson()
+    const withPassword = await newCompanyPerson({ companyName: 'Password Ltd' })
     const json = await (await withPassword.browser.fetch('POST', '/accounts/export', JSON.stringify({ format: 'json', currentPassword: PASSWORD }), { 'x-iec-student': withPassword.id })).json()
     expect(Object.keys(json).indexOf('companies')).toBe(Object.keys(json).indexOf('messages') + 1)
     expect(json.companies).toEqual([{ company: 'Password Ltd', role: 'company_admin', since: expect.any(String) }])
@@ -266,8 +281,8 @@ describe('expired invites', () => {
 })
 
 // A company admin who chose a password when accepting.
-const newCompanyPerson = async () => {
-  const quote = await newQuote(payload, { companyName: 'Password Ltd' })
+const newCompanyPerson = async (more: { companyName?: string } = {}) => {
+  const quote = await newQuote(payload, more)
   expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: quote.id })).status).toBe(200)
   await settle()
   const browser = await accept(mail, quote.email, { name: 'Pat Test', password: PASSWORD })

@@ -36,12 +36,15 @@ export const unused = (now: Date, p: Periods) => sql`(kind = 'company' OR _verif
 export const companyInUse = (now: Date) => sql`EXISTS (
   SELECT 1 FROM company_members m WHERE m.company_id = companies.id AND (m.account_id IS NOT NULL OR coalesce(m.invite_expires_at, 'infinity') > ${at(now)}))`
 
+// How long a quote is kept, without asking whether a company still holds it.
+export const oldQuote = (now: Date, p: Periods) => sql`((acted_on IS NULL AND created_at < ${months(now, p.leadsMonths)}) OR acted_on < ${months(now, p.leadsMonths)})`
+
 export const RULES = {
   papers: { table: 'applications', words: 'closed applications whose papers and answers are due', where: (now, p) => sql`closed_at < ${months(now, p.tier1Months)} AND papers_deleted_at IS NULL` },
   // Only after tier 1, which is always due earlier: tier 1 then stays the one job that deletes papers, behind its own cap.
   cases: { table: 'applications', words: 'closed applications whose short record is due', where: (now, p) => sql`closed_at < ${months(now, p.tier2Months)} AND papers_deleted_at IS NOT NULL`, tonight: (now, p) => sql`closed_at < ${months(now, p.tier2Months)}` },
   // Un-actioned quotes count from the day they came in, answered ones from the answer (doc 07 4.3, D-146).
-  quoteRequests: { table: 'quote_requests', words: 'quote requests', where: (now, p) => sql`${notKeptByCompany} AND ((acted_on IS NULL AND created_at < ${months(now, p.leadsMonths)}) OR acted_on < ${months(now, p.leadsMonths)})` },
+  quoteRequests: { table: 'quote_requests', words: 'quote requests', where: (now, p) => sql`${notKeptByCompany} AND ${oldQuote(now, p)}` },
   signups: { table: 'signups', words: 'sign-ups', where: (now, p) => sql`coalesce(confirmed_at, created_at) < ${months(now, p.leadsMonths)}` },
   warnings: { table: 'accounts', words: 'unused accounts to warn by email', where: (now, p) => sql`${unused(now, p)} AND dormant_warned_at IS NULL` },
   // `dormant_delete_after` is the date in the email that person got: a shorter waiting time set later does not shorten theirs.
