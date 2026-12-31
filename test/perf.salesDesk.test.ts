@@ -1,10 +1,12 @@
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import { createLocalReq, type Payload } from 'payload'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { staffBrowser } from './applications.helpers'
 import { payloadInstance } from './helpers'
 
 // The two boxes of Sales with 1,000 companies, 50 people in this one and 20,000 quotes: at most 100 ms each, all their
 // queries together (measured 31 Dec 2026: 5, 2 and 4 ms). Then everything is taken away again.
+vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('@payloadcms/ui', () => ({ useFormFields: () => false }))
 let payload: Payload
 const q = async (text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows
@@ -57,4 +59,22 @@ it('the people list with 1,000 companies and 50 people, and the box on a quote, 
     expect(ms, name).toBeLessThan(100)
     expect(queries, name).toBeLessThanOrEqual(3)
   }
+})
+
+it('making a member the company admin, and the refusal of an invite to a member, stay under 100 ms', async () => {
+  const sales = await staffBrowser(payload, 'sales')
+  const rows = await q(`SELECT m.id, a.email, m.company_id FROM company_members m JOIN accounts a ON a.id = m.account_id JOIN companies c ON c.id = m.company_id
+    WHERE c.name LIKE 'Desk perf %' ORDER BY m.company_id, m.id LIMIT 2`)
+  const timed = async (path: string, body: object, status: number) => {
+    const started = performance.now()
+    const res = await sales.send('POST', `/company-members/${path}`, body)
+    const ms = performance.now() - started
+    expect(res.status, JSON.stringify(res.body)).toBe(status)
+    return ms
+  }
+  const lead = (at: number) => timed('set-role', { member: rows[at].id, role: 'company_admin' }, at ? 409 : 200)
+  await timed('set-role', { member: crypto.randomUUID(), role: 'company_admin' }, 404) // warm
+  const invite = () => timed('invite', { company: rows[0].company_id, email: rows[0].email, role: 'company_admin' }, 409)
+  const measured = { made: await lead(0), refused: await lead(1), 'no invite': await invite() }
+  for (const [name, ms] of Object.entries(measured)) expect(ms, `${name}: ${JSON.stringify(measured)}`).toBeLessThan(100)
 })

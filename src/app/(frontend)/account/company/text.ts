@@ -14,8 +14,8 @@ export const companyText = {
     noNote: 'No note yet',
     joined: (company: string) => `You joined ${company}.`,
     nowMember: (company: string) => `You are now a member of ${company}, not a company admin.`,
-    left: 'You left the company.',
-    settings: 'Your password, your data and deleting your account',
+    left: 'You are not in this company now. Your account stays.',
+    settings: 'Your email address, your password, your data and deleting your account',
   },
   settings: {
     title: 'Your account',
@@ -50,6 +50,7 @@ export const companyText = {
     resend: 'Send a new link',
     remove: 'Remove',
     removeAsk: (who: string) => `Remove ${who} from this company? Their account stays, but they no longer see this company.`,
+    removeInviteAsk: (who: string) => `Remove ${who} from this company? They have not joined yet, and the link in their invite stops working.`,
     setRole: 'Change role',
     newRole: 'New role',
     stepDown: 'Stop being a company admin',
@@ -64,7 +65,7 @@ export const companyText = {
   },
   accept: {
     title: 'Join a company account',
-    bad: 'This link does not work any more: it was used, replaced by a newer one, or is more than 7 days old. Ask the person who invited you for a new one.',
+    bad: 'This link does not work any more: it was used, replaced by a newer one, or is more than 7 days old. If you have joined already, sign in. If not, ask the person who invited you for a new one.',
     intro: (company: string) => `You are invited to the company account of ${company}.`,
     address: 'Invite for',
     name: 'Your name',

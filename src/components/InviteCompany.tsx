@@ -17,7 +17,7 @@ const NO_ANSWER = 'No answer came from the server. It may have been done all the
 // again, but not over something typed in Payload's own form around these boxes: that would be lost.
 const useCall = () => {
   const [said, setSaid] = useState<Said>(null)
-  const [refused, setRefused] = useState(false)
+  const [refused, setRefused] = useState<{ newCompany?: boolean; email?: string } | null>(null) // what was sent, when the server said 409
   const busy = useRef(false)
   const router = useRouter()
   // `openedVersion` is no box: OpenedVersion.tsx puts it there.
@@ -31,7 +31,7 @@ const useCall = () => {
     busy.current = false
     const words = res?.ok ? answer?.message : (answer?.errors?.[0]?.data?.errors?.[0]?.message ?? answer?.errors?.[0]?.message)
     const worked = Boolean(res?.ok && words)
-    setRefused(res?.status === 409)
+    setRefused(res?.status === 409 ? body : null)
     setSaid({ kind: worked ? 'status' : 'alert', text: (words ?? NO_ANSWER) + (worked && typed ? ' Save what you typed, then reload this page to see the change.' : '') })
     if (worked && !typed) router.refresh()
     return worked
@@ -51,7 +51,8 @@ const onEnter = (act: () => unknown) => (e: KeyboardEvent) => {
   e.preventDefault()
   void act()
 }
-const box = { margin: '1.5rem 0', padding: '0.5rem 1rem 1rem' }
+// `minWidth`: a fieldset grows with its content otherwise, and a wide table in it could not scroll.
+const box = { minWidth: 0, margin: '1.5rem 0', padding: '0.5rem 1rem 1rem' }
 const part = { margin: '1rem 0 0.25rem' }
 const page = (list: 'companies' | 'quote-requests', id: string) => `/admin/collections/${list}/${id}`
 const askAdmin = (email: string, name: string) => `Invite ${email} as a company admin of "${name}"? They will see all its quotes and people, and can take out its admins.`
@@ -75,7 +76,8 @@ const InviteAdmin = ({ company, name, desk: { call, setSaid } }: { company: stri
   )
 }
 
-type Person = { id: string; name: string | null; email: string; role: string; state: string; joined: boolean; ask: string | null }
+// `ask`, `lead`: the question before "Take out" and "Make company admin"; null: no such button.
+type Person = { id: string; name: string | null; email: string; role: string; state: string; joined: boolean; ask: string | null; lead: string | null }
 export const CompanyDesk = ({ company, name, noAdmin, people, quotes }: { company: string; name: string; noAdmin: boolean; people: Person[]; quotes: { id: string; text: string; status: string }[] }) => {
   const desk = useCall()
   const { call, shown } = desk
@@ -89,44 +91,51 @@ export const CompanyDesk = ({ company, name, noAdmin, people, quotes }: { compan
           </p>
         )}
         {people.length > 0 && (
-          <table cellPadding={6}>
-            <thead>
-              <tr style={{ textAlign: 'left' }}>
-                <th scope="col">Name</th>
-                <th scope="col">Address</th>
-                <th scope="col">Role</th>
-                <th scope="col">Joined or invited</th>
-                <td />
-              </tr>
-            </thead>
-            <tbody>
-              {people.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td>{p.email}</td>
-                  <td>{p.role}</td>
-                  <td>{p.state}</td>
-                  <td>
-                    {!p.joined && (
-                      <>
-                        <button type="button" aria-label={`Send a new link: ${p.email}`} onClick={() => call('resend', { member: p.id }, `Email a new link to ${p.email}? The old link stops working.`)}>
-                          Send a new link
-                        </button>{' '}
-                        <button type="button" aria-label={`Withdraw: ${p.email}`} onClick={() => call('remove', { member: p.id, invite: true }, `Withdraw the invite to ${p.email}? Its link stops working.`)}>
-                          Withdraw
-                        </button>
-                      </>
-                    )}
-                    {p.ask && (
-                      <button type="button" aria-label={`Take out: ${p.email}`} onClick={() => call('remove', { member: p.id }, p.ask!)}>
-                        Take out
-                      </button>
-                    )}
-                  </td>
+          <div role="region" aria-label="People" tabIndex={0} style={{ overflowX: 'auto' }}>
+            <table cellPadding={6}>
+              <thead>
+                <tr style={{ textAlign: 'left' }}>
+                  <th scope="col">Name</th>
+                  <th scope="col">Address</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Joined or invited</th>
+                  <td />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {people.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td>{p.email}</td>
+                    <td>{p.role}</td>
+                    <td>{p.state}</td>
+                    <td>
+                      {!p.joined && (
+                        <>
+                          <button type="button" aria-label={`Send a new link: ${p.email}`} onClick={() => call('resend', { member: p.id }, `Email a new link to ${p.email}? The old link stops working.`)}>
+                            Send a new link
+                          </button>{' '}
+                          <button type="button" aria-label={`Withdraw: ${p.email}`} onClick={() => call('remove', { member: p.id, invite: true }, `Withdraw the invite to ${p.email}? Its link stops working.`)}>
+                            Withdraw
+                          </button>
+                        </>
+                      )}
+                      {p.lead && (
+                        <button type="button" aria-label={`Make company admin: ${p.email}`} onClick={() => call('set-role', { member: p.id, role: 'company_admin' }, p.lead!)}>
+                          Make company admin
+                        </button>
+                      )}{' '}
+                      {p.ask && (
+                        <button type="button" aria-label={`Take out: ${p.email}`} onClick={() => call('remove', { member: p.id }, p.ask!)}>
+                          Take out
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         <InviteAdmin company={company} name={name} desk={desk} />
         {shown}
@@ -188,10 +197,11 @@ const NoCompany = ({ quote, from, email, like, desk: { call, refused, setSaid } 
   const [other, setOther] = useState('')
   const [word, setWord] = useState('')
   const [found, setFound] = useState<Found[] | null>(null)
-  // `newCompany` goes on although we may have the company: only once the hint was on the screen, from the page or the server.
+  // `newCompany` goes on although we may have the company: only once the hint about this same address was on the screen. The
+  // page's own is about the address in the quote; the server's about the one it has just refused.
   const invite = () => {
     const to = other.trim()
-    const sure = like.length > 0 || refused
+    const sure = (!to && like.length > 0) || (refused?.newCompany !== undefined && (refused.email ?? '') === to)
     return call(
       'invite-from-quote',
       { quote, newCompany: sure, ...(to && { email: to }) },

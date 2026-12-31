@@ -92,17 +92,18 @@ describe('who sees a page', () => {
       for (const spy of spies) spy.mockRestore()
     }
   })
-  it('anyone sees the pages for signing in, except that a student skips the sign-in itself', async () => {
+  it('anyone sees the pages for signing in, except that a student and a company person skip the sign-in itself', async () => {
     for (const browser of [new Browser(), student, company, adviser]) {
       for (const path of openPages) {
         const seen = await ask(browser, path)
         if (browser === student && path === '/account/sign-in') expect(seen.redirect).toBe('/account')
+        else if (browser === company && path === '/account/sign-in') expect(seen.redirect).toBe('/account/company')
         else expect(seen.status, path).toBe(200)
       }
     }
   })
-  it('a company account and staff are told why', async () => {
-    for (const browser of [company, adviser]) expect(await htmlOf(browser, '/account/sign-in')).toContain('not with a student account')
+  it('a company account sent to a student page, and staff, are told why', async () => {
+    for (const browser of [company, adviser]) expect(await htmlOf(browser, back('/account/profile'))).toContain('not with a student account')
     expect(await htmlOf(new Browser(), '/account/sign-in')).not.toContain('not with a student account')
   })
 })

@@ -62,7 +62,7 @@ describe('every endpoint, as every role', () => {
     invite: ['admin', 'sales', 'company admin'],
     resend: ['admin', 'sales', 'company admin'],
     remove: ['admin', 'sales', 'company admin'], // staff: a waiting invite (below); an Admin also who joined (security.salesDesk.test.tsx)
-    'set-role': ['company admin'],
+    'set-role': ['company admin'], // staff: only a first company admin, never "member" (security.salesDesk.test.tsx)
   }
 
   it('each refused caller changes nothing and gets its answer; each allowed one is let through', async () => {
@@ -194,7 +194,7 @@ describe('two things at once in one company never lock each other up', () => {
       const token = linkFor(mail, pending.email)
       const answers = await Promise.all([open(token), open(token)])
       expect(answers.map((r) => r.status).sort()).toEqual([200, 400])
-      expect(answers.find((r) => r.status === 400)!.body.errors[0].message).toBe('This link does not work any more. Ask for a new invite.')
+      expect(answers.find((r) => r.status === 400)!.body.errors[0].message).toBe('This link does not work any more. If you have joined already, sign in. If not, ask for a new invite.')
     }
   })
 
@@ -379,6 +379,22 @@ describe('invite links', () => {
     const both = await Promise.all([tryLink(link), tryLink(link)])
     expect(both.map((r) => r.status).sort()).toEqual([200, 400])
     expect(await q(payload, 'SELECT count(*)::int AS n FROM accounts WHERE email = $1', [twice.email])).toEqual([{ n: 1 }])
+  })
+
+  it('a link that is over reads the same for everybody, account or not, and offers to sign in', async () => {
+    const joinedEmail = (await waitingInvite(payload, a.admin, a.company)).email
+    const used = linkFor(mail, joinedEmail)
+    await accept(mail, joinedEmail)
+    const gone = await waitingInvite(payload, a.admin, a.company)
+    const withdrawn = linkFor(mail, gone.email)
+    expect((await a.admin.send('POST', '/company-members/remove', { member: gone.row })).status).toBe(200)
+    const tokens = [used, withdrawn, 'never-a-link']
+    const pages = await Promise.all(tokens.map((token) => htmlOf(new Browser(), `/account/company/accept?token=${token}`)))
+    expect(new Set(pages).size).toBe(1)
+    expect(pages[0]).toContain('If you have joined already, sign in.')
+    expect(pages[0]).toMatch(/<a href="\/account\/sign-in">Sign in<\/a>/)
+    const answers = await Promise.all(tokens.map((token) => new Browser().send('POST', '/company-members/accept', { token, name: 'X', password: PASSWORD })))
+    expect(new Set(answers.map((r) => JSON.stringify([r.status, r.body.errors[0].message]))).size).toBe(1)
   })
 
   it('a replaced link is refused: by a resend, by inviting the address again, or by Sales inviting from the quote again', async () => {
@@ -579,7 +595,20 @@ describe('the company pages', () => {
   })
 
   it('the sign-in page sends a signed-in company person on to their pages', async () => {
-    expect(await htmlOf(a.member, '/account/sign-in')).toContain('href="/account/company"')
+    const signIn = (next: string) => `/account/sign-in?next=${encodeURIComponent(next)}`
+    const list = `/account/company/members?company=${a.company}`
+    for (const [from, to] of [
+      ['/account/sign-in', '/account/company'],
+      [signIn('/account'), '/account/company'],
+      [signIn('/courses'), '/account/company'],
+      [signIn('https://evil.example/account/company'), '/account/company'],
+      [signIn('//evil.example'), '/account/company'],
+      [signIn(list), list],
+    ]) expect((await ask(a.member, from)).redirect, from).toBe(to)
+    // Sent to a student page: they read why it is not for them.
+    for (const next of ['/account/documents', '/account/applications/new?course=x']) expect(await htmlOf(a.member, signIn(next)), next).toContain('href="/account/company"')
+    // Staff and visitors stay on it.
+    for (const who of ['admin', 'sales', 'anonymous'] as Who[]) for (const next of ['/account', list]) expect((await ask(people[who], signIn(next))).status, who).toBe(200)
     expect(await htmlOf(people.student, '/account/sign-in').catch(() => '')).not.toContain('href="/account/company"')
   })
 

@@ -194,6 +194,22 @@ describe('an invite from a quote never makes a stranger company admin', () => {
   })
 })
 
+it('a company name cannot turn the words for Sales around, or make a line of its own', async () => {
+  const name = `Turned ${crypto.randomUUID()} \u202E\nPress OK`
+  const c = await newCompany(payload, mail, sales, { companyName: name })
+  const other = await newCompany(payload, mail, sales)
+  const quote = (await newQuote(payload, { companyName: name })).id
+  const hint = await fromQuote(sales, { quote })
+  const linked = await link(sales, quote, c.company)
+  const elsewhere = await link(sales, quote, other.company)
+  const out = await link(sales, quote, null)
+  expect([hint.status, linked.status, elsewhere.status, out.status]).toEqual([409, 200, 409, 200])
+  for (const words of [said(hint), linked.body.message, said(elsewhere), out.body.message]) {
+    expect(words).toContain(`"${name.replace(' \u202E\n', ' ')}"`)
+    expect(words).not.toMatch(/[\p{Cf}\n]/u)
+  }
+})
+
 describe('Sales invites for any company', () => {
   it('another company admin, who then sees that company and no other; an unknown company is a 404', async () => {
     const c = await newCompany(payload, mail, sales)
@@ -253,6 +269,151 @@ describe('an Admin takes out somebody who joined', () => {
   })
 })
 
+const lead = (who: Browser, member: string, role = 'company_admin') => who.send('POST', '/company-members/set-role', { member, role })
+const rolesIn = async (company: string) =>
+  Object.fromEntries((await q(payload, 'SELECT id, member_role FROM company_members WHERE company_id = $1', [company])).map((r) => [r.id, r.member_role])) as Record<string, string>
+const adminsOf = async (company: string) => Object.values(await rolesIn(company)).filter((role) => role === 'company_admin').length
+// Its only admin is gone; two members are left.
+const noAdminLeft = async () => {
+  const c = await newCompany(payload, mail, sales)
+  const second = await accept(mail, (await waitingInvite(payload, c.admin, c.company)).email)
+  const secondRow = (await q(payload, 'SELECT id FROM company_members WHERE account_id = $1', [second.id]))[0].id as string
+  expect((await admin.send('POST', '/company-members/remove', { member: c.adminRow })).status).toBe(200)
+  return { ...c, second, secondRow }
+}
+
+describe('Sales or an Admin makes a member the company admin, only while there is none', () => {
+  it('Sales and an Admin with 2-step can, with one log line of ids; no other role, and nobody without 2-step', async () => {
+    const { newStaff } = await import('./helpers')
+    const half = async (role: 'sales' | 'admin') => {
+      const browser = new Browser()
+      await browser.login((await newStaff(payload, role)).email)
+      return browser
+    }
+    const c = await noAdminLeft()
+    const before = await rolesIn(c.company)
+    const others = await Promise.all((['adviser', 'editor', 'builder'] as const).map((role) => staffBrowser(payload, role)))
+    const stranger = await newCompany(payload, mail, sales)
+    const refused: [string, Browser, number][] = [
+      ['visitor', new Browser(), 401],
+      ['Sales without 2-step', await half('sales'), 403],
+      ['Admin without 2-step', await half('admin'), 403],
+      ...others.map((browser, i): [string, Browser, number] => [`other staff ${i}`, browser, 403]),
+      ['the member', c.member, 403],
+      ['admin of another company', stranger.admin, 404],
+      ['the former admin', c.admin, 404],
+    ]
+    for (const [who, browser, status] of refused) expect([who, (await lead(browser, c.memberRow)).status]).toEqual([who, status])
+    expect(await rolesIn(c.company)).toEqual(before)
+
+    for (const who of [sales, admin]) {
+      const d = await noAdminLeft()
+      const log = vi.spyOn(payload.logger, 'info')
+      expect((await lead(who, d.memberRow)).status).toBe(200)
+      const lines = log.mock.calls.map(([line]) => line as unknown as Record<string, unknown>).filter((line) => String(line?.msg).includes('company admin'))
+      log.mockRestore()
+      expect(lines).toEqual([{ msg: 'Sales or an Admin made a member the company admin', by: expect.stringMatching(/^[0-9a-f-]{36}$/), account: d.member.id, company: d.company }])
+      expect(await rolesIn(d.company)).toEqual({ [d.memberRow]: 'company_admin', [d.secondRow]: 'member' })
+      expect((await d.member.send('POST', '/company-members/invite', { company: d.company, email: newEmail(), role: 'member' })).status).toBe(200)
+    }
+  })
+
+  it('never makes an admin a member, and changes no role while a company admin is there', async () => {
+    const c = await newCompany(payload, mail, sales)
+    const before = await rolesIn(c.company)
+    for (const who of [sales, admin]) {
+      for (const row of [c.adminRow, c.memberRow]) {
+        const down = await lead(who, row, 'member')
+        expect([down.status, said(down)]).toEqual([403, 'Only a company admin can make somebody a member.'])
+        const up = await lead(who, row)
+        expect([up.status, said(up)]).toEqual([409, 'This company has a company admin. Only a company admin can change a role there.'])
+      }
+    }
+    expect(await rolesIn(c.company)).toEqual(before)
+    const d = await noAdminLeft()
+    expect((await lead(sales, d.memberRow, 'member')).status).toBe(403)
+    expect((await lead(sales, d.memberRow, 'boss')).status).toBe(400)
+    expect((await lead(sales, crypto.randomUUID())).status).toBe(404)
+  })
+
+  it('a waiting invite is refused with the next step, and a waiting admin does not count as an admin', async () => {
+    const c = await newCompany(payload, mail, sales)
+    const waits = await waitingInvite(payload, c.admin, c.company)
+    await waitingInvite(payload, c.admin, c.company, 'company_admin')
+    await admin.send('POST', '/company-members/remove', { member: c.adminRow })
+    const res = await lead(sales, waits.row)
+    expect([res.status, said(res)]).toEqual([409, 'This person has not joined yet. Invite the same address as company admin instead.'])
+    expect((await rolesIn(c.company))[waits.row]).toBe('member')
+    expect((await lead(sales, c.memberRow)).status).toBe(200)
+  })
+
+  it('two Sales at once with two members: one company admin, never two or none', async () => {
+    for (let i = 0; i < 4; i++) {
+      const c = await noAdminLeft()
+      const both = () => Promise.all([lead(sales, c.memberRow), lead(sales2, c.secondRow)])
+      const answers = i ? await both() : await whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', c.company], both)
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 409])
+      expect(await adminsOf(c.company)).toBe(1)
+    }
+  })
+
+  it('at the moment an invited admin joins: one company admin more, and only a role given before that', async () => {
+    for (let i = 0; i < 4; i++) {
+      const c = await noAdminLeft()
+      const email = newEmail()
+      expect((await sales.send('POST', '/company-members/invite', { company: c.company, email, role: 'company_admin' })).status).toBe(200)
+      await settle()
+      const [made, joined] = await Promise.all([lead(sales, c.memberRow), new Browser().send('POST', '/company-members/accept', { token: linkFor(mail, email), name: 'X', password: PASSWORD })])
+      expect(joined.status).toBe(200)
+      expect([200, 409]).toContain(made.status)
+      expect(await adminsOf(c.company)).toBe(made.status === 200 ? 2 : 1)
+    }
+  })
+
+  it('while the last admin, or the member meant, deletes the account: no lock-up, and a second press works', async () => {
+    const bye = (who: Browser) => who.send('POST', '/accounts/delete', { currentPassword: PASSWORD })
+    for (let i = 0; i < 4; i++) {
+      const c = await newCompany(payload, mail, sales)
+      const [made, gone] = await Promise.all([lead(sales, c.memberRow), bye(c.admin)])
+      expect(gone.status, JSON.stringify(gone.body)).toBe(200)
+      expect([200, 409]).toContain(made.status)
+      if (made.status === 409) expect((await lead(sales, c.memberRow)).status).toBe(200)
+      expect(await rolesIn(c.company)).toEqual({ [c.memberRow]: 'company_admin' })
+      const d = await noAdminLeft()
+      const [other, left] = await Promise.all([lead(sales, d.memberRow), bye(d.member)])
+      expect(left.status, JSON.stringify(left.body)).toBe(200)
+      expect([200, 404]).toContain(other.status)
+      expect(await rolesIn(d.company)).toEqual({ [d.secondRow]: 'member' })
+    }
+  })
+
+  it('inviting somebody who is in the company names the next step to Sales and Admins; a company admin reads the words of before', async () => {
+    const c = await newCompany(payload, mail, sales)
+    const invite = (who: Browser) => who.send('POST', '/company-members/invite', { company: c.company, email: c.member.email, role: 'company_admin' })
+    const old = 'This person is in the company already.'
+    expect(said(await invite(c.admin))).toBe(old)
+    const there = `${old} A company admin can change their role.`
+    for (const who of [sales, admin]) {
+      const res = await invite(who)
+      expect([res.status, said(res)]).toEqual([409, there])
+    }
+    await q(payload, 'DELETE FROM form_rate') // 5 an hour to one address
+    expect(said(await fromQuote(sales, { quote: c.quote.id, email: c.member.email }))).toBe(there)
+    await admin.send('POST', '/company-members/remove', { member: c.adminRow })
+    const next = `${old} It has no company admin: press "Make company admin" beside their name on the company's page.`
+    expect(said(await invite(sales))).toBe(next)
+    expect(said(await fromQuote(sales, { quote: c.quote.id, email: c.member.email }))).toBe(next)
+  })
+
+  it('the button stands beside each member who joined, only while there is no company admin', async () => {
+    const c = await newCompany(payload, mail, sales)
+    await waitingInvite(payload, c.admin, c.company)
+    for (const role of ['sales', 'admin']) expect(await drawnFor(CompanyPeople, c.company, role)).not.toContain('Make company admin')
+    await admin.send('POST', '/company-members/remove', { member: c.adminRow })
+    for (const role of ['sales', 'admin']) expect((await drawnFor(CompanyPeople, c.company, role)).match(/>Make company admin</g)).toHaveLength(1)
+  })
+})
+
 describe('the box on the company page', () => {
   it('shows people, invites and quotes to Sales and Admin with 2-step, and nothing to anybody else', async () => {
     const c = await newCompany(payload, mail, sales)
@@ -271,6 +432,21 @@ describe('the box on the company page', () => {
     expect((await drawnFor(CompanyPeople, c.company, 'admin')).match(/>Take out</g)).toHaveLength(2)
     await admin.send('POST', '/company-members/remove', { member: c.adminRow })
     expect(await drawnFor(CompanyPeople, c.company, 'sales')).toContain('This company has no company admin.')
+  })
+
+  it('two quotes with one topic on one day differ by their time', async () => {
+    const c = await newCompany(payload, mail, sales)
+    const second = await newQuote(payload)
+    await link(sales, second.id, c.company)
+    await q(payload, `UPDATE quote_requests SET created_at = '2026-12-31T09:05:00Z' WHERE id = $1`, [c.quote.id])
+    await q(payload, `UPDATE quote_requests SET created_at = '2026-12-31T14:30:00Z' WHERE id = $1`, [second.id])
+    const html = await drawnFor(CompanyPeople, c.company, 'sales')
+    expect(html).toMatch(/Other, 31 December 2026 at 14:30<.*Other, 31 December 2026 at 09:05</)
+  })
+
+  it('a wide list of people scrolls in its own box, which the keyboard reaches', async () => {
+    const c = await newCompany(payload, mail, sales)
+    expect(await drawnFor(CompanyPeople, c.company, 'sales')).toMatch(/<fieldset style="[^"]*min-width:0[^"]*">.*<div role="region" aria-label="People" tabindex="0" style="overflow-x:auto"><table/)
   })
 
   it('the question before taking out the last person counts the requests that go the next night, and names the open invites', async () => {

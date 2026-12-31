@@ -6063,8 +6063,8 @@
         "tags": [
           "Company accounts"
         ],
-        "summary": "Change a person's role in your company (company admin)",
-        "description": "The last company admin who has joined cannot be made a member.",
+        "summary": "Change a person's role in your company (company admin), or make a member the company admin while there is none (Sales, Admin)",
+        "description": "The last company admin who has joined cannot be made a member. Sales and Admin, after 2-step, may only send `company_admin`, for somebody who has joined a company without a company admin who has joined.",
         "security": [
           {
             "login": []
@@ -6130,7 +6130,7 @@
             "$ref": "#/components/responses/NotSignedIn"
           },
           "403": {
-            "description": "Not a company account, or only a member of this company.",
+            "description": "Not a company account, staff without the right role or 2-step, only a member of this company, or Sales or Admin who send `member`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6150,7 +6150,7 @@
             }
           },
           "409": {
-            "description": "This is the last company admin.",
+            "description": "This is the last company admin; for Sales and Admin: the person has not joined, or the company has a company admin.",
             "content": {
               "application/json": {
                 "schema": {

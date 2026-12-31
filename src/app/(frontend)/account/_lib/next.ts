@@ -17,6 +17,7 @@ export const COMPANY_HOME = '/account/company'
 // Where /admin sends somebody who is not staff.
 export const STAFF_ONLY = '/account/staff-only'
 const isCompanyPage = (path: string) => path === COMPANY_HOME || path.startsWith(`${COMPANY_HOME}/`) || path.startsWith(`${COMPANY_HOME}?`)
+export const isStudentPage = (path: string) => path.startsWith(`${HOME}/`) && !isCompanyPage(path)
 export const nextFor = (kind: unknown, next: string): string =>
   kind === 'company' ? (isCompanyPage(next) ? next : COMPANY_HOME) : isCompanyPage(next) ? HOME : next
 

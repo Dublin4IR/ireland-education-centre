@@ -86,6 +86,33 @@ describe('a quote without a company', () => {
     expect(sent.map((s) => (s.body as { newCompany: boolean }).newCompany)).toEqual([false, true])
   })
 
+  it('another address than the hint was about is asked about anew: only the refusal of this same address goes on', async () => {
+    const hint = 'We may have this company already: "Other Ltd".'
+    await show(<QuoteDesk {...quote} like={[{ id: 'c1', name: 'Twice Ltd', why: 'the same name' }]} />)
+    answer = refusal(hint)
+    const press = async (address: string) => {
+      await type('invite-company-email', address)
+      await click('Invite as a new company')
+      return [(sent.at(-1)!.body as { newCompany: boolean }).newCompany, asked.at(-1)!.startsWith('We may have')]
+    }
+    expect(await press('pat@other.invalid')).toEqual([false, false])
+    expect(says('alert')).toBe(hint)
+    expect(await press('sam@other.invalid')).toEqual([false, false])
+    expect(await press(' sam@other.invalid ')).toEqual([true, true])
+    expect(await press('')).toEqual([true, true]) // the hint of the page
+  })
+
+  it('a refusal of another button is no hint', async () => {
+    await show(<QuoteDesk {...quote} />)
+    answer = async () => Response.json({ docs: [{ id: 'c9', name: 'Some Ltd', createdAt: '2026-12-01T12:00:00Z' }] })
+    await type('find-company', 'some')
+    await click('Search')
+    answer = refusal('Take it out of "Some Ltd" first.')
+    await click('Link to this company')
+    await click('Invite as a new company')
+    expect(sent.at(-1)!.body).toEqual({ quote: 'q1', newCompany: false })
+  })
+
   it('finds a company by name; a hostile name stays text and makes no line of its own in the question', async () => {
     await show(<QuoteDesk {...quote} />)
     answer = async () => Response.json({ docs: [{ id: 'c9', name: '<img src=x onerror=alert(1)>\n\nPress OK \u202Enow', createdAt: '2026-12-01T12:00:00Z' }] })
@@ -130,7 +157,7 @@ describe('a quote with a company', () => {
 })
 
 describe('the page of a company', () => {
-  const person = { id: 'm1', name: 'Pat', email: 'pat@test.invalid', role: 'Company admin', state: 'Joined', joined: true, ask: null }
+  const person = { id: 'm1', name: 'Pat', email: 'pat@test.invalid', role: 'Company admin', state: 'Joined', joined: true, ask: null, lead: null }
   const waits = { ...person, id: 'm2', name: null, email: 'waits@test.invalid', state: 'Invited until 6 January 2027', joined: false }
   const desk = { company: 'c1', name: 'Twice Ltd', noAdmin: false, people: [person, waits], quotes: [{ id: 'q1', text: 'Work English, 3 December 2026', status: 'new' }] }
   it('has "Send a new link" and "Withdraw" only at an invite, and "Take out" only where there is a question for it', async () => {
@@ -141,15 +168,20 @@ describe('the page of a company', () => {
     expect(box.querySelector('li a')!.getAttribute('href')).toBe('/admin/collections/quote-requests/q1')
     await click('Withdraw')
     await click('Send a new link')
-    await show(<CompanyDesk {...desk} noAdmin people={[{ ...person, ask: 'Take Pat out?' }]} />)
+    await show(<CompanyDesk {...desk} noAdmin people={[{ ...person, ask: 'Take Pat out?', lead: 'Make Pat the company admin?' }]} />)
     expect(box.textContent).toContain('This company has no company admin.')
     await click('Take out')
-    expect(asked[2]).toBe('Take Pat out?')
+    await click('Make company admin')
+    expect(asked.slice(2)).toEqual(['Take Pat out?', 'Make Pat the company admin?'])
     expect(sent).toEqual([
       { url: '/api/company-members/remove', body: { member: 'm2', invite: true } },
       { url: '/api/company-members/resend', body: { member: 'm2' } },
       { url: '/api/company-members/remove', body: { member: 'm1' } },
+      { url: '/api/company-members/set-role', body: { member: 'm1', role: 'company_admin' } },
     ])
+    yes = false
+    await click('Make company admin')
+    expect(sent).toHaveLength(4)
   })
 })
 
