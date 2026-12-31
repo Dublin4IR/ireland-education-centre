@@ -293,6 +293,18 @@ describe('unused accounts', () => {
     expect((await warnedAt(good.id)).dormant_warned_at).not.toBeNull()
   })
 
+  it('the service refuses every warning, night after night: nobody is ever deleted unwarned, also a month later; the notice counts from the night it was sent', async () => {
+    const p = await newPerson(payload, { lastSignin: await ago(payload, '25 months') })
+    const send = payload.sendEmail
+    payload.sendEmail = (async () => { throw new Error('429 daily_quota_exceeded') }) as typeof send
+    for (const day of [0, 1, 31, 32, 62]) await expect(deleteUnusedAccounts(payload, later(day))).rejects.toThrow('1 row(s)')
+    expect(await personThere(payload, p.id)).toBe(true)
+    payload.sendEmail = send
+    expect(await deleteUnusedAccounts(payload, later(63))).toEqual({ warnings: 1, unusedAccounts: 0 })
+    expect(await deleteUnusedAccounts(payload, later(92))).toEqual({ warnings: 0, unusedAccounts: 0 })
+    expect(await personThere(payload, p.id)).toBe(true)
+  })
+
   // Runs `during` in the middle of the first email.
   const duringFirstEmail = (during: () => Promise<unknown>) => {
     const send = payload.sendEmail
