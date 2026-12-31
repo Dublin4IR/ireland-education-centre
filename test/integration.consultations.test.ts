@@ -189,7 +189,11 @@ describe('booking and cancelling', () => {
   it('stops after 5 bookings an hour, at most 20 emails, and never refuses to cancel a real booking', async () => {
     const [s] = await students(payload, 1)
     let slot = await newSlot(payload, adviser.id)
-    const status = async (action: 'book' | 'cancel') => (await s.post(`/consultation-slots/${action}`, { slot })).status
+    const status = async (action: 'book' | 'cancel') => {
+      const { status } = await s.post(`/consultation-slots/${action}`, { slot })
+      await settle() // now, while it is true: a booking that is cancelled already is told to nobody
+      return status
+    }
     for (let i = 0; i < 5; i++) {
       for (let j = 0; j < 10 && i === 4; j++) expect(await status('cancel')).toBe(409) // nothing to cancel: these must not count either
       expect(await status('book')).toBe(200)
@@ -201,7 +205,6 @@ describe('booking and cancelling', () => {
     expect(await status('book')).toBe(429)
     expect(await status('cancel')).toBe(200)
     expect(await status('book')).toBe(429)
-    await settle()
     expect(mail).toHaveLength(20)
   })
 })

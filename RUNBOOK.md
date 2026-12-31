@@ -71,7 +71,7 @@ After the first deployment, check that a visitor cannot choose their own address
 different made-up `x-vercel-forwarded-for` each time. The 11th must answer 429.
 
 Forms that take an email (sign-up, resend, forgot password, change email) answer first and work after. If someone says
-no email came, look in the log for `work after the answer failed`.
+no email came, see "Email" below; `work after the answer failed` in the log means that the work before the email failed.
 
 The staff "Forgot password" screen says "Email sent" even when none was: at most one goes out per person per 15 seconds, and
 after 10 tries in an hour from one address (one office) none does until the next hour.
@@ -95,6 +95,43 @@ has them right. To add a script, put its Noto font in that folder and its name i
 Admin corrects it there ("Correct the date", one date for all applications of that student). The History of that application then
 says who did it and when, never the date. The student gets no email. Before an application is sent nobody can correct it. A date
 that makes the student younger than 18 is refused: IEC cannot keep that account, so ask the owner, then use `/admin/leads-privacy`.
+
+## Email
+
+Every email goes through `mail()` in `src/email/mail.ts`, by Resend, from `info@mail.irelandeducation.ie`; answers go to
+`info@irelandeducation.ie`. Resend's free plan sends 100 emails a day (each recipient counts, the day is UTC) and 3,000 a month.
+
+- **To switch on:** the domain is verified at Resend. At least one Admin has a real address and 2-step. Made-up staff
+  (`...@example.com`) are switched off: the site sends nothing to such addresses, so while they are the only Advisers nobody hears of
+  a new message. Then `RESEND_API_KEY` (a key with "Sending access" for this one domain) and `SALES_ALERT_EMAIL` in Vercel,
+  **Production only**, because previews use the same database, and a new deployment. Ask for a new password for an account of your
+  own and see that the email arrives.
+- **What wakes up with it:** the nightly job `unused-accounts` starts to warn people who have not signed in for a long time (24
+  months, in the retention settings) and deletes them after the date in the warning. Only a warning that the service took counts: when it
+  refuses, nobody is marked and nobody is deleted, and the next night tries again. Look at the setting before the switch-on.
+- **To switch off:** take `RESEND_API_KEY` out and deploy again. What waits goes on waiting, up to 48 hours. New emails are not
+  kept: Sales reads "Nothing was sent", but a sign-up still says "check your email". Going back to a version of the code from before
+  `mail()` loses what waits.
+- **What waits:** an email that the service did not take waits in `payload_jobs` as its kind and record ids, never with an address or a
+  link, and goes out by itself: after 5, 10, 20, 40, then every 60 minutes, or at 00:05 UTC when the limit of the day is reached. It
+  is read again each time, so nothing goes out that is no longer true. It ends with its link (1 hour for a password, 7 days for an
+  invite), at the start of a consultation, otherwise after 48 hours (23 when a try got no answer, or somebody could get it twice). To see what waits:
+  `SELECT input->'kept'->>'kind' AS kind, count(*), min(wait_until) FROM payload_jobs WHERE task_slug = 'send-email' GROUP BY 1;`
+- **Lines in the log** (they reach Sentry too, never with an address):
+  - `most emails of today are used`: 70 of the 100, once a day.
+  - `the email service refuses this site`: the key, the domain or the sender is wrong. Everything waits. Put it right within 48 hours.
+  - `an email was given up`: this one is not sent any more. `too late` means its time ran out.
+- **At the limit:** from the 81st email of a day these wait until after midnight: "something changed", new message, new application
+  and news sign-up. Passwords, invites, consultations and the alert about a new quote still go at once, until the 100 are used; then all wait,
+  and a password link that is over by then has to be asked for again. There is nothing to do on one busy day. If the 70 line comes often, take a
+  paid plan: Resend then no longer says how many are used, and nothing waits. On the day of that change, let everything go with
+  `DELETE FROM form_rate WHERE key_hash = 'emails today';` and `UPDATE payload_jobs SET wait_until = now() WHERE task_slug = 'send-email';`
+- **After a change of `PAYLOAD_SECRET`:** send the invites that were still waiting again ("send a new link"), because their links are made from
+  it and the waiting email would carry one that does not work. The same for a change of address and a news sign-up that waited: the person asks again.
+  Links that were sent before go on working.
+- **Once a week, and whenever somebody says "no email came":** look at the bounces and at the list of suppressions in Resend. After one hard
+  bounce or one click on "spam" Resend skips that address for good, also for a new password, and the site believes it was sent. Take the
+  address off that list when the person says that it is right. Above 4% bounces Resend may pause the account.
 
 ## Consultations and messages
 
@@ -133,6 +170,7 @@ By clock hour, counted in the table `form_rate` (a keyed hash, never the address
 | Upload links for student documents | 60 per person |
 | Search, the page and `/api/search` together | 120 per visitor |
 | `/go/` clicks that are counted | 20 per visitor and link; after that it still forwards, uncounted |
+| Emails that one visitor sets off: sign-up, "send again", both "forgot password" and news together | 10 per visitor |
 | Wrong sign-ins (students, company people and staff together) | 10 on one account and 50 in all, per visitor |
 
 Apart from the hour, an account locks for 10 minutes after 20 wrong tries, from wherever they come (2-step codes: after 5).
@@ -142,14 +180,14 @@ Apart from the hour, an account locks for 10 minutes after 20 wrong tries, from 
 - **To see it:** the log says `form limit: no visitor address` (see "Student accounts" for the setting that causes it), and
   `SELECT * FROM form_rate WHERE hour = date_trunc('hour', now()) ORDER BY count DESC LIMIT 10;` shows the highest counts.
 - **To clear it:** `DELETE FROM form_rate;` in the Supabase SQL editor. It sets every limit in the table back to 0, and does
-  not unlock an account. For one staff member: "Force Unlock" on their page ends both the 10 and the lock, not the 50.
+  not unlock an account. It also forgets how many emails were sent today, until the next one is sent (see "Email"). For one staff member: "Force Unlock" on their page ends both the 10 and the lock, not the 50.
 
 ## No free connection
 
 `timeout exceeded when trying to connect` in the log: all 10 database connections were busy for 25 seconds, so that request
 got an error. Now and then in a rush: try again. If it keeps coming, redeploy to clear it, then look for a slow query, or
 for code that asks the database without `req` inside a save (that takes a second connection). A sign-in can wait twice, 50
-seconds. Emails promised in that time are lost (`work after the answer failed`): ask the person to try again.
+seconds. Emails promised in that time can be lost (`work after the answer failed`, or `an email was given up`): ask the person to try again.
 
 ## Error reports
 
@@ -189,7 +227,7 @@ deployment. On preview branches schedules are off until someone turns them on.
   only once tier 1 has done that application.
 - `unused-accounts`, daily 03:23: students and company people who have not signed in for the unused-accounts setting get a
   warning email, and are deleted after the date in it. A sent application that is still open, or a consultation to come,
-  keeps the account. **Without an email adapter it warns nobody and deletes nobody** (a line in the log says so).
+  keeps the account. **Without an email service it warns nobody and deletes nobody** (a line in the log says so); see "Email".
 - `empty-companies`, daily 03:27: a company with nobody in it and no open invite, for longer than the empty-companies
   setting. Its quote requests stay and follow the leads setting. The clock starts the first night the job sees it empty.
 - **A stopped run.** The same cap holds for all five jobs above (warnings count too). Admin (with 2-step) opens "Stopped
@@ -493,4 +531,4 @@ The Part B budgets (document open, student home, slot booking) belong to their o
 Set up: the Vercel project, the Supabase project (Free plan, see Backups) and the image bucket with its settings (live
 since 23 December 2026, see "Images"). Not set up yet:
 - Sentry: the code is there, `SENTRY_DSN` is not (see "Error reports"). The uptime check with `/api/health` is not built.
-- Resend (email: until then the confirmation and alert emails are only logged).
+- Resend: the code is there, `RESEND_API_KEY` is not (see "Email"). Until then emails stand only in the log.

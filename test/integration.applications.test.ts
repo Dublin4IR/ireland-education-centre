@@ -417,7 +417,11 @@ describe('emails', () => {
     await settle() // the one for "sent" is dropped, because the status has changed again since
     const toStudent = mail.filter((m) => m.to === s.email)
     expect(toStudent.map((m) => m.subject)).toEqual(['Something changed in your account'])
-    const toStaff = mail.filter((m) => m.subject === 'A new application is waiting')
+    const staffMail = () => mail.filter((m) => m.subject === 'A new application is waiting')
+    expect(staffMail()).toEqual([]) // it has been decided already, so it waits for nobody
+    await s.sent()
+    await settle()
+    const toStaff = staffMail()
     expect(toStaff).toHaveLength(1)
     expect(toStaff[0].to).toContain(admin.email)
     expect(toStaff[0].to).not.toContain(adviser.email)
