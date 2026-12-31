@@ -65,8 +65,9 @@ export const KINDS = {
       SELECT email, name, reset_password_token AS token, reset_password_expiration AS until FROM users WHERE id = ${id} AND deactivated_at IS NULL AND reset_password_token IS NOT NULL`)
     return u ? { to: u.email, ...emails.staffReset(u.name, u.token), until: new Date(u.until) } : null
   },
+  // Also to somebody who is switched off: see `guardStaffChange`.
   staffChanged: async (payload, { id, what }) => {
-    const u = await row<Named>(payload, sql`SELECT email, name FROM users WHERE id = ${id} AND deactivated_at IS NULL`)
+    const u = await row<Named>(payload, sql`SELECT email, name FROM users WHERE id = ${id}`)
     return u ? { to: u.email, ...emails.staffChanged(u.name, what) } : null
   },
   // One for each Adviser: with the message alone as the id they would replace each other.

@@ -102,6 +102,7 @@ const config = buildConfig({
   jobs: {
     tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles, sendEmailTask],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
+    processingOrder: '-createdAt', // ten in five minutes: a password link lives an hour, so of many waiting emails the newest are the ones still of use
   },
   upload: { limits: { fileSize: MAX_BYTES } }, // also makes S3 check the size of a browser upload (doc 07 4.5)
   secret: env('PAYLOAD_SECRET'),

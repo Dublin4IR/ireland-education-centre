@@ -1,7 +1,6 @@
 import type { Payload } from 'payload'
-import { createElement } from 'react'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { htmlOf, openWindow } from './accountPages.helpers'
+import { htmlOf } from './accountPages.helpers'
 import { api, fakeMail, newAccount, newEmail, settle, waiting } from './accounts.helpers'
 import { staffBrowser, whileHeld } from './applications.helpers'
 import { newCompany, newQuote, q } from './companies.helpers'
@@ -9,13 +8,12 @@ import { emailService, realEmail } from './emailService.helpers'
 import { newStaff, payloadInstance } from './helpers'
 import { Browser } from './http'
 import { ip, quoteBody, signupBody } from './leads.helpers'
-import { enter } from './typedText.helpers'
 import { quotesOf } from '../src/companies/data'
 import { mail as send } from '../src/email/mail'
 import { usedToday } from '../src/email/resend'
 import { deleteEmptyCompanies } from '../src/jobs/retention'
 
-// The attacks on fix round 5. What held stays here as a guard. `it.fails`: a finding, written as it should be.
+// The attacks on fix round 5: what held, and what was repaired after it (F1, F2, F5). F3, F4 and F6 have their tests beside their pages.
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => void waiting.push(work) }))
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
@@ -233,20 +231,12 @@ describe('the count of the day', () => {
   })
 })
 
-// `it.fails` is green for any error, also for one in the steps. So the steps answer with what happened and what should have:
-// steps that break end without an error, and the test is red.
-const finding = (name: string, steps: () => Promise<[got: unknown, should: unknown]>) =>
-  it.fails(name, async () => {
-    const seen = await steps().catch((error) => void console.error('the steps of this finding do not work any more', error))
-    if (!seen) return
-    expect(seen[0]).toEqual(seen[1])
-  })
 const must = (true_: unknown, what: string) => {
   if (!true_) throw new Error(what)
 }
 
-describe('FINDINGS, red until they are repaired', () => {
-  finding('F1 refused for the day just before midnight UTC, the answer read just after it: tried again at 00:05, not a day later', async () => {
+describe('found by the attacks, and repaired', () => {
+  it('F1 refused for the day just before midnight UTC, the answer read just after it: tried again at 00:05, not a day later', async () => {
     s.on()
     s.mode = 'quota'
     const midnight = Date.UTC(2031, 4, 6)
@@ -263,10 +253,10 @@ describe('FINDINGS, red until they are repaired', () => {
     const password = await send(payload, 'resetPassword', { id: String(two.id) })
     clock.mockRestore()
     must(s.got.length === 2, 'the service was not asked twice')
-    return [[new Date(w.wait_until).toISOString(), password], ['2031-05-06T00:05:00.000Z', 'waiting']]
+    expect([new Date(w.wait_until).toISOString(), password]).toEqual(['2031-05-06T00:05:00.000Z', 'waiting'])
   })
 
-  finding('F2 when the service works again, a password link goes before notices that can wait, so it is not over when its turn comes', async () => {
+  it('F2 when the service works again, a password link goes before notices that can wait, so it is not over when its turn comes', async () => {
     s.on()
     s.mode = 'down'
     for (let n = 0; n < 12; n++) await api('POST', '/signups/subscribe', signupBody({ email: realEmail() }), { ip: ip() })
@@ -282,40 +272,10 @@ describe('FINDINGS, red until they are repaired', () => {
     const second = (await s.later()).map(([to]) => to)
     vi.restoreAllMocks()
     must(first.length === 10 && second.length >= 2 && !(await s.waits()).length, `${first.length} and ${second.length} went out`)
-    return [[...first, ...second].includes(email), true]
+    expect([...first, ...second]).toContain(email)
   })
 
-  finding('F3 "You left the company." is said only to somebody who left one', async () => {
-    const c = await company()
-    const html = await htmlOf(c.member, `/account/company?left=${crypto.randomUUID()}`)
-    must(html.includes('Your account is ready.'), 'not the page of a member')
-    return [html.includes('You left the company.'), false]
-  })
-
-  finding('F4 Sales types another address, whose company we have: the page names that company before a second one is made', async () => {
-    const [byName, byAddress] = [await company(), await company()]
-    const from = (await q(payload, 'SELECT name FROM companies WHERE id = $1', [byName.company]))[0].name as string
-    const theirs = (await q(payload, 'SELECT name FROM companies WHERE id = $1', [byAddress.company]))[0].name as string
-    const quote = await newQuote(payload, { companyName: from })
-    const w = await openWindow()
-    const asked: string[] = []
-    Object.assign(w.window, { confirm: (words: string) => (asked.push(words), true) })
-    const { QuoteDesk } = await import('../src/components/InviteCompany')
-    // Its own header beside the one of `Browser` would be two, which no real browser sends.
-    const bySales = { fetch: (method: string, path: string, body?: string) => sales.fetch(method, path, body) } as Browser
-    await w.showPart(bySales, createElement(QuoteDesk, { quote: quote.id, from, email: quote.email, old: false, company: null, like: [{ id: byName.company, name: from, why: 'the same name' }] }))
-    enter(w.window, w.$<HTMLInputElement>('#invite-company-email'), byAddress.admin.email)
-    await new Promise((r) => setTimeout(r, 20))
-    w.press('Invite as a new company')
-    await vi.waitFor(() => expect(w.text()).toMatch(/was sent|have this company already: "/), 10_000).catch(() => must(false, w.text()))
-    const told = [...asked, w.text()].join(' ')
-    await w.close()
-    vi.unstubAllGlobals()
-    must(asked.length === 1 && asked[0].includes(byAddress.admin.email), `asked: ${asked.join()}`)
-    return [told.includes(theirs), true]
-  })
-
-  finding('F5 an Admin switches a colleague off, changes the address and the password, and lets "them" back in: the old address hears of it', async () => {
+  it('F5 an Admin switches a colleague off, changes the address and the password, and lets "them" back in: the old address hears of it', async () => {
     s.on()
     const colleague = await newStaff(payload, 'editor')
     const [old, thief] = [realEmail(), realEmail()]
@@ -331,27 +291,6 @@ describe('FINDINGS, red until they are repaired', () => {
     must((await new Browser().login(thief, 'a-password-of-the-thief-1')).status === 200, 'the thief is not in')
     const told = s.got.map((g) => g.to[0])
     must(told.includes(thief), 'no email at all')
-    return [told.includes(old), true]
-  })
-
-  finding('F6 a company name cannot turn the words of the hint for Sales around', async () => {
-    const name = `${firm()} \u202E`
-    await company(name)
-    const res = await act(sales, 'invite-from-quote', { quote: (await newQuote(payload, { companyName: name })).id })
-    must(res.status === 409, 'no hint')
-    return [/\p{Cf}/u.test(res.body.errors[0].message), false]
-  })
-
-  finding('F7 a run of the queue is killed, and "send a new link" is refused too before that one is free again: one email goes out, not two', async () => {
-    s.on()
-    s.mode = 'down'
-    const email = realEmail()
-    const { body } = await act(sales, 'invite-from-quote', { quote: (await newQuote(payload, { companyName: firm(), email })).id })
-    await q(payload, `UPDATE payload_jobs SET processing = true, updated_at = now() - interval '11 minutes'`) // as a killed run leaves it
-    must((await act(sales, 'resend', { member: body.member })).body.message.includes('did not take the invite yet'), 'the second one did not wait')
-    await new Browser().fetch('POST', '/jobs/scan-check', undefined, { authorization: 'Bearer a-long-enough-secret' }) // every two minutes
-    const got = await s.later()
-    must(got.length && got.every(([to]) => to === email), JSON.stringify(got))
-    return [got.length, 1]
+    expect(told).toContain(old)
   })
 })

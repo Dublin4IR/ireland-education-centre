@@ -139,7 +139,8 @@ export const guardStaffChange: CollectionBeforeChangeHook = async ({ context, da
     // `code`: a reset, or somebody switched off who had one.
     const did: Action[] = [...(resetsTotp || (off && before.secret) ? ['code' as const] : []), ...(newPassword ? ['password' as const] : []), ...(newEmail ? ['email' as const] : [])]
     const log = await logStaffChange(req, originalDoc.id, did)
-    if (log && !off) tellStaff(req, originalDoc as { id: string; name: string; email: string }, did, log)
+    // Switching somebody off tells nobody. A new login for them does, or it could be taken over while they are off.
+    if (log && (!off || newPassword || newEmail)) tellStaff(req, originalDoc as { id: string; name: string; email: string }, did, log)
   }
   if (next.role === before.role && off === before.off && secret === before.secret) return data
 

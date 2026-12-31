@@ -16,6 +16,7 @@ class NoService extends Error {}
 const isOff = (payload: Payload) => payload.email.name === 'console'
 
 const attempt = async (payload: Payload, kept: Kept): Promise<Result> => {
+  const asked = Date.now() // the day the service answers for: midnight can pass while it does
   let until = kept.first + (kept.unsure ? 23 : 48) * HOUR
   let error: unknown
   const giveUp = (kind: string): Result => {
@@ -44,7 +45,7 @@ const attempt = async (payload: Payload, kept: Kept): Promise<Result> => {
   const unsure = kept.unsure || !(error instanceof NoService || (refused && refused.status < 500))
   if (unsure) until = Math.min(until, kept.first + 23 * HOUR) // the service knows a key for 24 hours: after that the same email could arrive twice
   const now = Date.now()
-  const at = refused && /quota/.test(refused.code) ? nextDay(now) : now + Math.min(HOUR, 5 * MINUTE * 2 ** kept.tries)
+  const at = refused && /quota/.test(refused.code) ? nextDay(asked) : now + Math.min(HOUR, 5 * MINUTE * 2 ** kept.tries)
   const kind = refused ? `${refused.status} ${refused.code}` : 'no answer'
   if (refused?.address || at > until) return giveUp(kind)
   // Our key, our domain or our own request is wrong: nobody hears of it unless this says so. Once for each email.
