@@ -361,7 +361,7 @@ describe('invite links', () => {
     expect(html).not.toContain('has an account already')
     expect(html).toContain('Your name')
     await q(payload, 'UPDATE accounts SET _verified = true WHERE email = $1', [email])
-    expect(await htmlOf(new Browser(), `/account/company/accept?token=${linkFor(mail, email)}`)).toContain('has an account already')
+    expect(await htmlOf(new Browser(), `/account/company/accept?token=${linkFor(mail, email)}`)).toContain('has a student account')
   })
 
   it('a used link is refused, also after a password was set with it, and used twice at once it works once', async () => {
@@ -585,7 +585,7 @@ describe('the company pages', () => {
     const path = '/account/company/settings'
     for (const who of ['anonymous', 'student', 'adviser', 'admin', 'admin without 2-step'] as Who[]) expect((await ask(people[who], path)).redirect, who).toBe(back(path))
     const html = await htmlOf(a.member, path)
-    for (const words of [a.member.email, 'Change password', 'Download my data', 'Delete my account', 'Forgot your password?']) expect(html).toContain(words)
+    for (const words of [a.member.email, 'Change password', 'Download my data', 'Delete my account', 'Change email address']) expect(html).toContain(words)
     expect(await htmlOf(a.admin, '/account/company')).toContain('href="/account/company/settings"')
   })
 

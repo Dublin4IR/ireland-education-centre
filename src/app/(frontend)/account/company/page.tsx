@@ -1,5 +1,7 @@
+import { UUID } from '../../../../collections/SavedItems'
 import { membershipsOf, quotesOf } from '../../../../companies/data'
 import { SignOut } from '../_lib/forms'
+import { one, type Query } from '../_lib/next'
 import { Typed } from '../_lib/parts'
 import { companyPerson } from '../_lib/session'
 import { Time } from '../_lib/Time'
@@ -9,14 +11,26 @@ export const metadata = { title: t.home.title }
 
 // Company home (T1-32): for each company the person is in, a company admin sees its quote requests with IEC's status
 // and note (read only) and a link to its people; a member sees that the account is ready.
-export default async function CompanyHome() {
-  const { payload, user } = await companyPerson('/account/company')
+export default async function CompanyHome({ searchParams }: { searchParams: Query }) {
+  // What just happened, with the id of the company: after joining, giving up the admin role or leaving.
+  const query = await searchParams
+  const [what, id] = (['joined', 'member', 'left'] as const).map((key) => [key, one(query[key])] as const).find(([, value]) => value && UUID.test(value)) ?? []
+  const { payload, user } = await companyPerson(what ? `/account/company?${what}=${id}` : '/account/company')
   const db = payload.db.drizzle
   const companies = await membershipsOf(db, user.id)
+  // Said only when it is so: anybody can write such an address.
+  const mine = companies.find((c) => c.company === id)
+  const news =
+    what === 'left' ? !mine && t.home.left : what === 'joined' ? mine && t.home.joined(mine.name) : what === 'member' && mine?.role === 'member' && t.home.nowMember(mine.name)
   const quotes = await Promise.all(companies.map((c) => (c.role === 'company_admin' ? quotesOf(db, c.company) : [])))
   return (
     <>
       <h1>{t.home.title}</h1>
+      {news ? (
+        <p role="status" style={{ overflowWrap: 'anywhere' }}>
+          {news}
+        </p>
+      ) : null}
       {companies.length ? null : <p>{t.home.none}</p>}
       {companies.map((c, i) => (
         <section key={c.company} aria-labelledby={`company-${i}`}>

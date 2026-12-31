@@ -24,9 +24,15 @@ export default async function AcceptPage({ searchParams }: { searchParams: Query
           <p style={{ overflowWrap: 'anywhere' }}>
             {t.accept.address}: {invite.email}
           </p>
-          {invite.has_account ? <p>{t.accept.hasAccount}</p> : null}
-          {here ? <p style={{ overflowWrap: 'anywhere' }}>{t.accept.signedInAs(here)}</p> : null}
-          <AcceptForm token={token} hasAccount={invite.has_account} />
+          {invite.is_student ? (
+            <p role="alert">{t.accept.student}</p>
+          ) : (
+            <>
+              {invite.has_account ? <p>{t.accept.hasAccount}</p> : null}
+              {here ? <p style={{ overflowWrap: 'anywhere' }}>{t.accept.signedInAs(here)}</p> : null}
+              <AcceptForm token={token} company={invite.company_id} hasAccount={invite.has_account} />
+            </>
+          )}
         </>
       )}
     </>
