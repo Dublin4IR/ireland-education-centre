@@ -50,8 +50,21 @@
   -webkit-line-clamp: none;
 }
 
+/* The line at the top ("Quote Requests / <name>") on a phone: the icon, the list and the strokes keep their size, long names share the room that is left. */
 @media (max-width: 768px) {
+  .app-header__step-nav-wrapper,
+  .step-nav {
+    min-width: 0;
+  }
+
+  .step-nav > * {
+    flex-shrink: 0;
+  }
+
+  .step-nav a:nth-of-type(n + 3),
   .step-nav .step-nav__last {
-    max-width: 34vw;
+    flex-shrink: 1;
+    max-width: none;
+    overflow: hidden;
   }
 }
