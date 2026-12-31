@@ -78,7 +78,8 @@ one goes out per person per 15 seconds and 5 an hour, and after 10 tries in an h
 the next hour. An Admin can set a new password on the person's page.
 
 When an Admin changes a colleague's email, password or 2-step login, that colleague gets an email. For a new email address the old
-one gets it too: tried 3 times, then lost with one line `an email was given up` in the log. Somebody switched off gets none.
+one gets it too: tried 3 times, then lost with one line `an email was given up` in the log. Somebody who is
+switched off gets it too, so that nobody takes over a login unseen; switching off alone tells nobody.
 
 The form limit is 10 calls an hour per address and form. To clear it: `DELETE FROM form_rate;`
 
@@ -117,7 +118,7 @@ Every email goes through `mail()` in `src/email/mail.ts`, by Resend, from `info@
   kept: Sales reads "Nothing was sent", but a sign-up still says "check your email". Going back to a version of the code from before
   `mail()` loses what waits.
 - **What waits:** an email that the service did not take waits in `payload_jobs` as its kind and record ids, never with an address or a
-  link, and goes out by itself: after 5, 10, 20, 40, then every 60 minutes, or at 00:05 UTC when the limit of the day is reached. It
+  link, and goes out by itself, ten every five minutes and the newest first: after 5, 10, 20, 40, then every 60 minutes, or at 00:05 UTC when the limit of the day is reached. It
   is read again each time, so nothing goes out that is no longer true. It ends with its link (1 hour for a password, 7 days for an
   invite), at the start of a consultation, otherwise after 48 hours (23 when a try got no answer, or somebody could get it twice). To see what waits:
   `SELECT input->'kept'->>'kind' AS kind, count(*), min(wait_until) FROM payload_jobs WHERE task_slug = 'send-email' GROUP BY 1;`

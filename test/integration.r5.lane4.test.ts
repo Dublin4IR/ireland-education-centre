@@ -90,7 +90,7 @@ describe('E8 a colleague is told what an Admin changed', () => {
     for (const { html } of mail) expect(html).toMatch(/your email address.*your password/)
   })
 
-  it('nothing for a name or a role, for what somebody changes on their own login, for a new person, and for somebody switched off', async () => {
+  it('nothing for a name or a role, for what somebody changes on their own login, for a new person, and for switching somebody off', async () => {
     const me = await staffBrowser(payload, 'editor')
     expect(await patch(me.id, { name: 'My own name' }, me)).toBe(200)
     expect(await patch(me.id, { password: NEW, currentPassword: PASSWORD }, me)).toBe(200)
@@ -98,8 +98,20 @@ describe('E8 a colleague is told what an Admin changed', () => {
     expect(await patch(id, { name: 'Another name', role: 'sales', email })).toBe(200) // the form always sends the address
     expect((await boss.send('POST', '/users', { name: 'New', role: 'editor', email: newEmail(), password: NEW })).status).toBe(201)
     await settle()
-    expect(await patch(id, { ...OFF, email: newEmail(), password: NEW })).toBe(200)
+    expect(await patch(id, OFF)).toBe(200)
     expect(mail).toEqual([])
+  })
+
+  // Otherwise an Admin could switch somebody off, take over the login and switch it on again, and nobody would hear of it.
+  it('switched off, and then a new password or a new address: told all the same, the old address too', async () => {
+    const { id, email } = await newStaff(payload, 'editor')
+    const next = newEmail()
+    expect(await patch(id, OFF)).toBe(200)
+    expect(await patch(id, { password: NEW })).toBe(200)
+    expect(mail.map((m) => m.to)).toEqual([email])
+    mail.length = 0
+    expect(await patch(id, { email: next })).toBe(200)
+    expect(mail.map((m) => m.to).sort()).toEqual([email, next].sort())
   })
 
   it('let back in with a new password: told', async () => {
@@ -142,15 +154,15 @@ describe('E8 a colleague is told what an Admin changed', () => {
   })
 
   it.each([
-    ['switched off', (id: string) => patch(id, OFF)],
-    ['gone', (id: string) => q(payload, 'DELETE FROM users WHERE id = $1', [id])],
-  ])('%s while it waited: nothing goes out and nothing stays', async (_, end) => {
-    const { id } = await newStaff(payload, 'editor')
+    ['switched off while it waited: it goes out all the same', (id: string) => patch(id, OFF), true],
+    ['gone while it waited: nothing goes out and nothing stays', (id: string) => q(payload, 'DELETE FROM users WHERE id = $1', [id]), false],
+  ])('%s', async (_, end, told) => {
+    const { id, email } = await newStaff(payload, 'editor')
     down()
     expect(await patch(id, { password: NEW })).toBe(200)
     expect(await jobs()).toHaveLength(1)
     await end(id)
-    expect(await laterOn()).toEqual([])
+    expect(await laterOn()).toEqual(told ? [email] : [])
     expect(await jobs()).toEqual([])
   })
 })
