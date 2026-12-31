@@ -33,8 +33,8 @@ import { HistoryField as HistoryField_446735197245a8909ebf12dcb315b36a } from '.
 import { StatusFilter as StatusFilter_6a1b0ff87453147e9d6df3aa6aead8e7 } from '../../../components/Applications'
 import { ConsultationsView as ConsultationsView_0087bfe10040dba05e916566946f64ad } from '../../../components/ConsultationsView'
 import { MessagesView as MessagesView_32e738745c2f8654cd8cc4e4de332924 } from '../../../components/MessagesView'
-import { InviteCompany as InviteCompany_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
-import { WithdrawInvite as WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1 } from '../../../components/InviteCompany'
+import { QuoteCompany as QuoteCompany_8408d6f36d4deb8b1b2a2722503da219 } from '../../../components/CompanyPeople'
+import { CompanyPeople as CompanyPeople_8408d6f36d4deb8b1b2a2722503da219 } from '../../../components/CompanyPeople'
 import { ApplicationBox as ApplicationBox_1b8b879b98b76c16292a5b7ab62450ee } from '../../../components/ApplicationBox'
 import { KindCell as KindCell_5946647a6f89af75099dad27a4aaec12 } from '../../../components/EnglishTest'
 import { KindNote as KindNote_5946647a6f89af75099dad27a4aaec12 } from '../../../components/EnglishTest'
@@ -98,8 +98,8 @@ export const importMap = {
   "/components/Applications#StatusFilter": StatusFilter_6a1b0ff87453147e9d6df3aa6aead8e7,
   "/components/ConsultationsView#ConsultationsView": ConsultationsView_0087bfe10040dba05e916566946f64ad,
   "/components/MessagesView#MessagesView": MessagesView_32e738745c2f8654cd8cc4e4de332924,
-  "/components/InviteCompany#InviteCompany": InviteCompany_fa48ea6df9c7395fb02256dbba5053b1,
-  "/components/InviteCompany#WithdrawInvite": WithdrawInvite_fa48ea6df9c7395fb02256dbba5053b1,
+  "/components/CompanyPeople#QuoteCompany": QuoteCompany_8408d6f36d4deb8b1b2a2722503da219,
+  "/components/CompanyPeople#CompanyPeople": CompanyPeople_8408d6f36d4deb8b1b2a2722503da219,
   "/components/ApplicationBox#ApplicationBox": ApplicationBox_1b8b879b98b76c16292a5b7ab62450ee,
   "/components/EnglishTest#KindCell": KindCell_5946647a6f89af75099dad27a4aaec12,
   "/components/EnglishTest#KindNote": KindNote_5946647a6f89af75099dad27a4aaec12,

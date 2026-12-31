@@ -53,14 +53,15 @@ describe('every endpoint, as every role', () => {
   // What each one answers when it is not theirs. The success of the allowed ones is in integration.companies.test.ts and below.
   const refused = (who: Who, endpoint: string): number => {
     if (who === 'anonymous') return 401
-    if (who === 'other company admin') return endpoint === 'invite-from-quote' ? 403 : 404
+    if (who === 'other company admin') return ['invite-from-quote', 'link-quote'].includes(endpoint) ? 403 : 404
     return 403
   }
   const ALLOWED: Record<string, Who[]> = {
     'invite-from-quote': ['admin', 'sales'],
-    invite: ['company admin'],
+    'link-quote': ['admin', 'sales'],
+    invite: ['admin', 'sales', 'company admin'],
     resend: ['admin', 'sales', 'company admin'],
-    remove: ['admin', 'sales', 'company admin'], // staff: a waiting invite only (below)
+    remove: ['admin', 'sales', 'company admin'], // staff: a waiting invite (below); an Admin also who joined (security.salesDesk.test.tsx)
     'set-role': ['company admin'],
   }
 
@@ -68,6 +69,7 @@ describe('every endpoint, as every role', () => {
     const pending = await waitingInvite(payload, a.admin, a.company)
     const bodies: Record<string, () => Promise<object>> = {
       'invite-from-quote': async () => ({ quote: (await newQuote(payload)).id }),
+      'link-quote': async () => ({ quote: (await newQuote(payload)).id, company: a.company }),
       invite: async () => ({ company: a.company, email: newEmail(), role: 'company_admin' }),
       resend: async () => ({ member: pending.row }),
       remove: async () => ({ member: (await waitingInvite(payload, a.admin, a.company)).row }),

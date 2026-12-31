@@ -11,18 +11,19 @@ import { overLimit } from '../db/formRate'
 import { inviteToken } from '../email/kinds'
 import { mail } from '../email/mail'
 import type { Account } from '../payload-types'
-import { hashToken, inviteFor, roleIn, type Role } from './data'
+import { adminThere, companiesLike, hashToken, inviteFor, roleIn, type Role } from './data'
 import { INVITE_DAYS } from './emails'
 
 // Company accounts (T1-32, doc 07 4.4 and 4.10). Sales or Admin invites a company from its quote; company admins invite,
 // renew, remove and change their own company's people. The last company admin who has joined cannot be removed or made a
-// member (G12): every path that could do that locks the company row first, then counts.
+// member (G12): every path that could do that locks the company row first, then counts. The one
+// exception: an Admin of IEC may take out the last one.
 
 const ROLES: Role[] = ['company_admin', 'member']
 const MAILS_AN_HOUR = 10 // for one person, as many as a visitor has over all forms; each invite emails an address nobody has proved yet
 
 const salesOrAdmin = ({ req }: { req: PayloadRequest }) => hasRole(req.user as never, 'admin', 'sales')
-const isSales = async (req: PayloadRequest) => (await totpAccess(salesOrAdmin)({ req })) === true
+export const isSales = async (req: PayloadRequest) => (await totpAccess(salesOrAdmin)({ req })) === true
 const signedInSales = async (req: PayloadRequest) => {
   if (!req.user) throw new UnauthorizedError(req.t)
   if (!(await isSales(req))) throw new Forbidden(req.t)
@@ -39,14 +40,16 @@ const onlyAdmins = () => new APIError('Only a company admin can do this.', 403)
 const lastAdmin = () => new APIError('A company needs at least one company admin. Make someone else a company admin first.', 409)
 const studentThere = () =>
   new APIError('This email address has a student account, so it cannot join a company. Ask for an invite to another address.', 409)
+const noCompany = () => new APIError('There is no such company any more.', 404)
 const badLink = () => new APIError('This link does not work any more. Ask for a new invite.', 400)
 
 // Locks the company row: from here until the commit, nobody else changes who is admin there. Outside a transaction the
 // lock would end with the statement, so it refuses: only a drizzle transaction has `rollback`.
 // The order everywhere, so that no two can lock each other up: the account, the quote, the company, its members.
+// False: there is no such company (any more).
 export const lockCompany = async (tx: Db, company: string) => {
   if (!('rollback' in tx)) throw new Error('lockCompany must run inside a transaction')
-  await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${company} FOR UPDATE`)
+  return Boolean((await tx.execute(sql`SELECT 1 FROM companies WHERE id = ${company} FOR UPDATE`)).rowCount)
 }
 const mustBeAdmin = async (tx: Db, company: string, me: string) => {
   const role = await roleIn(tx, company, me)
@@ -92,7 +95,9 @@ const optionalEmail = (req: PayloadRequest, value: unknown): string | null => {
 
 // Sales or Admin, from a quote request. The first time, the quote becomes a company (named as the quote says); later
 // calls add another company admin to it, such as after the only one left, or renew the invite. Locking the quote makes two
-// clicks at once one company.
+// clicks at once one company. `newCompany`: whoever presses sees no company at this quote; true goes on although we may have
+// that company already. Anybody can send a quote with any name in it, so its address is invited to a company we have only
+// when it is a company admin there already: everybody else has to be typed.
 const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
   await signedInSales(req)
   const quote = idOf(body.quote, 'quote request')
@@ -100,7 +105,15 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
   const { rows: seen } = await req.payload.db.drizzle.execute<{ email: string; company_id: string | null }>(sql`SELECT email, company_id FROM quote_requests WHERE id = ${quote}`)
   if (!seen[0]) throw new APIError('There is no such quote request.', 404)
   const email = typed ?? cleanEmail(seen[0].email)
-  if (seen[0].company_id) await notTooMany(req, seen[0].company_id, email)
+  const meant = async (db: Db, company: string) => {
+    if (await adminThere(db, company, email)) return
+    if (typeof body.newCompany === 'boolean' || company !== seen[0].company_id) throw new APIError('This quote was linked to a company meanwhile. Reload the page and look before you invite anybody.', 409)
+    invalid({ email: typed ? null : 'Type the address of the new company admin.' })
+  }
+  if (seen[0].company_id) {
+    await meant(req.payload.db.drizzle, seen[0].company_id)
+    await notTooMany(req, seen[0].company_id, email)
+  }
   const done = await req.payload.db.drizzle.transaction(async (tx) => {
     const { rows } = await tx.execute<{ company_name: string; company_id: string | null }>(sql`
       SELECT company_name, company_id FROM quote_requests WHERE id = ${quote} FOR UPDATE`)
@@ -108,26 +121,57 @@ const inviteFromQuote = post('/invite-from-quote', async (req, body) => {
     if (!q) throw new APIError('There is no such quote request.', 404)
     let company = q.company_id
     if (!company) {
+      // One at a time, so that two quotes of one company at the same moment do not both find nothing.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('company from a quote', 0))`)
+      const like = body.newCompany === true ? [] : await companiesLike(tx, q.company_name, [email, cleanEmail(seen[0].email)])
+      if (like.length) throw new APIError(`We may have this company already: ${like.map((c) => `"${c.name}"`).join(', ')}. Link the quote to it, or invite as a new company all the same.`, 409)
       company = (await tx.execute<{ id: string }>(sql`INSERT INTO companies (name, trusted, blocked) VALUES (${q.company_name}, false, false) RETURNING id`)).rows[0].id
       // `updated_at` stays: the page the button is on is still open, and nothing its form can save has changed.
       await tx.execute(sql`UPDATE quote_requests SET company_id = ${company} WHERE id = ${quote}`)
-    } else await lockCompany(tx, company)
+    } else {
+      await lockCompany(tx, company)
+      await meant(tx, company)
+    }
     if (!seen[0].company_id) await notTooMany(req, company, email, tx)
     return { company, ...(await invite(req.payload, tx, company, email, 'company_admin')) }
   })
   return Response.json({ message: await send(req, done.member, email), company: done.company, member: done.member })
 })
 
-const inviteByAdmin = post('/invite', async (req, body) => {
-  const me = companyPerson(req)
+// Sales or Admin links a quote without a company to one we have, or takes it out again (`company: null`). From then on the
+// company's admins see its topic, status and note, so only Sales decides, never the name or address in the quote.
+const linkQuote = post('/link-quote', async (req, body) => {
+  await signedInSales(req)
+  const quote = idOf(body.quote, 'quote request')
+  const company = body.company === null ? null : idOf(body.company, 'company')
+  const message = await req.payload.db.drizzle.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ company_id: string | null }>(sql`SELECT company_id FROM quote_requests WHERE id = ${quote} FOR UPDATE`)
+    if (!rows[0]) throw new APIError('There is no such quote request.', 404)
+    const now = rows[0].company_id
+    if (!company && !now) return 'This quote is in no company.'
+    // The company may be deleted by the nightly job at this moment: then it is not there after the wait.
+    if (!(await lockCompany(tx, (now ?? company)!))) throw noCompany()
+    const [{ name }] = (await tx.execute<{ name: string }>(sql`SELECT name FROM companies WHERE id = ${now ?? company}`)).rows
+    if (company && now && company !== now) throw new APIError(`Take it out of "${name}" first.`, 409)
+    // `updated_at` stays, as above.
+    await tx.execute(sql`UPDATE quote_requests SET company_id = ${company} WHERE id = ${quote}`)
+    return company ? `The quote is linked to "${name}".` : `The quote is taken out of "${name}".`
+  })
+  return Response.json({ message })
+})
+
+// A company admin for their own company; Sales or Admin for any.
+const inviteToCompany = post('/invite', async (req, body) => {
+  const me = (await isSales(req)) ? null : companyPerson(req)
   const company = idOf(body.company, 'company')
   const email = cleanEmail(body.email)
   invalid({ email: emailError(email, req), role: ROLES.includes(body.role as Role) ? null : 'Choose company admin or member.' })
-  if (await overLimit(req, '/company-members/invite', { who: me.id, max: MAILS_AN_HOUR })) return tooMany()
-  if ((await roleIn(req.payload.db.drizzle, company, me.id)) === 'company_admin') await notTooMany(req, company, email) // anybody else is refused below
+  if (me && (await overLimit(req, '/company-members/invite', { who: me.id, max: MAILS_AN_HOUR }))) return tooMany()
+  if (!me || (await roleIn(req.payload.db.drizzle, company, me.id)) === 'company_admin') await notTooMany(req, company, email) // anybody else is refused below
   const done = await req.payload.db.drizzle.transaction(async (tx) => {
-    await lockCompany(tx, company)
-    await mustBeAdmin(tx, company, me.id)
+    const there = await lockCompany(tx, company)
+    if (me) await mustBeAdmin(tx, company, me.id)
+    else if (!there) throw noCompany()
     return invite(req.payload, tx, company, email, body.role as Role)
   })
   return Response.json({ message: await send(req, done.member, email), member: done.member })
@@ -175,14 +219,26 @@ const adminsLeft = async (tx: Db, company: string) =>
   (await tx.execute<{ n: number }>(sql`
     SELECT count(*)::int AS n FROM company_members WHERE company_id = ${company} AND member_role = 'company_admin' AND account_id IS NOT NULL`)).rows[0].n
 
-// Ends the membership only. The person's account stays (it is deleted after 24 months unused, M11). Sales or Admin may
-// withdraw only an invite nobody has joined with: one statement, so an accept at the same moment wins or loses whole.
+// Ends the membership only. The person's account stays (it is deleted after 24 months unused, M11). Sales may withdraw
+// only an invite nobody has joined with: one statement, so an accept at the same moment wins or loses whole. An Admin also
+// takes out somebody who joined, the last company admin too. `invite: true`: only an invite, also for an Admin, so that
+// "Withdraw" never takes out whoever joined a moment ago.
 const remove = post('/remove', async (req, body) => {
   const member = idOf(body.member, 'person')
   if (await isSales(req)) {
     const { rowCount } = await req.payload.db.drizzle.execute(sql`DELETE FROM company_members WHERE id = ${member} AND account_id IS NULL`)
-    if (!rowCount) throw noSuch()
-    return Response.json({ message: 'The invite is withdrawn. Its link no longer works.' })
+    if (rowCount) return Response.json({ message: 'The invite is withdrawn. Its link no longer works.' })
+    if (!hasRole(req.user as never, 'admin') || body.invite === true) throw noSuch()
+    const gone = await req.payload.db.drizzle.transaction(async (tx) => {
+      const { rows } = await tx.execute<{ company_id: string }>(sql`SELECT company_id FROM company_members WHERE id = ${member}`)
+      if (!rows[0]) throw noSuch()
+      await lockCompany(tx, rows[0].company_id)
+      return (await tx.execute<{ account: string; company: string }>(sql`
+        DELETE FROM company_members WHERE id = ${member} AND account_id IS NOT NULL RETURNING account_id AS account, company_id AS company`)).rows[0]
+    })
+    if (!gone) throw noSuch() // removed meanwhile
+    req.payload.logger.info({ msg: 'an Admin took somebody out of a company', by: req.user!.id, ...gone })
+    return Response.json({ message: 'Removed from the company.' })
   }
   const me = companyPerson(req)
   await req.payload.db.drizzle.transaction(async (tx) => {
@@ -285,4 +341,4 @@ const accept = post('/accept', async (req, body) => {
   return Response.json({ message: 'Welcome. Your company account is ready.', signedIn: true }, { headers: { 'Set-Cookie': cookie } })
 })
 
-export const companyEndpoints = [inviteFromQuote, inviteByAdmin, resend, remove, setRole, accept]
+export const companyEndpoints = [inviteFromQuote, linkQuote, inviteToCompany, resend, remove, setRole, accept]
