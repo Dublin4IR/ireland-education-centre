@@ -512,7 +512,7 @@ describe('the line on the quote', () => {
     await q(payload, `UPDATE company_members SET invite_expires_at = '2026-01-05T12:00:00Z' WHERE id = $1`, [three.row])
     expect(await line(c.quote.id)).toMatch(/: 2 people joined, 1 invite waiting until 6 January, 2 invites may not have arrived \(3 January\)(?!,)/)
     const people = await drawnFor(CompanyPeople, c.company, 'sales')
-    for (const day of ['1 January', '3 January']) expect(people).toContain(`<td>The invite email may not have arrived (${day}). If the address is right, send a new link. If not, withdraw this invite and invite the right address.</td>`)
+    for (const day of ['1 January', '3 January']) expect(people).toContain(`>The invite email may not have arrived (${day}). If the address is right, send a new link. If not, withdraw this invite and invite the right address.</td>`)
     expect(people.match(/Invited until/g)).toHaveLength(1)
     expect(people).not.toContain('the invite ended on')
   })

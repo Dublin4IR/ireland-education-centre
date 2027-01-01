@@ -108,7 +108,7 @@ export const CompanyDesk = ({ company, name, noAdmin, people, quotes }: { compan
                     <td>{p.name}</td>
                     <td>{p.email}</td>
                     <td>{p.role}</td>
-                    <td>{p.state}</td>
+                    <td style={{ minWidth: '18em' }}>{p.state}</td>
                     <td>
                       {!p.joined && (
                         <>
