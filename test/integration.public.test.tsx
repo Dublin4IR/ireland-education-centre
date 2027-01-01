@@ -500,7 +500,11 @@ describe('every change to a public collection raises the version', () => {
       await step('archive', () => op(payload, 'update', slug, { archivedAt: '2026-12-03T12:00:00.000Z' }, { id }))
       await step('restore', () => op(payload, 'update', slug, { archivedAt: null }, { id }))
     }
-    // some collections are never deleted (their rows are archived instead): that refusal is itself the rule
+    // What was on the site is never deleted, so a draft goes; some collections are never deleted at all: that refusal is itself the rule
+    if (drafts) {
+      await expect(op(payload, 'delete', slug, {}, { id })).rejects.toThrow(/never deleted|was on the site/)
+      id = (await op(payload, 'create', slug, await makeRow(payload, slug), { draft: true })).id
+    }
     const before = await version()
     const refused = await op(payload, 'delete', slug, {}, { id }).then(
       () => false,

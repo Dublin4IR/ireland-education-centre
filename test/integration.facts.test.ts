@@ -125,8 +125,8 @@ describe('delete', () => {
     await op(payload, 'create', 'short-links', { slug: `d-${p.id}`, targetUrl: 'https://a.test.invalid', partner: p.id })
     await refuse('partners', p.id)
   })
-  it('Admin can delete a partner nothing points at; an Editor cannot', async () => {
-    const p = await publish(payload, 'partners')
+  it('Admin can delete a partner that was never on the site and nothing points at; an Editor cannot', async () => {
+    const p = await op(payload, 'create', 'partners', await makeRow(payload, 'partners'), { draft: true })
     await expect(op(payload, 'delete', 'partners', {}, as(editor(), { id: p.id }))).rejects.toThrow(/not allowed/)
     await op(payload, 'delete', 'partners', {}, as(admin(), { id: p.id }))
     expect(await live('partners', p.id)).toBeUndefined()

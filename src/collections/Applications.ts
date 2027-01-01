@@ -289,6 +289,10 @@ export const applicationChecks: PostgresAdapter['afterSchemaInit'][number] = ({ 
     extraConfig: (t) => ({
       oneOpen: uniqueIndex('applications_one_open_idx').on(t.student, t.offering).where(sql`${t.closedAt} IS NULL`),
       outcome: check('applications_outcome_check', sql`(${t.closedAt} IS NULL) = (${t.outcome} IS NULL)`),
+      // The night jobs delete by these dates (src/jobs/due.ts), so a row that makes no sense is refused.
+      sent: check('applications_sent_check', sql`(${t.submittedAt} IS NULL) = (${t.status} = 'started')`),
+      closedSent: check('applications_closed_sent_check', sql`${t.closedAt} IS NULL OR ${t.submittedAt} IS NOT NULL`),
+      papersClosed: check('applications_papers_closed_check', sql`${t.papersDeletedAt} IS NULL OR ${t.closedAt} IS NOT NULL`),
     }),
   })
   extendTable({

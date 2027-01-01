@@ -36,7 +36,8 @@ const now = (table: Table, value: string, where: string, is: unknown) => sql`
     WHERE ${sql.identifier(where === 'id' ? 'parent_id' : `version_${where}`)} = ${is} AND latest`
 
 // An intake: campus and course of one college, and not there already.
-export const checkIntake: CollectionBeforeChangeHook = async ({ data, originalDoc, req }) => {
+export const checkIntake: CollectionBeforeChangeHook = async ({ context, data, originalDoc, req }) => {
+  if (context.leaves) return // `takeOff`
   const { course, campus } = data
   if (course && !isId(course)) throw refuse('Choose a course from the list.', 'course')
   if (campus && !isId(campus)) throw refuse('Choose a campus from the list.', 'campus')
@@ -57,9 +58,9 @@ export const checkIntake: CollectionBeforeChangeHook = async ({ data, originalDo
 // A course or campus with intakes stays with its college, or `checkIntake` would have been for nothing.
 const keepCollege =
   (table: 'courses' | 'campuses', what: string): CollectionBeforeChangeHook =>
-  async ({ data, operation, originalDoc, req }) => {
+  async ({ context, data, operation, originalDoc, req }) => {
     const { partner } = data
-    if (operation !== 'update' || !isId(partner)) return
+    if (operation !== 'update' || !isId(partner) || context.leaves) return
     const [own, other, otherTable] = table === 'courses' ? (['course_id', 'campus_id', 'campuses'] as const) : (['campus_id', 'course_id', 'courses'] as const)
     const { id } = originalDoc
     const tx = await requireTx(req)
@@ -79,8 +80,8 @@ export const keepCampusCollege = keepCollege('campuses', 'campus')
 // The database's own rule (`indexes` of the collection), said in words first. Two at the same moment still meet the database.
 export const onceAtCollege =
   (table: 'courses' | 'campuses', field: 'slug' | 'name'): CollectionBeforeChangeHook =>
-  async ({ data, originalDoc, req }) => {
-    if (!isId(data.partner) || typeof data[field] !== 'string') return
+  async ({ context, data, originalDoc, req }) => {
+    if (!isId(data.partner) || typeof data[field] !== 'string' || context.leaves) return
     const { rows } = await (await requireTx(req)).execute(
       sql`SELECT 1 FROM ${sql.identifier(table)} WHERE partner_id = ${data.partner} AND ${sql.identifier(field)} = ${data[field]} AND id IS DISTINCT FROM ${originalDoc?.id ?? null}::uuid`,
     )

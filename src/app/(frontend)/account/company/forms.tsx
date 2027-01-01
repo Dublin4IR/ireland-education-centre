@@ -17,33 +17,47 @@ const RoleOptions = () => (
   </>
 )
 
-export const InviteForm = ({ company }: { company: string }) => (
-  <Form clear reply button={m.inviteButton} run={(d) => call('/company-members/invite', { company, email: d.get('email'), role: d.get('role') })}>
-    <Field name="email" label={m.inviteEmail} type="email" autoComplete="off" maxLength={254} required />
-    <Field name="role" label={m.inviteRole} type="select" value="member">
-      <RoleOptions />
-    </Field>
-  </Form>
-)
-
-// Above the people: what the server said after a removal, whose row is gone with its form.
+// Above the people: the one answer of this page. Not in the form: after a removal the row is gone with it. It stays in view, because the
+// form or the row that was used can be far below.
 const Tell = createContext<(message: string) => void>(() => undefined)
 export const Told = ({ children }: { children: ReactNode }) => {
   const [message, setMessage] = useState('')
   return (
     <>
-      <p role="status">{message}</p>
+      <p role="status" style={{ position: 'sticky', top: 0, background: 'Canvas', color: 'CanvasText' }}>{message}</p>
       <Tell value={setMessage}>{children}</Tell>
     </>
+  )
+}
+
+// The line is emptied before each call: a form reports only a success there, and the last one must not stand beside a refusal.
+const useTold = () => {
+  const tell = useContext(Tell)
+  const send = (path: string, body: object) => {
+    tell('')
+    return call(path, body)
+  }
+  return [tell, send] as const
+}
+
+export const InviteForm = ({ company }: { company: string }) => {
+  const [tell, send] = useTold()
+  return (
+    <Form clear reply={tell} button={m.inviteButton} run={(d) => send('/company-members/invite', { company, email: d.get('email'), role: d.get('role') })}>
+      <Field name="email" label={m.inviteEmail} type="email" autoComplete="off" maxLength={254} required />
+      <Field name="role" label={m.inviteRole} type="select" value="member">
+        <RoleOptions />
+      </Field>
+    </Form>
   )
 }
 
 // `who`: the person's email, so a screen reader knows which row each button is about. `you`: the row of whoever looks. What
 // takes away their own role or place leads to the company home, because this page is then "not found" for them.
 export const MemberActions = ({ company, member, who, role, joined, you }: { company: string; member: string; who: string; role: string; joined: boolean; you: boolean }) => {
-  const tell = useContext(Tell)
-  const setRole = (to: unknown) => call('/company-members/set-role', { member, role: to })
-  const remove = () => call('/company-members/remove', { member })
+  const [tell, send] = useTold()
+  const setRole = (to: unknown) => send('/company-members/set-role', { member, role: to })
+  const remove = () => send('/company-members/remove', { member })
   return you ? (
     <>
       <Form button={m.stepDown} about={who} ask={() => m.stepDownAsk} run={() => setRole('member')} go={`/account/company?member=${company}`} />
@@ -51,8 +65,8 @@ export const MemberActions = ({ company, member, who, role, joined, you }: { com
     </>
   ) : (
     <>
-      {joined ? null : <Form reply button={m.resend} about={who} run={() => call('/company-members/resend', { member })} />}
-      <Form reply button={m.setRole} about={who} run={(d) => setRole(d.get('role'))}>
+      {joined ? null : <Form reply={tell} button={m.resend} about={who} run={() => send('/company-members/resend', { member })} />}
+      <Form reply={tell} button={m.setRole} about={who} run={(d) => setRole(d.get('role'))}>
         <Field name="role" label={m.newRole} type="select" value={role === 'member' ? 'company_admin' : 'member'}>
           <RoleOptions />
         </Field>

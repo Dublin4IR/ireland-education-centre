@@ -6,6 +6,7 @@ import type { S3ClientConfig } from '@aws-sdk/client-s3'
 // DOCS_S3_ENDPOINT is for tests and local trials against a fake (test/fakeS3.ts) and is refused unless it is loopback.
 // In a file of its own, so that src/proxy.ts can read it without loading Payload or the AWS client.
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
+const agent = { keepAlive: true, maxSockets: 100 }
 export const readSettings = (env: Record<string, string | undefined> = process.env) => {
   const { DOCS_S3_BUCKET: bucket, DOCS_S3_REGION: region, DOCS_S3_ACCESS_KEY_ID: accessKeyId, DOCS_S3_SECRET_ACCESS_KEY: secretAccessKey, DOCS_S3_ENDPOINT: endpoint } = env
   if (!bucket || !region || !accessKeyId || !secretAccessKey) return null
@@ -16,6 +17,9 @@ export const readSettings = (env: Record<string, string | undefined> = process.e
     // Otherwise the SDK signs a checksum of an empty body into the browser's upload link, and S3 refuses the file.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
+    // As for the images (src/media/storage.ts): a storage that never answers holds nobody for longer than 20 seconds.
+    maxAttempts: 2,
+    requestHandler: { connectionTimeout: 3_000, requestTimeout: 10_000, throwOnRequestTimeout: true, httpAgent: agent, httpsAgent: agent },
     ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
   }
   return { bucket, config }

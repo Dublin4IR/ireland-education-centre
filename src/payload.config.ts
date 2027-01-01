@@ -25,6 +25,7 @@ import { noService, resend } from './email/resend'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
 import { dateBoxes } from './facts/dates'
+import { keepVersions, takeOff } from './facts/refuseDelete'
 import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
@@ -87,6 +88,9 @@ const config = buildConfig({
   i18n: {
     translations: {
       en: {
+        // Under a field whose value another row holds, also a staff email. Payload says "Value must be unique", but what was on the site cannot
+        // be deleted to free it.
+        error: { valueMustBeUnique: 'Already in use, maybe by an entry that is not on the site. Choose another, or change that entry instead of making a new one.' },
         authentication: {
           emailSent: 'Check your email',
           checkYourEmailForPasswordReset: 'If this address belongs to a staff member, an email is on its way. No email? Ask an Admin for a new password.',
@@ -155,8 +159,10 @@ export default config.then((c) => {
       handler: (req) => (isStaff(req.user) ? e.handler(req) : Response.json({ message: 'Forbidden' }, { status: 403 })),
     }))
   }
-  for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
+  for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries, keepVersions]
+  for (const { hooks } of c.globals) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), keepVersions]
   judgeSaves(c)
+  for (const { hooks } of c.collections) hooks.beforeOperation!.push(takeOff)
   dateBoxes(c)
   bindTotpToSession(own('users'))
   guardTotpCodes(c.endpoints)

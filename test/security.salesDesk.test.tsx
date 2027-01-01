@@ -115,7 +115,7 @@ describe('linking a quote', () => {
     for (const s of statuses) expect([200, 404]).toContain(s)
     // The job has the company and deletes it while the link waits for it.
     const [company, quote] = [await gone(), await newQuote(payload)]
-    const late = await whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', company], () => link(sales, quote.id, company), [['DELETE FROM companies WHERE id = $1', company]])
+    const late = await whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', company], () => link(sales, quote.id, company), [['DELETE FROM company_members WHERE company_id = $1', company], ['DELETE FROM companies WHERE id = $1', company]])
     expect([late.status, said(late)]).toEqual([404, 'There is no such company any more.'])
   })
 
@@ -441,7 +441,7 @@ describe('the box on the company page', () => {
     await q(payload, `UPDATE quote_requests SET created_at = '2026-12-31T09:05:00Z' WHERE id = $1`, [c.quote.id])
     await q(payload, `UPDATE quote_requests SET created_at = '2026-12-31T14:30:00Z' WHERE id = $1`, [second.id])
     const html = await drawnFor(CompanyPeople, c.company, 'sales')
-    expect(html).toMatch(/Other, 31 December 2026 at 14:30<.*Other, 31 December 2026 at 09:05</)
+    expect(html).toMatch(/Other, Thursday 31 December 2026 at 14:30 Greenwich Mean Time \(the time in Dublin\)<.*Other, Thursday 31 December 2026 at 09:05 Greenwich Mean Time \(the time in Dublin\)</)
   })
 
   it('a wide list of people scrolls in its own box, which the keyboard reaches', async () => {
@@ -470,6 +470,7 @@ describe('the box on the company page', () => {
     const waits = await waitingInvite(payload, c.admin, c.company)
     const over = await waitingInvite(payload, c.admin, c.company)
     await q(payload, `UPDATE company_members SET invite_expires_at = now() - interval '1 day' WHERE id = $1`, [over.row])
+    await q(payload, 'UPDATE company_members SET invite_failed_at = now() WHERE id = $1', [waits.row]) // its link works all the same: the email can have arrived
     const last = await asks()
     expect(last[c.admin.email]).toContain('2 requests of this company are older')
     expect(last[c.admin.email]).toContain(waits.email)
@@ -497,6 +498,23 @@ describe('the line on the quote', () => {
     await accept(mail, quote.email)
     expect(await line(quote.id)).toMatch(/: 1 person joined(?!,)/)
     expect(await drawnFor(QuoteCompany, quote.id, 'sales')).toContain(`/admin/collections/companies/${company}`)
+  })
+
+  it('an invite whose email failed counts as that only, never also as waiting or ended', async () => {
+    const c = await newCompany(payload, mail, sales)
+    const [waits, one] = [await waitingInvite(payload, c.admin, c.company), await waitingInvite(payload, c.admin, c.company)]
+    await q(payload, `UPDATE company_members SET invite_expires_at = '2099-01-06T12:00:00Z' WHERE id = ANY($1)`, [[waits.row, one.row]])
+    const fail = (row: string, at: string) => q(payload, 'UPDATE company_members SET invite_failed_at = $2 WHERE id = $1', [row, at])
+    await fail(one.row, '2027-01-01T12:00:00Z')
+    expect(await line(c.quote.id)).toContain(': 2 people joined, 1 invite waiting until 6 January, 1 invite may not have arrived (1 January)')
+    const three = await waitingInvite(payload, c.admin, c.company)
+    await fail(three.row, '2027-01-03T12:00:00Z')
+    await q(payload, `UPDATE company_members SET invite_expires_at = '2026-01-05T12:00:00Z' WHERE id = $1`, [three.row])
+    expect(await line(c.quote.id)).toMatch(/: 2 people joined, 1 invite waiting until 6 January, 2 invites may not have arrived \(3 January\)(?!,)/)
+    const people = await drawnFor(CompanyPeople, c.company, 'sales')
+    for (const day of ['1 January', '3 January']) expect(people).toContain(`>The invite email may not have arrived (${day}). If the address is right, send a new link. If not, withdraw this invite and invite the right address.</td>`)
+    expect(people.match(/Invited until/g)).toHaveLength(1)
+    expect(people).not.toContain('the invite ended on')
   })
 
   it('a hostile name in the hint stays text', async () => {

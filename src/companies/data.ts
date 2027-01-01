@@ -8,7 +8,7 @@ import type { Db } from '../consultations/slots'
 export type Role = 'company_admin' | 'member'
 export type Membership = { company: string; name: string; role: Role }
 export type CompanyQuote = { id: string; sentAt: string; topic: string; status: string; note: string | null }
-export type Member = { id: string; name: string | null; email: string; role: Role; joined: boolean; expiresAt: string | null; you: boolean }
+export type Member = { id: string; name: string | null; email: string; role: Role; joined: boolean; expiresAt: string | null; failedAt: string | null; you: boolean }
 
 // Only the hash of an invite link is stored.
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -35,7 +35,7 @@ export const quotesOf = async (db: Db, company: string): Promise<CompanyQuote[]>
 // ponytail: no paging; a company has tens of people in Launch 1. Add paging if one passes a few hundred.
 export const membersOf = async (db: Db, company: string, me: string): Promise<Member[]> =>
   (await db.execute<Record<string, unknown>>(sql`
-    SELECT m.id, a.name, coalesce(a.email, m.invite_email) AS email, m.member_role, m.account_id, m.invite_expires_at
+    SELECT m.id, a.name, coalesce(a.email, m.invite_email) AS email, m.member_role, m.account_id, m.invite_expires_at, m.invite_failed_at
     FROM company_members m LEFT JOIN accounts a ON a.id = m.account_id
     WHERE m.company_id = ${company} ORDER BY m.account_id IS NULL, m.member_role, coalesce(a.email, m.invite_email)`)).rows.map((r) => ({
     id: String(r.id),
@@ -44,6 +44,7 @@ export const membersOf = async (db: Db, company: string, me: string): Promise<Me
     role: r.member_role as Role,
     joined: r.account_id !== null,
     expiresAt: iso(r.invite_expires_at),
+    failedAt: iso(r.invite_failed_at), // then that, and neither waiting nor ended
     you: r.account_id === me,
   }))
 

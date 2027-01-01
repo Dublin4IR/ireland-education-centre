@@ -160,9 +160,9 @@ describe('tier 2: the short record, its history and enrolment proof', () => {
 
   it('one that is opened again at that moment stays', async () => {
     const c = await newCase(payload, { closed: await ago(payload, '73 months'), papersDeleted })
-    const done = await whileHeld(payload, [`UPDATE applications SET status = 'offer', closed_at = NULL, outcome = NULL WHERE id = $1`, c.id], () => deleteOldCases(payload, NOW))
+    const done = await whileHeld(payload, [`UPDATE applications SET status = 'offer', closed_at = NULL, outcome = NULL, papers_deleted_at = NULL WHERE id = $1`, c.id], () => deleteOldCases(payload, NOW))
     expect(done).toEqual({ cases: 0 })
-    expect(await stateOf(payload, c)).toEqual({ ...WHOLE, papersDeleted: true })
+    expect(await stateOf(payload, c)).toEqual(WHOLE)
   })
 
   it('a fault on one leaves it whole and the others done', async () => {

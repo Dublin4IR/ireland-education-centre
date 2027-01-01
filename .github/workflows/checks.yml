@@ -17,7 +17,7 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
   # Test-only values for a throwaway database. Real values live in Vercel.
   PAYLOAD_SECRET: ci-only-not-a-secret
-  DATABASE_URL: postgres://postgres:test@127.0.0.1:54330/postgres
+  DATABASE_URL: postgres://postgres:test@127.0.0.1:15432/postgres
 
 # The job names `lint` and `test` are the required status checks on main: keep them stable.
 jobs:
@@ -47,7 +47,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: test
         ports:
-          - 54330:5432
+          - 15432:5432
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 2s

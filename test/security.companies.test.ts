@@ -267,7 +267,7 @@ describe('two things at once in one company never lock each other up', () => {
     await other.admin.send('POST', '/company-members/invite', { company: other.company, email, role: 'member' })
     await settle()
     const link = linkFor(mail, email)
-    const late = await whileHeld(payload, ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', id], () => open(link, {}), [['DELETE FROM accounts WHERE id = $1', id]])
+    const late = await whileHeld(payload, ['SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', id], () => open(link, {}), [['DELETE FROM company_members WHERE account_id = $1', id], ['DELETE FROM accounts WHERE id = $1', id]])
     expect(late.status).toBe(409)
     expect((await open(link)).status).toBe(200) // as a new person
   })

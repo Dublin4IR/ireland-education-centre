@@ -26,11 +26,13 @@ export const bookSlot = async (tx: Db, student: string, slot: string, now = sql`
   const other = await tx.execute(sql`
     SELECT 1 FROM consultation_slots WHERE booked_by_id = ${student} AND starts_at > ${now} AND cancelled_at IS NULL LIMIT 1`)
   if (other.rowCount) throw new APIError(`${staff ? 'This student already has' : 'You already have'} a consultation booked. Cancel it first to choose another time.`, 409)
-  // They book again, so what IEC cancelled before is no news any more (`studentTimes`).
-  // Waits for nobody: `releaseSlots` may hold such a row and wait for the time that is booked here.
-  await tx.execute(sql`
-    UPDATE consultation_slots SET updated_at = now() WHERE id IN (
-      SELECT id FROM consultation_slots WHERE booked_by_id = ${student} AND cancelled_at IS NOT NULL AND starts_at > ${now} FOR UPDATE SKIP LOCKED)`)
+  // Before the time: switching an Adviser off locks the person first, then their times (`releaseSlots`).
+  if (staff) await tx.execute(sql`SELECT 1 FROM users WHERE id = ${staff} FOR KEY SHARE`)
+  // They book again, so what IEC cancelled before is no news any more (`studentTimes`). Locked with the new time and by id, as in
+  // `releaseSlots`: otherwise each could hold a time that the other waits for.
+  const told = sql`booked_by_id = ${student} AND cancelled_at IS NOT NULL AND starts_at > ${now}`
+  await tx.execute(sql`SELECT 1 FROM consultation_slots WHERE id = ${slot} OR (${told}) ORDER BY id FOR UPDATE`)
+  await tx.execute(sql`UPDATE consultation_slots SET updated_at = now() WHERE ${told}`)
   const { rows } = await tx.execute<{ adviser_id: string; starts_at: string }>(sql`
     UPDATE consultation_slots SET booked_by_id = ${student}, booked_by_staff_id = ${staff}, booked_at = now(), updated_at = now()
     WHERE id = ${slot} AND booked_by_id IS NULL AND cancelled_at IS NULL AND starts_at > ${now} + interval '2 hours'
@@ -146,8 +148,9 @@ export const releaseSlots = async (tx: Db, adviser: string) => {
 
 // Step 2 of deletePerson. Future bookings are cancelled as in cancelBooking, and the other times forget which staff member
 // booked them; the database blanks the student there. Returns whom to tell, after the commit: not for times that were
-// withdrawn before, which were told already.
+// withdrawn before, which were told already. All are locked first and by id, as in `releaseSlots`.
 export const freeBookings = async (tx: Db, student: string) => {
+  await tx.execute(sql`SELECT 1 FROM consultation_slots WHERE booked_by_id = ${student} ORDER BY id FOR UPDATE`)
   const { rows } = await tx.execute<{ id: string; adviser_id: string }>(sql`
     UPDATE consultation_slots SET booked_by_id = NULL, booked_by_staff_id = NULL, cancelled_at = now(), updated_at = now()
     WHERE booked_by_id = ${student} AND starts_at > now() AND cancelled_at IS NULL RETURNING id, adviser_id`)

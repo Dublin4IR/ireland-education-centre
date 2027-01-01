@@ -23,8 +23,8 @@ it('what each email reads stays within 15 pages and 100 ms, on 5,000 students, 2
     await c.query(`INSERT INTO users (name, role, email) SELECT 'p', CASE WHEN g < 5 THEN 'admin' ELSE 'adviser' END::enum_users_role, 'perf-' || g || '@test.invalid' FROM generate_series(1, 50) g`)
     await c.query(`INSERT INTO accounts (kind, name, email, _verified) SELECT 'student', 'p', 'perf-' || g || '@test.invalid', true FROM generate_series(1, 5000) g`)
     await c.query(`
-      INSERT INTO applications (student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, status)
-      SELECT a.id, 'p', a.email, 'p', 'c', 'd', 1, 2030, 'sent_to_iec' FROM accounts a, generate_series(1, 4)`)
+      INSERT INTO applications (student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, status, submitted_at)
+      SELECT a.id, 'p', a.email, 'p', 'c', 'd', 1, 2030, 'sent_to_iec', now() FROM accounts a, generate_series(1, 4)`)
     await c.query(`
       INSERT INTO consultation_slots (adviser_id, starts_at, meet_link, booked_by_id, cancelled_at)
       SELECT u.id, now() + g * interval '1 hour', 'https://meet.google.com/abc-defg-hij', (SELECT id FROM accounts LIMIT 1), CASE WHEN g % 2 = 0 THEN now() END FROM users u, generate_series(1, 1000) g`)

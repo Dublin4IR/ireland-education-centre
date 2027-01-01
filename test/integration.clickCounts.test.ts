@@ -56,8 +56,8 @@ describe('click counts', () => {
 
 describe('accounts and applications', () => {
   const apply = (status: string, n = 1) =>
-    q(`INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year)
-       SELECT $1, 'clickcount Sam', 'clickcount@x.test.invalid', 'P', 'C', 'K', 9, 2027 FROM generate_series(1, $2::int)`, [status, n])
+    q(`INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at)
+       SELECT $1::varchar, 'clickcount Sam', 'clickcount@x.test.invalid', 'P', 'C', 'K', 9, 2027, CASE WHEN $1::varchar <> 'started' THEN now() END FROM generate_series(1, $2::int)`, [status, n])
   const gone = () => q(`DELETE FROM applications WHERE student_name = 'clickcount Sam'`)
   afterAll(async () => {
     await gone()

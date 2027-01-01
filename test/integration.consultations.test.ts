@@ -9,7 +9,7 @@ import { MEET, newMeet, newSlot, staffMember, students } from './portal.helpers'
 // After the helpers: they load the app's config, which the mock of next/headers below needs first.
 import { deletePerson } from '../src/accounts/deletePerson'
 import { ConsultationsView } from '../src/components/ConsultationsView'
-import { bookSlot, cancelBooking, giveSlot, studentTimes } from '../src/consultations/slots'
+import { bookSlot, cancelBooking, giveSlot, releaseSlots, studentTimes } from '../src/consultations/slots'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
@@ -768,6 +768,23 @@ describe('staff who leave', () => {
       expect(result.status, start).toBe(start === 'booked' ? 200 : 400)
       expect(Boolean(await slotRow(slot)), start).toBe(start === 'free')
     }
+  })
+
+  // Both lock the person first, then the time: the other way round each waited for the other, and the database ended one (40P01).
+  it('an Adviser who books for a student while being switched off waits for it, and nobody gets a database error', async () => {
+    const [person, [s]] = [await newStaff(payload, 'adviser'), await students(payload, 1)]
+    const slot = await newSlot(payload, person.id)
+    const db = payload.db.drizzle
+    let booking: Promise<unknown> | undefined
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM users WHERE id = ${person.id} ORDER BY id FOR UPDATE`) // as src/staff/rules.ts
+      booking = db.transaction((other) => bookSlot(other, s.id, slot, undefined, person.id))
+      booking.catch(() => {})
+      await vi.waitFor(async () => expect(await q(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).toHaveLength(1))
+      await releaseSlots(tx, person.id)
+    })
+    await expect(booking).rejects.toThrow(/This time was just taken/)
+    expect(await slotRow(slot)).toBeUndefined()
   })
 })
 

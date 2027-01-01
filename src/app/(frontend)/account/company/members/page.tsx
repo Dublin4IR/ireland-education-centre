@@ -10,6 +10,7 @@ import { companyText as t } from '../text'
 export const metadata = { title: t.members.title }
 
 const m = t.members
+const day = new Intl.DateTimeFormat('en-IE', { day: 'numeric', month: 'long', timeZone: 'Europe/Dublin' })
 
 // The people of one company and its waiting invites, for its company admins only. Anyone else, also an admin of another
 // company, gets the same "not found" as for a company that does not exist.
@@ -50,7 +51,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Quer
                 <td style={{ overflowWrap: 'anywhere' }}>{p.email}</td>
                 <td>{m.roles[p.role]}</td>
                 <td>
-                  {p.joined ? m.joined : p.expiresAt && new Date(p.expiresAt) > now ? (
+                  {p.joined ? m.joined : p.failedAt ? m.failed(day.format(new Date(p.failedAt))) : p.expiresAt && new Date(p.expiresAt) > now ? (
                     <span>
                       {m.waiting} <Time at={p.expiresAt} />
                     </span>
@@ -65,9 +66,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Quer
             ))}
           </tbody>
         </table>
+        <h2>{m.invite}</h2>
+        <InviteForm company={mine.company} />
       </Told>
-      <h2>{m.invite}</h2>
-      <InviteForm company={mine.company} />
     </>
   )
 }

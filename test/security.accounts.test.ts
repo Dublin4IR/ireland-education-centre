@@ -164,7 +164,8 @@ describe('making an account', () => {
   })
 
   it('first-register is closed, even while the table is empty', async () => {
-    await payload.db.pool.query('DELETE FROM accounts')
+    // What other tests left: no place in a company and no time booked by staff stays without its person.
+    await payload.db.pool.query('DELETE FROM company_members; UPDATE consultation_slots SET booked_by_staff_id = NULL; DELETE FROM accounts')
     const res = await api('POST', '/accounts/first-register', { ...signUpBody(newEmail()), kind: 'company', marketingConsent: false })
     expect(res.status).toBe(404)
     expect((await payload.db.pool.query('SELECT id FROM accounts')).rowCount).toBe(0)

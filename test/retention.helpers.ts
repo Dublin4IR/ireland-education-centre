@@ -80,8 +80,8 @@ export const clean = async (payload: Payload) => {
     DELETE FROM student_documents WHERE application_id IN (SELECT id FROM applications WHERE student_name = 'Retention Test');
     DELETE FROM application_events WHERE application_id IN (SELECT id FROM applications WHERE student_name = 'Retention Test');
     DELETE FROM applications WHERE student_name = 'Retention Test';
-    DELETE FROM accounts WHERE name = 'Retention Test' OR last_signin_at < now() - interval '1 year' OR (last_signin_at IS NULL AND created_at < now() - interval '1 year');
     DELETE FROM company_members WHERE company_id IN (SELECT id FROM companies WHERE name LIKE 'Retention %');
+    DELETE FROM accounts WHERE name = 'Retention Test' OR last_signin_at < now() - interval '1 year' OR (last_signin_at IS NULL AND created_at < now() - interval '1 year');
     DELETE FROM quote_requests WHERE company_name LIKE 'Retention %' OR created_at < now() - interval '2 months';
     DELETE FROM signups WHERE coalesce(confirmed_at, created_at) < now() - interval '2 months';
     DELETE FROM companies WHERE name LIKE 'Retention %' OR empty_since < now() - interval '2 months';

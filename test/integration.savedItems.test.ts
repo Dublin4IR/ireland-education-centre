@@ -2,7 +2,7 @@ import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { signedIn } from './accountItems.helpers'
 import { api, newAccount } from './accounts.helpers'
-import { op, publish, uid } from './facts.helpers'
+import { makeRow, op, publish, uid } from './facts.helpers'
 import { newStaff, payloadInstance } from './helpers'
 
 let payload: Payload
@@ -42,8 +42,9 @@ describe('saved items', () => {
 
   it('a deleted scholarship leaves no empty row', async () => {
     const s = await signedIn(payload)
-    const { id } = await publish(payload, 'scholarships')
-    await s.post('/saved-items/save', { scholarship: id })
+    // Only one that was never on the site can be deleted, and the button saves only what is there: a row by hand.
+    const { id } = await op(payload, 'create', 'scholarships', await makeRow(payload, 'scholarships'), { draft: true })
+    await q('INSERT INTO saved_items (account_id, scholarship_id) VALUES ($1, $2)', [s.id, id])
     await op(payload, 'delete', 'scholarships', {}, { id })
     expect(await q('SELECT id FROM saved_items WHERE account_id = $1', [s.id])).toEqual([])
   })

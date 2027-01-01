@@ -76,7 +76,7 @@ const invite = async (payload: PayloadRequest['payload'], tx: Db, company: strin
     INSERT INTO company_members (company_id, invite_email, member_role, invite_token_hash, invite_expires_at)
     VALUES (${company}, ${email}, ${role}, ${hashToken(inviteToken(payload, company, email, until))}, ${until.toISOString()})
     ON CONFLICT (company_id, invite_email) WHERE account_id IS NULL DO UPDATE SET member_role = excluded.member_role,
-      invite_token_hash = excluded.invite_token_hash, invite_expires_at = excluded.invite_expires_at, updated_at = now()
+      invite_token_hash = excluded.invite_token_hash, invite_expires_at = excluded.invite_expires_at, invite_failed_at = NULL, updated_at = now()
     RETURNING id`)
   return { member: rows[0].id }
 }
@@ -206,7 +206,7 @@ const resend = post('/resend', async (req, body) => {
     const until = new Date(Date.now() + INVITE_DAYS * 86_400_000)
     await tx.execute(sql`
       UPDATE company_members SET invite_token_hash = ${hashToken(inviteToken(req.payload, at[0].company_id, m.invite_email, until))}, invite_expires_at = ${until.toISOString()},
-        updated_at = now() WHERE id = ${member}`)
+        invite_failed_at = NULL, updated_at = now() WHERE id = ${member}`)
     return m.invite_email
   })
   return Response.json({ message: `${await send(req, member, email)} The old link no longer works.` })
@@ -330,7 +330,7 @@ const accept = post('/accept', async (req, body) => {
     // One statement, and only now certain: a link used twice at the same moment works once, and one that was withdrawn or
     // replaced meanwhile does not work.
     const { rows } = await tx.execute<{ company_id: string; member_role: Role }>(sql`
-      UPDATE company_members SET account_id = ${account}, invite_token_hash = NULL, invite_expires_at = NULL, invite_email = NULL, updated_at = now()
+      UPDATE company_members SET account_id = ${account}, invite_token_hash = NULL, invite_expires_at = NULL, invite_failed_at = NULL, invite_email = NULL, updated_at = now()
       WHERE invite_token_hash = ${hash} AND invite_expires_at > now() AND account_id IS NULL RETURNING company_id, member_role`)
     const [m] = rows
     if (!m) throw badLink()

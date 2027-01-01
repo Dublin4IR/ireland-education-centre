@@ -194,6 +194,18 @@ got an error. Now and then in a rush: try again. If it keeps coming, redeploy to
 for code that asks the database without `req` inside a save (that takes a second connection). A sign-in can wait twice, 50
 seconds. Emails promised in that time can be lost (`work after the answer failed`, or `an email was given up`): ask the person to try again.
 
+## The limit for one query
+
+On the live database one statement may run 15 seconds, also while it waits for a lock; then it ends with `canceling statement due to
+statement timeout`. It is a setting of the role `postgres`, not of our code, so a laptop and GitHub do not have it. It counts for
+migrations and the SQL editor too; the monthly copy switches it off for itself.
+
+- **To switch on:** `ALTER ROLE postgres SET statement_timeout = '15s';` New connections have it.
+- **To look:** `SELECT rolconfig FROM pg_roles WHERE rolname = 'postgres';` and, through the address the site uses, `SHOW statement_timeout;`
+  (without the setting: `2min`, Supabase's own).
+- **To undo:** `ALTER ROLE postgres RESET statement_timeout;` If honest queries get cut off, set a higher number instead.
+- **After a restore** into another project, set it again there.
+
 ## Error reports
 
 When a page, an API request or a scheduled job fails, the server sends one short report to the Sentry project `iec`. Nothing
@@ -401,6 +413,22 @@ What to know:
   firewall on `/api/media/file/` would stop that too: it is on all plans, counts per source and per region, and Pro bills it
   by use at a regional price (vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting). **That rule is NOT set up yet.**
 
+## What was on the site keeps its history
+
+An entry that was on the site cannot be deleted, not even by an Admin. "Unpublish" on its page takes it off at once, whatever waits in an
+unfinished draft, and that draft stays. "Unpublish" in a list goes back to the words that were on the site: an unfinished draft is then only
+under "Versions".
+
+- **To use its web address or step number again:** best, change the old entry instead of making a new one. Or free it: give the old entry
+  another address, "Publish changes", then "Unpublish". It is on the site under the other address for that moment. "Save Draft" does not free it.
+- **To erase something for good** (a person's name, somebody else's text), when the law asks for it. First in `/admin`: take it out of the
+  entry and press "Publish changes", then "Unpublish" if the entry must go too. Then by hand in SQL, with the id from the page's address. The
+  table is the kind in that address, with `_` for `-`, `_` before it and `_v` after it:
+  `DELETE FROM _guide_pages_v WHERE parent_id = '<id>' AND latest IS NOT TRUE;`
+  All older versions of this entry are gone then, and nothing brings them back. An entry that is off the site can after that also be deleted in
+  `/admin`, but not a course or an intake, and nothing that is still in use. The monthly copies still hold the text until they are deleted
+  ("Backups and the monthly copy").
+
 ## First data load
 
 For the **first** load only. Once the data is in, staff edit in `/admin`; do not use this again to change it. A partner or web address name that staff changed makes a **double** on a rerun, because rows are found by the name (partner by the web address made from its name, course by partner and title, offering by course, campus and intake).
@@ -513,6 +541,7 @@ the extra file of step 4, every row, index and access lock of our own tables cam
 6. **Check the migrations came along:** with `DATABASE_URL` set to the test project (type it without echo: `read -rs DATABASE_URL; export DATABASE_URL`, so it is
    not in your history; it needs the password), `npx payload migrate:status` must list
    every migration of `src/migrations` as run, and `npx payload migrate` must have nothing to do.
+   If this project is to become the live one, set the limit for one query again ("The limit for one query").
 7. **Check the site works** (doc 06 11.6): on your own machine, with `DATABASE_URL` set to the test project, any local
    `PAYLOAD_SECRET` and `SITE_URL=http://localhost:3105`, run `npm run build && npx next start -p 3105`, open `/courses`,
    `/universities` and a course page, and check the lists are not empty (unless they are empty on the live site too). Do not sign in as a student and do not run the

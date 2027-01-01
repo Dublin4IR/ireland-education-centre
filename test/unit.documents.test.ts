@@ -36,7 +36,7 @@ describe('the storage settings', () => {
   it('all four, or off', () => {
     expect(readSettings({})).toBeNull()
     for (const key of Object.keys(ALL)) expect(readSettings({ ...ALL, [key]: '' }), key).toBeNull()
-    expect(readSettings(ALL)).toMatchObject({ bucket: 'b', config: { region: 'eu-west-1', credentials: { accessKeyId: 'k', secretAccessKey: 's' }, requestChecksumCalculation: 'WHEN_REQUIRED' } })
+    expect(readSettings(ALL)).toMatchObject({ bucket: 'b', config: { region: 'eu-west-1', credentials: { accessKeyId: 'k', secretAccessKey: 's' }, requestChecksumCalculation: 'WHEN_REQUIRED', maxAttempts: 2, requestHandler: { connectionTimeout: 3_000, requestTimeout: 10_000, throwOnRequestTimeout: true } } })
     expect(readSettings(ALL)!.config).not.toHaveProperty('endpoint')
   })
   it('an endpoint other than this machine is refused, so papers cannot be sent to a store someone typed', () => {

@@ -231,7 +231,8 @@ describe('from the public site', () => {
       expect(await link()).toHaveLength(1)
       expect(await a11yProblems(await htmlOf(new Browser(), '/account/sign-up'))).toEqual([])
     } finally {
-      await payload.delete({ collection: 'pages', id: draft.id as string })
+      // By hand: Payload refuses, because it was on the site.
+      for (const text of ['DELETE FROM _pages_v WHERE parent_id = $1', 'DELETE FROM pages WHERE id = $1']) await payload.db.pool.query(text, [draft.id])
     }
   })
 
