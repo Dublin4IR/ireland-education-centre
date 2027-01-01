@@ -24,8 +24,8 @@ beforeAll(async () => {
     INSERT INTO _campuses_v (parent_id, version_partner_id, version_name, version__status, latest) SELECT id, partner_id, name, 'published', true FROM campuses;
     INSERT INTO courses (partner_id, title, slug, _status) SELECT p.id, 'checks', 'checks-' || g, 'published' FROM partners p, generate_series(1, 100) g;
     INSERT INTO _courses_v (parent_id, version_partner_id, version_title, version_slug, version__status, latest) SELECT id, partner_id, title, slug, 'published', true FROM courses;
-    INSERT INTO offerings (course_id, campus_id, intake_month, intake_year, _status) SELECT c.id, k.id, m, 2027, 'published' FROM courses c JOIN campuses k USING (partner_id), (VALUES (1), (9)) v(m);
-    INSERT INTO _offerings_v (parent_id, version_course_id, version_campus_id, version_intake_month, version_intake_year, version__status, latest) SELECT id, course_id, campus_id, intake_month, intake_year, 'published', true FROM offerings;`)
+    INSERT INTO offerings (course_id, campus_id, intake_month, intake_year, created_at, _status) SELECT c.id, k.id, m, 2027, now() - random() * interval '300 days', 'published' FROM courses c JOIN campuses k USING (partner_id), (VALUES (1), (9)) v(m);
+    INSERT INTO _offerings_v (parent_id, version_course_id, version_campus_id, version_intake_month, version_intake_year, version_created_at, version__status, latest) SELECT id, course_id, campus_id, intake_month, intake_year, created_at, 'published', true FROM offerings;`)
   editor = await staffBrowser(payload, 'editor')
   intake = (await publish(payload, 'offerings')) as typeof intake
 })
@@ -86,7 +86,8 @@ it('a choice list of 20 courses reads the names of their colleges in one go', as
 })
 
 // The list as an Editor opens it, among 8,000 intakes: the intakes, their courses twice (the title, then the college) and the colleges.
-// Measured on 1 Jan 2027: 20 rows and 1 row send the same statements, and the names read 43 pages.
+// Each intake has its own time, so the newest 20 belong to courses all over the table. Measured on 1 Jan 2027 with 40 sets of rows: 69 to
+// 97 pages. At most: 20 courses, each 2 pages of the index and 1 of the table, in two statements, and the colleges.
 it('a list of 20 intakes reads the names of their courses and colleges in three goes, the same as for one intake', async () => {
   const list = async (limit: number) => {
     let rows: { label: string }[] = []
@@ -99,7 +100,7 @@ it('a list of 20 intakes reads the names of their courses and colleges in three 
   const names = twenty.filter(({ text }) => /from "_(courses|partners)_v"/i.test(text) && !/_offerings_v/.test(text))
   expect(names.length).toBe(3)
   expect(twenty.length).toBe(one.length)
-  expect(await pages(names)).toBeLessThanOrEqual(60)
+  expect(await pages(names)).toBeLessThanOrEqual(125)
 })
 
 it('refusing to delete a picture in use, and letting an unused one go, reads at most 30 pages', async () => {
