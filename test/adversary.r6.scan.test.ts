@@ -49,7 +49,7 @@ beforeEach(async () => {
   bytes = (res) => void res.writeHead(206, { 'content-length': 5, 'content-range': `bytes 0-4/${PDF.length}` }).end('%PDF-')
   // The site's own settings, with the address of this storage.
   const here = new S3Client({ ...settings!.config, endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
-  vi.spyOn(s3(), 'send').mockImplementation(((command: never) => here.send(command)) as never)
+  vi.spyOn(s3(), 'send').mockImplementation(((...call: [never]) => here.send(...call)) as never)
 })
 afterEach(() => void (vi.restoreAllMocks(), vi.useRealTimers()))
 
@@ -92,9 +92,9 @@ it('a storage that takes 9 seconds for each answer: the job stops before its 300
   await waits(40)
   vi.useFakeTimers({ toFake: ['Date', 'performance'] })
   const from = Date.now()
-  const real = s3().send as unknown as (command: unknown) => Promise<unknown>
-  vi.mocked(s3()).send = (async (command: unknown) => {
-    const answer = await real(command)
+  const real = s3().send as unknown as (...call: unknown[]) => Promise<unknown>
+  vi.mocked(s3()).send = (async (...call: unknown[]) => {
+    const answer = await real(...call)
     vi.setSystemTime(Date.now() + 9_000)
     return answer
   }) as never

@@ -9,6 +9,8 @@ import { documentsOn, keyOf, MAX_BYTES, PREFIX, s3, settings, type FileKey } fro
 const BATCH = 100
 const LATE_MINUTES = 30 // doc 06 4.2: no tag after this long tells someone
 const NO_ANSWER_HOURS = 24 // no tag after this long: refused, so the student uploads it again
+const RUN_MS = 120_000 // after this no new file is started: the next run is due
+const ANSWER_MS = 20_000 // for everything about one file, also an answer that starts and never ends
 const ORPHAN_HOURS = 24 // doc 07 7.1: the browser uploads before the row exists
 
 type Pending = FileKey & { id: string; filesize: string; late: boolean; all_late: number; expired: boolean }
@@ -17,12 +19,12 @@ type Result = 'clean' | 'infected' | 'rejected' | null
 const isMissing = (err: unknown) => (err as { name?: string }).name === 'NoSuchKey' || (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404
 
 // What GuardDuty said, then, if clean, what the first bytes and the real size say. Null: no answer yet.
-const check = async (row: Pending): Promise<Result> => {
+const check = async (row: Pending, abortSignal: AbortSignal): Promise<Result> => {
   const Bucket = settings!.bucket
   const Key = keyOf(row)
   let tag: string | undefined
   try {
-    const { TagSet } = await s3().send(new GetObjectTaggingCommand({ Bucket, Key }))
+    const { TagSet } = await s3().send(new GetObjectTaggingCommand({ Bucket, Key }), { abortSignal })
     tag = TagSet?.find((t) => t.Key === 'GuardDutyMalwareScanStatus')?.Value
   } catch (err) {
     if (isMissing(err)) return 'rejected' // nothing arrived, or it is gone: the student uploads it again
@@ -30,7 +32,7 @@ const check = async (row: Pending): Promise<Result> => {
   }
   if (tag !== 'NO_THREATS_FOUND') return verdict(tag)
   // Only now may anyone read it. The browser said PDF and gave a size; the file itself decides (T1-28).
-  const object = await s3().send(new GetObjectCommand({ Bucket, Key, Range: 'bytes=0-4' }))
+  const object = await s3().send(new GetObjectCommand({ Bucket, Key, Range: 'bytes=0-4' }), { abortSignal })
   const start = Buffer.from((await object.Body?.transformToByteArray()) ?? [])
   return verdict(tag, { start, size: Number(object.ContentRange?.split('/')[1] ?? object.ContentLength), declared: Number(row.filesize) })
 }
@@ -54,18 +56,19 @@ export const checkScans = async (payload: Payload) => {
       created_at < now() - make_interval(hours => ${NO_ANSWER_HOURS}) AS expired
     FROM student_documents WHERE scan_status = 'pending' ORDER BY late, random() LIMIT ${BATCH}`)
   let late = rows[0]?.all_late ?? 0 // also those this run does not reach
+  const from = Date.now()
   for (const row of rows) {
+    if (Date.now() - from > RUN_MS) break
+    const limit = AbortSignal.timeout(ANSWER_MS)
     let result: Result
     try {
-      result = (await check(row)) ?? (row.expired ? 'rejected' : null)
+      result = (await check(row, limit)) ?? (row.expired ? 'rejected' : null)
       // A file that failed is removed at once; the row stays, so the student sees "please upload again".
-      if (result && result !== 'clean') await s3().send(new DeleteObjectCommand({ Bucket: settings!.bucket, Key: keyOf(row) }))
+      if (result && result !== 'clean') await s3().send(new DeleteObjectCommand({ Bucket: settings!.bucket, Key: keyOf(row) }), { abortSignal: limit })
     } catch (err) {
-      const { name, code = '' } = err as Error & { code?: string }
-      failed.push(name) // not "no answer": it stays pending at any age, and the next run tries again
+      failed.push((err as Error).name) // not "no answer": it stays pending at any age, and the next run tries again
       // Each of the 100 files would wait as long. The order is by chance, so no single file holds up the rest.
-      // The AWS client calls a cut connection a timeout too: that one is quick, so the next file is tried.
-      if (name === 'TimeoutError' && !['ECONNRESET', 'EPIPE'].includes(code)) break
+      if (limit.aborted) break
       continue
     }
     if (!result) continue
@@ -99,7 +102,7 @@ export const removeOrphans = async (payload: Payload) => {
   let removed = 0
   let ContinuationToken: string | undefined
   do {
-    const page = await s3().send(new ListObjectsV2Command({ Bucket, Prefix: `${PREFIX}/`, ContinuationToken }))
+    const page = await s3().send(new ListObjectsV2Command({ Bucket, Prefix: `${PREFIX}/`, ContinuationToken }), { abortSignal: AbortSignal.timeout(ANSWER_MS) })
     const old = (page.Contents ?? []).filter((o) => o.Key && o.LastModified && o.LastModified.getTime() < before).map((o) => o.Key!)
     if (old.length) {
       const names = old.map((k) => k.split('/').at(-1)!)

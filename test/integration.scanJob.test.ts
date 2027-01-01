@@ -87,7 +87,7 @@ it('a storage that never answers: the job gives up after one file, not after eac
   const ran = await Promise.race([run(), late])
   expect(ran, 'still running after 25 seconds').not.toBeNull()
   expect(performance.now() - from).toBeGreaterThan(15_000)
-  expect(ran).toMatchObject({ failed: true, message: '1 could not be checked or deleted in storage (TimeoutError)' })
+  expect(ran).toMatchObject({ failed: true, message: '1 could not be checked or deleted in storage (AbortError)' })
   expect([ran!.tagsRead.length, new Set(ran!.tagsRead).size]).toEqual([2, 1])
   saysNothingOf(ran!.written, made)
   for (const f of made) expect(await state(f)).toEqual(['pending', 'kept'])
