@@ -13,7 +13,9 @@ import { ErrorView } from '../src/site/ErrorView'
 import { a11yProblems } from './a11y'
 import { payloadInstance } from './helpers'
 import { document, html, LegalPage, NotFound, PillarPage, routes, seed, seedMore, whole, withSettings, type Seed } from './public.helpers'
+import { cost, watch } from './route.helpers'
 import { text } from '../src/site/text'
+import { forgetSeenVersion } from '../src/site/versioned'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }))
@@ -56,32 +58,56 @@ it('the not found and error pages pass', async () => {
   for (const view of [<NotFound key="n" />, <ErrorView key="e" retry={() => undefined} />]) expect(await a11yProblems(await whole(view))).toEqual([])
 })
 
-// The pages Next uses when nothing else can be drawn are whole documents that read no data (the database may be down),
-// and "Try again" must call Next's `retry` (it asks the server again), not `reset` (it only redraws the failed page).
-it('the not found and error documents are whole, pass, and read no data', async () => {
+// The pages Next uses when nothing else can be drawn are whole documents that stand without the database, and "Try again" must call Next's `retry` (it asks the server again), not `reset` (it only redraws the failed page).
+it('the not found and error documents are whole and pass', async () => {
   const error = new Error('x')
-  for (const el of [<GlobalNotFound key="n" />, <GlobalError key="e" error={error} retry={() => undefined} />]) {
+  for (const el of [await GlobalNotFound(), <GlobalError key="e" error={error} retry={() => undefined} />]) {
     const page = '<!DOCTYPE html>' + html(el)
     expect(page).toContain('<html lang="en">')
     expect(await a11yProblems(page)).toEqual([])
   }
-  for (const f of ['global-not-found', 'global-error']) expect(readFileSync(`src/app/${f}.tsx`, 'utf8')).not.toMatch(/payload|site\/data|getPayload/)
+  expect(readFileSync('src/app/global-error.tsx', 'utf8')).not.toMatch(/payload|site\/data|getPayload/)
   const retry = vi.fn()
   const el = SiteError({ error, retry }) as { props: { retry: unknown } }
   expect(el.props.retry).toBe(retry)
 })
 
 // L1-02: the menu is on every page. On an unknown address it holds every link that needs no data.
-it('the menu on an unknown address has every fixed link of the site menu', () => {
-  const page = html(<GlobalNotFound />)
+it('the menu on an unknown address has every fixed link of the site menu', async () => {
+  const page = html(await GlobalNotFound())
   for (const href of ['/courses', '/universities', '/scholarships', '/essentials', '/visa', '/guide', '/calculator', '/search']) expect(page, href).toContain(`href="${href}"`)
   expect(page).toContain('href="/"')
   expect(page).toContain(`aria-label="${text.menuLabel}"`)
 })
 
-// W10: this page reads nothing, so it cannot know who is signed in. /account sends everybody to the right place.
-it('the menu on an unknown address says "Your account", not "Sign in"', () => {
-  const page = html(<GlobalNotFound />)
+// Row 38: the pillars, the legal pages and the company details, as on every other page.
+it('an unknown address has the pillars and the footer; with no database, or a slow one, the page stands without them', async () => {
+  const footer = ['Test Company, Test Limited. Company number: 000000. Registered office: 1 Test Street, Testville', `href="/pages/${more.legal}"`, '<a href="/pillars/4">Corporate</a>']
+  const full = html(await GlobalNotFound())
+  for (const part of footer) expect(full).toContain(part)
+  for (const how of ['down', 'slow']) {
+    forgetSeenVersion()
+    const spy = vi.spyOn(payload.db.drizzle, 'execute').mockImplementation((() => (how === 'down' ? Promise.reject(new Error('connection refused')) : new Promise(() => undefined))) as never)
+    const from = performance.now()
+    const page = html(await GlobalNotFound())
+    spy.mockRestore()
+    expect(performance.now() - from, how).toBeLessThan(1500)
+    expect(page).toContain(text.notFound.title)
+    expect(page).toContain('href="/courses"')
+    expect(page).not.toContain('<footer>')
+    expect(await a11yProblems('<!DOCTYPE html>' + page)).toEqual([])
+  }
+})
+it('an unknown address asks the database for little: robots ask for thousands', async () => {
+  const { queries } = await watch(payload, GlobalNotFound)
+  const got = await cost(payload, queries) // here without the cache, which leaves one query, of the version number
+  expect(got.pages, JSON.stringify(got)).toBeLessThanOrEqual(40)
+  expect(queries.length).toBeLessThanOrEqual(12)
+})
+
+// W10: this page does not ask who is signed in. /account sends everybody to the right place.
+it('the menu on an unknown address says "Your account", not "Sign in"', async () => {
+  const page = html(await GlobalNotFound())
   expect(page).toContain(`<a href="/account">${text.yourAccount}</a>`)
   expect(page).not.toContain(text.signIn)
 })

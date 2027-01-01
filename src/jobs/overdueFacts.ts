@@ -18,7 +18,10 @@ export const overdueFacts = async (payload: Payload): Promise<{ facts: Fact[]; t
       where: {
         _status: { equals: 'published' },
         reviewDue: { less_than: new Date().toISOString() },
+        // Nobody has to check a fact of a college or a course that is archived. No college at all is fine (a scholarship).
         ...(has('archivedAt') ? { archivedAt: { exists: false } } : {}),
+        ...(has('partner') ? { 'partner.archivedAt': { exists: false } } : {}),
+        ...(has('course') ? { 'course.archivedAt': { exists: false }, 'course.partner.archivedAt': { exists: false } } : {}),
       },
       sort: 'reviewDue',
       limit: MOST,

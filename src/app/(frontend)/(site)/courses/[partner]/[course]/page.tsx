@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, permanentRedirect } from 'next/navigation'
 import { takesApplications } from '../../../../../../collections/Applications'
-import { getCourse } from '../../../../../../site/data'
+import { getCourse, moved } from '../../../../../../site/data'
 import { isSlug } from '../../../../../../site/rules'
 import { CourseView } from '../../../../../../site/views'
 
@@ -16,6 +16,11 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function Page(props: Props) {
   const course = await load(props)
-  if (!course) notFound()
+  if (!course) {
+    const { partner, course: slug } = await props.params
+    const now = isSlug(partner) && isSlug(slug) ? await moved(partner, slug) : null
+    if (now) permanentRedirect(now)
+    notFound()
+  }
   return <CourseView course={course} apply={course.offerings.some((o) => takesApplications(o))} />
 }

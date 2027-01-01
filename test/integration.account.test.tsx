@@ -186,7 +186,7 @@ describe('from the public site', () => {
 
   it('with the portal switched off, no public page has a link to the account pages', async () => {
     const s = await seed(payload)
-    const pages = async () => [...(await Promise.all(routes(s).map(([, Page, props]) => document(Page, props)))), renderToStaticMarkup(GlobalNotFound())].join('')
+    const pages = async () => [...(await Promise.all(routes(s).map(([, Page, props]) => document(Page, props)))), renderToStaticMarkup(await GlobalNotFound())].join('')
     const restore = await withSettings(payload) // the pillar pages need them
     try {
       expect(await pages()).toContain('href="/account')

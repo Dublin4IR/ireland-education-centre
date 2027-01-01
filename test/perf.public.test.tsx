@@ -58,7 +58,8 @@ const SEED = `
     SELECT c.id, ca.id, m, 2027, 'published' FROM courses c JOIN campuses ca ON ca.partner_id = c.partner_id, (VALUES (1), (9)) v(m) WHERE c.slug LIKE 'perf-%';
   INSERT INTO short_links (slug, target_url, kind, course_id) VALUES ('perf-link', 'https://x.test.invalid', 'partner_course', '${COURSE}');
   INSERT INTO short_links (slug, target_url, kind) SELECT 'perf-s-' || g, 'https://x.test.invalid', 'essentials' FROM generate_series(1, 3000) g;
-  ANALYZE partners; ANALYZE campuses; ANALYZE courses; ANALYZE offerings; ANALYZE short_links;`
+  INSERT INTO essentials (provider, category, _status) SELECT 'Swisscare ' || g, 'insurance', 'published' FROM generate_series(1, 100) g;
+  ANALYZE essentials; ANALYZE partners; ANALYZE campuses; ANALYZE courses; ANALYZE offerings; ANALYZE short_links;`
 
 // `uses`: index names the plans must show (each group: at least one of them). Without this a lost index can hide inside
 // a generous page budget on a small table.
@@ -120,6 +121,10 @@ it('the campus filter finds all 250 master courses of the university with 2,000 
 it('search by a rare word uses the full-text index and stays within budget', async () => {
   const { plans } = await measure('search rare', async () => (await search(payload, 'paramedic')).hits, { pages: 1200, ms: 150 })
   expect(plans.join(' ')).toContain('courses_search_gin')
+})
+// D-322: there is no index for the providers, because the list is short. 100 of them, ten times what is planned.
+it('search by the name of a Student Essentials provider stays within budget', async () => {
+  await measure('search provider', async () => (await search(payload, 'swisscare')).hits, { pages: 200, ms: 50 })
 })
 // Level, college and city join at the time of the question: every course of a level or a college is looked at.
 it.each(['perf masters', "bachelor's", 'perf university', 'it course', 'sub cou per uni mas dip sho bac pau xyz perf'])('search by the words of a level or a college stays within budget: %s', async (q) => {

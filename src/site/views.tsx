@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { CompanyLine } from './CompanyLine'
 import { CostCalculator } from './CostCalculator'
 import type { CampusRow, CostRow, CourseDoc, EssentialRow, GuideRow, Listing, Meta, PageDoc, PartnerCard, Pillar, ScholarshipRow, Settings, VisaStepRow } from './data'
 import { Fact } from './Fact'
@@ -12,9 +13,16 @@ import { text } from './text'
 
 export const pillarPath = (pillar: string) => `/pillars/${pillar}`
 
+export const PillarItems = ({ pillars }: { pillars: Pillar[] }) =>
+  pillars.map((p) => (
+    <li key={p.pillar}>
+      <a href={pillarPath(p.pillar)}>{p.brandName}</a>
+      {p.pillar === '2' || p.pillar === '3' ? <> ({text.comingSoon})</> : null}
+    </li>
+  ))
+
 // `person`: the menu's entries for somebody who is signed in, in place of "Sign in".
 export function Shell({ settings, footerPages, person, children }: { settings: Settings; footerPages: { title: string; slug: string }[]; person?: ReactNode; children: ReactNode }) {
-  const { companyName, legalForm, companyNumber, registeredOffice } = settings
   return (
     <>
       <a href="#main">{text.skip}</a>
@@ -24,12 +32,7 @@ export function Shell({ settings, footerPages, person, children }: { settings: S
         </p>
         <nav aria-label={text.menuLabel}>
           <ul>
-            {settings.pillars.map((p) => (
-              <li key={p.pillar}>
-                <a href={pillarPath(p.pillar)}>{p.brandName}</a>
-                {p.pillar === '2' || p.pillar === '3' ? <> ({text.comingSoon})</> : null}
-              </li>
-            ))}
+            <PillarItems pillars={settings.pillars} />
             <li>
               <a href="/search">{text.nav.search}</a>
             </li>
@@ -49,25 +52,25 @@ export function Shell({ settings, footerPages, person, children }: { settings: S
         </nav>
       </header>
       <main id="main">{children}</main>
-      <footer>
-        <nav aria-label={text.footerLabel}>
-          <ul>
-            {footerPages.map((p) => (
-              <li key={p.slug}>
-                <a href={`/pages/${p.slug}`}>{p.title}</a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <p>
-          {[companyName, legalForm].filter(Boolean).join(', ')}
-          {companyNumber ? `. ${text.company.number}: ${companyNumber}` : ''}
-          {registeredOffice ? `. ${text.company.registered}: ${registeredOffice}` : ''}
-        </p>
-      </footer>
+      <Footer settings={settings} pages={footerPages} />
     </>
   )
 }
+
+export const Footer = ({ settings, pages }: { settings: Settings; pages: { title: string; slug: string }[] }) => (
+  <footer>
+    <nav aria-label={text.footerLabel}>
+      <ul>
+        {pages.map((p) => (
+          <li key={p.slug}>
+            <a href={`/pages/${p.slug}`}>{p.title}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+    <CompanyLine {...settings} />
+  </footer>
+)
 
 // Behind one switch (portal.ts). `course`: its id, so that Save and Apply open with that course.
 const Buttons = ({ course, apply, children }: { course?: string; apply?: boolean; children?: ReactNode }) =>
@@ -133,7 +136,7 @@ export const QuickLinks = () => (
   </ul>
 )
 
-export function PillarView({ pillar }: { pillar: Pillar }) {
+export function PillarView({ pillar, topics = [] }: { pillar: Pillar; topics?: string[] }) {
   const soon = pillar.pillar === '2' || pillar.pillar === '3'
   return (
     <>
@@ -141,6 +144,16 @@ export function PillarView({ pillar }: { pillar: Pillar }) {
       <p>{text.pillar[pillar.pillar]}</p>
       {soon ? <p>{text.comingSoon}</p> : null}
       {pillar.pillar === '1' ? <QuickLinks /> : null}
+      {pillar.pillar === '4' && topics.length ? (
+        <>
+          <h2>{text.pillarTopics}</h2>
+          <ul>
+            {topics.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       {pillar.pillar === '4' ? (
         <p>
           <a href="/corporate/quote">{text.pillarQuote}</a>
@@ -338,6 +351,8 @@ export function PartnerView({ partner, campuses, filter, listing, now }: { partn
   )
 }
 
+// research/00-verification-log.md, V-21. Three months and not six: the first of the two lists is due to close.
+const VISA_LISTS: Meta = { sourceUrl: 'https://www.qqi.ie/check-eligible-courses-for-study-visas', checkedOn: '2026-12-01', reviewDue: '2027-03-01' }
 // `apply`: an intake takes applications today. The page decides it, because the course comes from the cache.
 export function CourseView({ course, apply, now }: { course: CourseDoc; apply: boolean; now?: Date }) {
   const official = safeHref(course.officialUrl)
@@ -353,7 +368,13 @@ export function CourseView({ course, apply, now }: { course: CourseDoc; apply: b
         {course.partner.name}: <Fact meta={course.partner} now={now} />
       </p>
       <p>{text.courses.visa[course.visaStatus ?? ''] ?? text.courses.visaUnknown}</p>
-      {course.visaListName ? <p>{course.visaListName}</p> : null}
+      {course.visaListName ? <p>{`${text.courses.visaListName}: ${course.visaListName}`}</p> : null}
+      <p>
+        {text.courses.visaLists} <Fact meta={VISA_LISTS} now={now} />
+      </p>
+      <p>
+        <a href="/visa">{text.guide.visaLink}</a>
+      </p>
       {official ? (
         <p>
           <a href={course.go ? `/go/${course.go}?from=/courses/${course.partner.slug}/${course.slug}` : official} rel="noopener noreferrer">
@@ -546,7 +567,16 @@ export function CalculatorView({ figures }: { figures: CostRow[] }) {
     <>
       <h1>{text.calculator.title}</h1>
       <p>{text.calculator.intro}</p>
-      {figures.length ? <CostCalculator figures={figures} /> : <p>{text.calculator.none}</p>}
+      {figures.length ? (
+        <>
+          <noscript>
+            <p>{text.calculator.noScript}</p>
+          </noscript>
+          <CostCalculator figures={figures} />
+        </>
+      ) : (
+        <p>{text.calculator.none}</p>
+      )}
       <noscript>
         <p>{text.calculator.estimate}</p>
       </noscript>
@@ -566,10 +596,10 @@ export function LegalView({ page }: { page: PageDoc }) {
   )
 }
 
-export type Hit = { kind: string; title: string; href: string }
-// `closest`: nothing has all the words, and these have the most of them.
-export type Found = { hits: Hit[]; closest: boolean }
-export function SearchView({ q, hits, closest, message }: { q: string; hits: Hit[]; closest?: boolean; message?: string }) {
+export type Hit = { kind: string; title: string; href: string; category?: string } // the category of a Student Essentials provider
+// `closest`: nothing has all the words, and these have the most of them. `more`: there are more than these.
+export type Found = { hits: Hit[]; closest: boolean; more: boolean }
+export function SearchView({ q, hits, closest, more, message }: { q: string; hits: Hit[]; closest?: boolean; more?: boolean; message?: string }) {
   return (
     <>
       <h1>{text.search.title}</h1>
@@ -581,12 +611,14 @@ export function SearchView({ q, hits, closest, message }: { q: string; hits: Hit
       </form>
       {message ? <p>{message}</p> : null}
       {closest ? <p>{text.search.closest}</p> : null}
+      {more ? <p>{text.search.more}</p> : null}
       {q && !message ? (
         hits.length ? (
           <ul>
-            {hits.map((h) => (
-              <li key={h.href}>
-                <a href={h.href}>{h.title}</a> ({text.search.kinds[h.kind]})
+            {hits.map((h, i) => (
+              <li key={i} /* two hits can lead to one place */>
+                <a href={h.href}>{h.title}</a> ({text.search.kinds[h.kind]}
+                {h.category ? `: ${text.essentials.categories[h.category]}` : null})
               </li>
             ))}
           </ul>

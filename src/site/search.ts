@@ -16,6 +16,9 @@ import type { Found, Hit } from './views'
 // from 3 letters on as the beginning of a word ("biotech"). A course also has the words of its level, its college and the
 // cities of that college's campuses. They join here and not in the stored column, which can only hold its own row. The
 // index still finds the courses by their own words.
+//
+// A provider of Student Essentials comes only when it has every word and one of them is in its name ("three sim", never
+// "sim" alone), and stands under everything else: it must not take the place of a course (D-322).
 type SQL = ReturnType<typeof sql>
 const LIMIT = 30
 // Every row here is a course or a college in Ireland for students: these words count only when nothing else is typed.
@@ -43,7 +46,7 @@ export const search = async (payload: Payload, q: string): Promise<Found> => {
   const typed = [...new Set(q.normalize('NFC').toLowerCase()
     .replace(/\b(\p{L})\.(?=\p{L})|\b(post|under)[ -]+(?=grad)/gu, '$1$2') // "b.sc" and "post-graduate" are one word
     .match(/[\p{L}\p{N}]+/gu) ?? [])]
-  if (!typed.length) return { hits: [], closest: false }
+  if (!typed.length) return { hits: [], closest: false, more: false }
   // For the index: the courses with any of the words, or with a word that begins with the same 3 letters.
   const anyOf = (list: string[], letters?: number) => sql`(to_tsquery('english', ${list.join(' | ')}) || to_tsquery('simple', ${list.map((word) => `${[...word].slice(0, letters).join('')}:*`).join(' | ')}))`
   const colleges = sql`colleges AS MATERIALIZED (
@@ -63,7 +66,7 @@ export const search = async (payload: Payload, q: string): Promise<Found> => {
   const real = near.flatMap((n) => n.word ?? [])
   const telling = real.filter((word) => !EVERYWHERE.test(word))
   const words = (telling.length ? telling : real).slice(0, MAX_WORDS)
-  if (!words.length) return { hits: [], closest: false }
+  if (!words.length) return { hits: [], closest: false, more: false }
   const best = anyOf(words)
   const oneOf = (column: SQL, found: (string | null)[]) => (found.some(Boolean) ? sql` OR ${column} IN (${sql.join(found.filter(Boolean).map((v) => sql`${v}`), sql`, `)})` : sql``)
   const candidates = words.includes('it') ? sql`true` /* a stored column leaves this word out */ : sql`(c.search @@ ${anyOf(words, 3)}${oneOf(sql`c.partner_id`, near.map((n) => n.college))}${oneOf(sql`c.level`, near.map((n) => n.level))})`
@@ -85,19 +88,25 @@ export const search = async (payload: Payload, q: string): Promise<Found> => {
       UNION ALL
       SELECT 'guide-pages', g.id::text, ts_rank(g.search, ${best}), ${has(sql`g.search`, sql`t.plain`)} FROM guide_pages g, LATERAL (SELECT ${plain(sql`g.title`)} AS plain OFFSET 0) t WHERE g._status = 'published'
       UNION ALL
+      SELECT 'essentials', e.id::text, 0, ${has(sql`t.all_words`, sql`t.plain`)} FROM essentials e JOIN (VALUES ${values(Object.entries(essentials.categories))}) v (category, label) ON v.category = e.category::text,
+        LATERAL (SELECT to_tsvector('english', e.provider) AS name, ${plain(sql`e.provider`)} AS plain_name, to_tsvector('english', e.provider || ' ' || v.label) AS all_words, ${plain(sql`e.provider || ' ' || v.label`)} AS plain OFFSET 0) t
+        WHERE e._status = 'published' AND ${has(sql`t.name`, sql`t.plain_name`)} > 0 AND ${has(sql`t.all_words`, sql`t.plain`)} = ${words.length}
+      UNION ALL
       SELECT 'pages', p.href, ts_rank(p.search, ${best}), ${has(sql`p.search`, sql`p.plain`)} FROM (SELECT href, to_tsvector('english', title || ' ' || more) AS search, ${plain(sql`title || ' ' || more`)} AS plain FROM (VALUES ${values(PAGES)}) v (href, title, more) OFFSET 0) p
-    ) r WHERE has > 0 ORDER BY has DESC, rank DESC, id LIMIT ${LIMIT}`)
-  const rows = found.filter((r) => r.has === found[0].has)
+    ) r WHERE has > 0 ORDER BY has DESC, kind = 'essentials', rank DESC, id LIMIT ${LIMIT + 1}`) // one more than is shown, to know that there is more
+  const equal = found.filter((r) => r.has === found[0].has)
+  const rows = equal.slice(0, LIMIT)
   const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id)
-  const read = async <T>(collection: 'partners' | 'courses' | 'scholarships' | 'guide-pages', select: Record<string, true>): Promise<T[]> => {
+  const read = async <T>(collection: 'partners' | 'courses' | 'scholarships' | 'guide-pages' | 'essentials', select: Record<string, true>): Promise<T[]> => {
     const found = ids(collection)
     return found.length ? ((await payload.find({ collection, where: { id: { in: found } }, select, limit: LIMIT, depth: 0, overrideAccess: false })).docs as T[]) : []
   }
-  const [partners, courses, scholarships, guides] = await Promise.all([
+  const [partners, courses, scholarships, guides, providers] = await Promise.all([
     read<{ id: string; name: string; slug: string }>('partners', { name: true, slug: true }),
     read<{ id: string; title: string; slug: string; partner: string }>('courses', { title: true, slug: true, partner: true }),
     read<{ id: string; title: string }>('scholarships', { title: true }),
     read<{ id: string; title: string; slug: string }>('guide-pages', { title: true, slug: true }),
+    read<{ id: string; provider: string; category: string }>('essentials', { provider: true, category: true }),
   ])
   const owners = courses.length
     ? (await payload.find({ collection: 'partners', where: { id: { in: [...new Set(courses.map((c) => c.partner))] } }, select: { slug: true }, limit: LIMIT, depth: 0, overrideAccess: false })).docs
@@ -106,11 +115,12 @@ export const search = async (payload: Payload, q: string): Promise<Found> => {
   const hits = new Map<string, Hit>()
   for (const p of partners) hits.set(p.id, { kind: 'partners', title: p.name, href: `/universities/${p.slug}` })
   for (const c of courses) if (slugOf.has(c.partner)) hits.set(c.id, { kind: 'courses', title: c.title, href: `/courses/${slugOf.get(c.partner)}/${c.slug}` })
-  for (const s of scholarships) hits.set(s.id, { kind: 'scholarships', title: s.title, href: '/scholarships' })
+  for (const s of scholarships) hits.set(s.id, { kind: 'scholarships', title: s.title, href: `/scholarships#${s.id}` })
   for (const g of guides) hits.set(g.id, { kind: 'guide-pages', title: g.title, href: `/guide#${g.slug}` })
+  for (const e of providers) hits.set(e.id, { kind: 'essentials', title: e.provider, href: `/essentials#e-${e.category}`, category: e.category })
   for (const [href, title] of PAGES) hits.set(href, { kind: 'pages', title, href })
   const shown = rows.flatMap((r) => hits.get(r.id) ?? []) // the SQL's order: best match first
-  return { hits: shown, closest: shown.length > 0 && rows[0].has < words.length }
+  return { hits: shown, closest: shown.length > 0 && rows[0].has < words.length, more: equal.length > LIMIT }
 }
 
 // One allowance for the endpoint and the page.
