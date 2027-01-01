@@ -30,6 +30,14 @@ curl -s -X POST $SITE_URL/api/accounts/sign-up -H 'content-type: application/jso
 Every answer must have `"name":"ValidationError"` and a `data.errors` list with a message for each field. An answer with
 only `"The following fields are invalid: ..."` means two copies: forms no longer show which field is wrong.
 
+Two more that no test can see:
+
+- **Back in `/admin`** (`src/components/BackAgain.tsx` stands on the order in which Next and our code hear of it): type in an entry,
+  press Back, "Stay on this page": the text is still there. Back again, "Leave anyway": the list opens. Once each in Chrome, Firefox and Safari.
+- **A logo on Vercel** (`src/collections/Media.ts` compares the whole address): with one published college that has a logo and a
+  permission date, `curl -s -o /dev/null -w '%{http_code}\n' $SITE_URL/api/media/file/<file name>` (a GET, not `-I`). A 404 means
+  that the right address is refused. Repair that before any logo goes on the site.
+
 The staff forms lean on how Payload fills a form (`src/components/OpenedVersion.tsx`, `KeepUnsaved.tsx`), which only a browser
 shows. Open one college in two windows and type a name in the first; save another website in the second, then save in the
 first. It must say "This was changed by someone else since you opened it" and keep the name, and its button must stay usable.
