@@ -82,13 +82,13 @@ describe('the counts view', () => {
       const html = await render(CountsView as never, user)
       if (sees(user as Person, COUNTS)) {
         expect(html).toContain('Quote requests by status')
-        expect(html).toContain('new: 7')
-        expect(html).toContain('partner_course: 12 (4 in the last 30 days)')
-        for (const words of ['Students: 41', 'Company people: 2', 'sent: 9', 'offer received: 0']) expect(html).toContain(words)
+        expect(html).toContain('New: 7')
+        expect(html).toContain('Partner course: 12 (4 in the last 30 days)')
+        for (const words of ['Students: 41', 'Company people: 2', 'Sent: 9', 'Offer received: 0', 'Pillar 5: ']) expect(html).toContain(words)
         expect(html).not.toContain('You do not have access')
       } else {
         expect(html).toContain('You do not have access to this page.')
-        expect(html).not.toMatch(/Students: 41|sent: 9|new: 7|Quote requests by status|List 5|Clicks on short links|partner_course: 12/)
+        expect(html).not.toMatch(/Students: 41|sent: 9|new: 7|Quote requests by status|Pillar 5|Clicks on short links|partner.course: 12/i)
       }
     })
     it(`${name}: ${has(user as Person, COUNTS) ? 'is shown the menu link' : 'is not shown the menu link'}`, () => {

@@ -2,6 +2,7 @@ import type { AdminViewServerProps } from 'payload'
 import { Gutter } from '@payloadcms/ui'
 import { DefaultTemplate } from '@payloadcms/next/templates'
 import { hasRole } from '../access'
+import { readable } from '../facts/words'
 import { leadCounts } from '../leads/data'
 import { canSeeCounts, COUNT_ROLES } from '../leads/rules'
 import { askLogin } from '../staff/askLogin'
@@ -25,7 +26,7 @@ export async function CountsView(props: AdminViewServerProps) {
             <ul>
               {Object.entries(counts.quotesByStatus).map(([status, n]) => (
                 <li key={status}>
-                  {status}: {n}
+                  {readable(status)}: {n}
                 </li>
               ))}
             </ul>
@@ -33,7 +34,7 @@ export async function CountsView(props: AdminViewServerProps) {
             <ul>
               {Object.entries(counts.signupsByPillar).map(([pillar, { total, confirmed }]) => (
                 <li key={pillar}>
-                  List {pillar}: {total} ({confirmed} confirmed)
+                  Pillar {pillar}: {total} ({confirmed} confirmed)
                 </li>
               ))}
             </ul>
@@ -41,7 +42,7 @@ export async function CountsView(props: AdminViewServerProps) {
             <ul>
               {Object.entries(counts.clicksByKind).map(([kind, { total, last30Days }]) => (
                 <li key={kind}>
-                  {kind}: {total} ({last30Days} in the last 30 days)
+                  {readable(kind)}: {total} ({last30Days} in the last 30 days)
                 </li>
               ))}
             </ul>
@@ -54,7 +55,7 @@ export async function CountsView(props: AdminViewServerProps) {
             <ul>
               {Object.entries(counts.applicationsByStatus).map(([status, n]) => (
                 <li key={status}>
-                  {status.replaceAll('_', ' ')}: {n}
+                  {readable(status)}: {n}
                 </li>
               ))}
             </ul>
