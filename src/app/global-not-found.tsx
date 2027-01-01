@@ -29,7 +29,8 @@ export default function GlobalNotFound() {
                     <a href={PORTAL.book}>{text.bookConsultation}</a>
                   </li>
                   <li>
-                    <a href={PORTAL.signIn}>{text.signIn}</a>
+                    {/* Nothing here knows who is signed in: /account sends each person to the right place. */}
+                    <a href="/account">{text.yourAccount}</a>
                   </li>
                 </>
               ) : null}

@@ -31,7 +31,8 @@ export default async function CompanyHome({ searchParams }: { searchParams: Quer
           {news}
         </p>
       ) : null}
-      {companies.length ? null : <p>{t.home.none}</p>}
+      {/* Right after leaving the only company, `news` says it: no word of a new invite beside that. */}
+      {companies.length || news ? null : <p>{t.home.none}</p>}
       {companies.map((c, i) => (
         <section key={c.company} aria-labelledby={`company-${i}`}>
           <h2 id={`company-${i}`} style={{ overflowWrap: 'anywhere' }}>

@@ -79,6 +79,13 @@ it('the menu on an unknown address has every fixed link of the site menu', () =>
   expect(page).toContain(`aria-label="${text.menuLabel}"`)
 })
 
+// W10: this page reads nothing, so it cannot know who is signed in. /account sends everybody to the right place.
+it('the menu on an unknown address says "Your account", not "Sign in"', () => {
+  const page = html(<GlobalNotFound />)
+  expect(page).toContain(`<a href="/account">${text.yourAccount}</a>`)
+  expect(page).not.toContain(text.signIn)
+})
+
 // The lead pages (quote, notify-me) sit inside the site layout. Every link from a pillar page to them must open a real
 // page with the menu and footer, one main and one h1, and pass the accessibility check.
 it('every link from a pillar page to a lead page opens a whole page inside the site layout', async () => {
