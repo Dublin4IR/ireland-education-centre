@@ -200,6 +200,8 @@ it('a wrong address costs a handful of pages however long the history is, and an
     await copies(payload, table, id, 20_000, { version_slug: `'many-' || n` })
     await payload.db.pool.query(`VACUUM (FULL, ANALYZE) ${table}`)
   }
+  // Rows that other tests made and deleted in this database count as pages too: without this the same lookup read 16 to 58.
+  for (const table of ['partners', 'courses']) await payload.db.pool.query(`VACUUM (FULL, ANALYZE) ${table}`)
   const pages = async (...address: [string, string?]) => {
     const { result, queries } = await watch(payload, () => moved(...address))
     const got = await cost(payload, queries)
