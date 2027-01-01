@@ -17,13 +17,14 @@ const RoleOptions = () => (
   </>
 )
 
-// Above the people: the one answer of this page. Not in the form: after a removal the row is gone with it.
+// Above the people: the one answer of this page. Not in the form: after a removal the row is gone with it. It stays in view, because the
+// form or the row that was used can be far below.
 const Tell = createContext<(message: string) => void>(() => undefined)
 export const Told = ({ children }: { children: ReactNode }) => {
   const [message, setMessage] = useState('')
   return (
     <>
-      <p role="status">{message}</p>
+      <p role="status" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'Canvas', color: 'CanvasText' }}>{message}</p>
       <Tell value={setMessage}>{children}</Tell>
     </>
   )
