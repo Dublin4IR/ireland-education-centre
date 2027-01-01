@@ -57,7 +57,7 @@ const list =
 // panel, never in this repo.
 export const SiteSettings: GlobalConfig = {
   slug: 'site-settings',
-  versions: true,
+  versions: { max: 0 }, // every version stays, as for the facts: the company details are on the site
   custom: { totp: { disableAccessWrapper: { read: true } } }, // the public site shows these (G13)
   access: {
     read: () => true, // everything but the status list, see its own rule below

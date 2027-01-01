@@ -25,6 +25,7 @@ import { noService, resend } from './email/resend'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
 import { dateBoxes } from './facts/dates'
+import { keepVersions } from './facts/refuseDelete'
 import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
@@ -87,6 +88,8 @@ const config = buildConfig({
   i18n: {
     translations: {
       en: {
+        // Under a field whose value another entry holds. Payload says "Value must be unique", and an unpublished entry cannot be deleted.
+        error: { valueMustBeUnique: 'Another entry has this already, on the site or not. To use it again, change that entry instead of making a new one.' },
         authentication: {
           emailSent: 'Check your email',
           checkYourEmailForPasswordReset: 'If this address belongs to a staff member, an email is on its way. No email? Ask an Admin for a new password.',
@@ -155,7 +158,8 @@ export default config.then((c) => {
       handler: (req) => (isStaff(req.user) ? e.handler(req) : Response.json({ message: 'Forbidden' }, { status: 403 })),
     }))
   }
-  for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries]
+  for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries, keepVersions]
+  for (const { hooks } of c.globals) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), keepVersions]
   judgeSaves(c)
   dateBoxes(c)
   bindTotpToSession(own('users'))

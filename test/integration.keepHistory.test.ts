@@ -1,7 +1,7 @@
 import { createLocalReq, type Payload, type Where } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, editor, makeRow, op, publish, uid } from './facts.helpers'
-import { payloadInstance } from './helpers'
+import { payloadInstance, withEmptySettings } from './helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 
@@ -100,5 +100,22 @@ describe('a short link that an Essentials entry uses', () => {
     const a = await shortLink()
     const row = { ...(await makeRow(payload, 'essentials')), shortLink: a.id, _status: 'published' }
     await expect(during((req) => op(payload, 'create', 'essentials', row, { req } as never), () => remove('short-links', a.id))).rejects.toThrow(USED)
+  })
+})
+
+it('the number of an unpublished step is taken, and the answer says what to do', async () => {
+  const { id, stepOrder } = (await publish(payload, 'visa-steps')) as unknown as { id: string; stepOrder: number }
+  await op(payload, 'update', 'visa-steps', { _status: 'draft' }, { id })
+  const again = op(payload, 'create', 'visa-steps', { ...(await makeRow(payload, 'visa-steps')), stepOrder })
+  await expect(again).rejects.toMatchObject({ data: { errors: [{ path: 'stepOrder', message: 'Another entry has this already, on the site or not. To use it again, change that entry instead of making a new one.' }] } })
+})
+
+it("Payload's own option to unpublish writes over no version of the site settings", async () => {
+  await withEmptySettings(payload, async (req) => {
+    const save = (companyName: string, more = {}) => payload.updateGlobal({ slug: 'site-settings', data: { companyName }, req, ...more })
+    await save('First')
+    await save('Second', { unpublishAllLocales: true })
+    const { docs } = await payload.findGlobalVersions({ slug: 'site-settings', sort: 'createdAt', req })
+    expect(docs.map((d) => d.version.companyName)).toEqual(['First', 'Second'])
   })
 })
