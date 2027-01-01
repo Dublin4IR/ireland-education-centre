@@ -67,7 +67,7 @@ export const SiteSettings: GlobalConfig = {
   hooks: { beforeOperation: [wholeDoc, noteStatuses], afterChange: [keepStatusKeys] },
   fields: [
     // Irish law asks for these four on a company's website (Companies Act 2014, s.151(2): read on revisedacts.lawreform.ie, 30 Nov 2026).
-    { name: 'companyName', type: 'text', admin: { description: 'The full registered name of the company, as on its registration papers, not the trading name. It stands at the foot of every page.' } },
+    { name: 'companyName', type: 'text', admin: { description: 'The full registered name of the company, as on its registration papers, not the trading name. It stands at the foot of the pages.' } },
     { name: 'legalForm', type: 'text', admin: { description: 'What kind of company it is, in the words of its registration papers, for example: private company limited by shares. It stands after the name.' } },
     { name: 'companyNumber', type: 'text', admin: { description: 'The company number from the Companies Registration Office. Not the number of the business name: that is another one.' } },
     { name: 'registeredOffice', type: 'textarea', admin: { description: 'The registered office of the company with its Eircode, as the Companies Registration Office has it, also when the team works somewhere else.' } },

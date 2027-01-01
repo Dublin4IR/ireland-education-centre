@@ -1693,7 +1693,7 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
 export interface SiteSetting {
   id: string;
   /**
-   * The full registered name of the company, as on its registration papers, not the trading name. It stands at the foot of every page.
+   * The full registered name of the company, as on its registration papers, not the trading name. It stands at the foot of the pages.
    */
   companyName?: string | null;
   /**
