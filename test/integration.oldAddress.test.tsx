@@ -25,7 +25,7 @@ afterAll(async () => {
 
 const slug = (name = 's') => `${name}-${word()}`
 const college = (address: string, draft = false) => make(payload, 'partners', { name: `Uni ${address}`, slug: address, website: 'https://u.test.invalid' }, draft)
-const course = (partner: Doc, address: string, draft = false) => make(payload, 'courses', { partner: partner.id, title: `Course ${address}`, slug: address, level: 'master', officialUrl: 'https://u.test.invalid/c' }, draft)
+const course = (partner: Doc, address: string, draft = false) => make(payload, 'courses', { partner: partner.id, title: `Course ${address}`, slug: address, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' }, draft)
 const put = (collection: string, { id }: Doc, data: Record<string, unknown>) => op(payload, 'update', collection, { _status: 'published', ...data }, { id })
 // What Next makes of the answer: 308 and where to, or 404. Next says both by throwing.
 const ask = (run: () => Promise<unknown>) => run().then(() => '200', (e: { digest?: string }) => e.digest ?? String(e))

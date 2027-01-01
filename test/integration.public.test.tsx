@@ -235,8 +235,10 @@ describe('what a visitor can reach', () => {
 
   describe('providers of Student Essentials (D-322)', () => {
     const k = `sc${word()}`
-    const provider = (name: string, category: string, draft = false) => make(payload, 'essentials', { provider: name, category }, draft)
+    let link: string
+    const provider = (name: string, category: string, draft = false) => make(payload, 'essentials', { provider: name, category, shortLink: link }, draft)
     beforeAll(async () => {
+      link = (await op(payload, 'create', 'short-links', { slug: k, targetUrl: 'https://e.test.invalid' })).id as string
       await provider(`Three${k}`, 'sim')
       await provider(`Swiss${k} Care`, 'insurance')
       await provider(`Second${k}`, 'insurance')
@@ -265,7 +267,7 @@ describe('what a visitor can reach', () => {
       }
     })
     it('stand under everything else, and not at all when they have only some of the words', async () => {
-      const course = await make(payload, 'courses', { partner: s.ids.partner, title: `Year three${k} Nursing`, slug: `y-${k}`, level: 'bachelor', officialUrl: 'https://u.test.invalid/c' })
+      const course = await make(payload, 'courses', { partner: s.ids.partner, title: `Year three${k} Nursing`, slug: `y-${k}`, level: 'bachelor', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
       await make(payload, 'scholarships', { title: `Award three${k}`, giver: 'government' })
       const { hits } = await search(payload, `three${k}`)
       expect(hits.map((h) => h.kind).slice(-1)).toEqual(['essentials'])
