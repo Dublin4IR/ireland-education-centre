@@ -1,6 +1,6 @@
 import { createLocalReq, type Payload, type Where } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { admin, editor, makeRow, op, publish, uid } from './facts.helpers'
+import { account, admin, editor, FACTS, makeRow, op, publish, uid } from './facts.helpers'
 import { payloadInstance, withEmptySettings } from './helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -53,11 +53,124 @@ describe('what was on the site cannot be deleted', () => {
     expect(await versions('guide-pages', draft.id)).toBe(0)
   })
 
+  it('a refused scholarship stays on the lists of the students who saved it, also when others go in the same request', async () => {
+    const kept = await publish(payload, 'scholarships')
+    const draft = await op(payload, 'create', 'scholarships', await makeRow(payload, 'scholarships'), { draft: true })
+    const ids = [kept.id, draft.id]
+    await q('INSERT INTO saved_items (scholarship_id) SELECT unnest($1::uuid[])', [ids])
+    await op(payload, 'delete', 'scholarships', {}, { where: { id: { in: ids } }, user: admin(), overrideAccess: false })
+    expect(await q('SELECT scholarship_id AS id FROM saved_items WHERE scholarship_id = ANY($1)', [ids])).toEqual([{ id: kept.id }])
+    await q('DELETE FROM saved_items WHERE scholarship_id = $1', [kept.id])
+  })
+
   it('a delete that arrives while a publish is being saved waits for it, and is refused', async () => {
     const { id } = await op(payload, 'create', 'guide-pages', await makeRow(payload, 'guide-pages'), { draft: true })
     const publishing = (req: object) => op(payload, 'update', 'guide-pages', { _status: 'published' }, { id, req } as never)
     await expect(during(publishing, () => remove('guide-pages', id))).rejects.toThrow(KEPT)
     expect(await published('guide-pages', id)).toBe(1)
+  })
+})
+
+// Since nothing that was on the site can be deleted, this is how it leaves the site. The request is the one of our button (OpenedVersion.tsx).
+describe('an entry can always be taken off the site', () => {
+  const off = (slug: string, id: string, data = {}, more = {}) => op(payload, 'update', slug, { _status: 'draft', ...data }, { id, user: editor(), overrideAccess: false, ...more })
+  const onSite = async (slug: string, id: string) => (await payload.find({ collection: slug as 'pages', where: { id: { equals: id } }, overrideAccess: false })).totalDocs === 1
+  const history = async (slug: string, id: string, field: string) =>
+    (await payload.findVersions({ collection: slug as 'pages', where: { parent: { equals: id } }, sort: 'createdAt', depth: 0 })).docs.map(({ latest, version }) => [version._status, (version as never)[field] ?? null, latest])
+
+  it.each([...FACTS, 'pages'])('%s: also while an unfinished draft waits, and every version stays', async (slug) => {
+    const needed = slug === 'pages' ? 'title' : 'sourceUrl'
+    const row = await publish(payload, slug)
+    await op(payload, 'update', slug, { [needed]: null }, { id: row.id, draft: true })
+    await off(slug, row.id)
+    expect(await history(slug, row.id, needed)).toEqual([['published', row[needed], false], ['draft', null, false], ['draft', null, true]])
+    expect(await onSite(slug, row.id)).toBe(false)
+  })
+
+  it('also when a newer rule refuses what is on the site', async () => {
+    const { id } = await publish(payload, 'guide-pages')
+    await q('UPDATE guide_pages SET source_url = NULL WHERE id = $1', [id])
+    await q('UPDATE _guide_pages_v SET version_source_url = NULL WHERE parent_id = $1', [id])
+    await off('guide-pages', id)
+    expect(await history('guide-pages', id, 'sourceUrl')).toEqual([['published', null, false], ['draft', null, true]])
+  })
+
+  // What the row itself could not hold: taken, or outside the rule of the database.
+  it.each([
+    ['guide-pages', 'an address in use', async () => ({ slug: (await publish(payload, 'guide-pages')).slug })],
+    ['partners', 'an address in use', async () => ({ slug: (await publish(payload, 'partners')).slug })],
+    ['visa-steps', 'a number in use', async () => ({ stepOrder: (await publish(payload, 'visa-steps')).stepOrder })],
+    ['offerings', 'month 13', async () => ({ intakeMonth: 13 })],
+  ])('%s: also when the draft has %s', async (slug, _, wrong) => {
+    const { id } = await publish(payload, slug)
+    await op(payload, 'update', slug, await wrong(), { id, draft: true })
+    await off(slug, id)
+    expect(await onSite(slug, id)).toBe(false)
+  })
+
+  it.each([
+    ['offerings', 'month', { intakeMonth: 10 }],
+    ['campuses', 'name', { name: 'North' }],
+    ['courses', 'address', { slug: 'north' }],
+  ])('%s: also when a colleague published another one with the %s of the draft', async (slug, _, change) => {
+    const { id, ...row } = await publish(payload, slug)
+    await op(payload, 'update', slug, change, { id, draft: true })
+    await op(payload, 'create', slug, { ...row, ...change })
+    await expect(op(payload, 'update', slug, { sourceUrl: 'https://source.test.invalid/other' }, { id, draft: true })).rejects.toThrow(/already/)
+    await off(slug, id)
+    expect(await onSite(slug, id)).toBe(false)
+  })
+
+  it('the next save in the same request is checked again', async () => {
+    const { id, ...same } = await publish(payload, 'offerings')
+    const req = await createLocalReq({}, payload)
+    await op(payload, 'update', 'offerings', { _status: 'draft' }, { id, req } as never)
+    await expect(op(payload, 'create', 'offerings', same, { req } as never)).rejects.toThrow('This intake exists already. Open that one')
+  })
+
+  // RUNBOOK.md: a list starts from what was on the site (as Payload does), so the draft is no longer the newest. It is not lost.
+  it('"Unpublish" in a list takes it off too, and the unfinished draft is then under Versions', async () => {
+    const { id } = await publish(payload, 'guide-pages', { title: 'Old' })
+    await op(payload, 'update', 'guide-pages', { title: 'Unfinished', sourceUrl: null }, { id, draft: true })
+    await op(payload, 'update', 'guide-pages', { _status: 'draft' }, { where: { id: { in: [id] } }, user: editor(), overrideAccess: false })
+    expect(await onSite('guide-pages', id)).toBe(false)
+    expect(await history('guide-pages', id, 'title')).toEqual([['published', 'Old', false], ['draft', 'Unfinished', false], ['draft', 'Old', true]])
+  })
+
+  // RUNBOOK.md, "To use its web address or step number again".
+  it('its address is free once it was published with another one and taken off, not by "Save Draft"', async () => {
+    const { id, slug } = await publish(payload, 'guide-pages')
+    await op(payload, 'update', 'guide-pages', { slug: `old-${uid()}` }, { id, draft: true })
+    await off('guide-pages', id)
+    await expect(publish(payload, 'guide-pages', { slug })).rejects.toThrow(/slug/)
+    await op(payload, 'update', 'guide-pages', { _status: 'published' }, { id })
+    await off('guide-pages', id)
+    await expect(publish(payload, 'guide-pages', { slug })).resolves.toMatchObject({ slug })
+  })
+
+  // RUNBOOK.md, "To erase something for good".
+  it('a name that must go by law can be erased by hand, and then the entry too', async () => {
+    const { id } = await publish(payload, 'guide-pages', { title: 'Mary Example' })
+    await op(payload, 'update', 'guide-pages', { title: 'A student', _status: 'published' }, { id })
+    await off('guide-pages', id)
+    await q('DELETE FROM _guide_pages_v WHERE parent_id = $1 AND latest IS NOT TRUE', [id])
+    expect(await history('guide-pages', id, 'title')).toEqual([['draft', 'A student', true]])
+    expect(await q(`SELECT 1 FROM guide_pages g WHERE g::text LIKE '%Mary Example%' UNION ALL SELECT 1 FROM _guide_pages_v v WHERE v::text LIKE '%Mary Example%'`)).toEqual([])
+    await remove('guide-pages', id)
+    expect(await q('SELECT 1 FROM guide_pages WHERE id = $1', [id])).toEqual([])
+  })
+
+  it('nothing else gets past the checks: other fields in the same save, an account, a save as draft', async () => {
+    const { id, title } = await publish(payload, 'guide-pages')
+    await expect(off('guide-pages', id, { title: '' })).rejects.toThrow(/Title/)
+    for (const user of [account('student'), account('company'), null]) await expect(off('guide-pages', id, {}, { user })).rejects.toThrow(/not allowed/)
+    await expect(off('guide-pages', uid())).rejects.toThrow(/Not Found/)
+    expect(await history('guide-pages', id, 'title')).toEqual([['published', title, true]])
+    await off('guide-pages', id, {}, { draft: true })
+    expect(await onSite('guide-pages', id)).toBe(true)
+    await op(payload, 'update', 'guide-pages', { title: '' }, { id, draft: true })
+    await expect(off('guide-pages', id, { sourceUrl: 'https://source.test.invalid/other' })).rejects.toThrow(/Title/)
+    expect(await onSite('guide-pages', id)).toBe(true)
   })
 })
 

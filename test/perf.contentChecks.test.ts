@@ -96,7 +96,7 @@ it('refusing to delete a picture in use, and letting an unused one go, reads at 
   await expect(op(payload, 'delete', 'media', {}, { id: used })).rejects.toThrow(/Still used/)
 })
 
-it('a delete locks the row and then asks whether it was on the site: 4 pages for a lock, 30 to look, among 20,000 versions', async () => {
+it('a delete locks the row and then asks whether it was on the site: 4 pages for a lock, 30 to look, among 20,000 versions. "Unpublish" sends no more statements than an ordinary save, and finds the newest of 200 versions in 20 pages', async () => {
   const sql = (text: string) => payload.db.pool.query(text)
   await sql(`INSERT INTO essentials (category, provider, _status) SELECT 'bank', 'checks', 'published' FROM generate_series(1, 100)`)
   await sql(`INSERT INTO _essentials_v (parent_id, version_category, version_provider, version__status, latest) SELECT id, 'bank', 'checks', 'published', false FROM essentials, generate_series(1, 200) WHERE provider = 'checks'`)
@@ -111,6 +111,16 @@ it('a delete locks the row and then asks whether it was on the site: 4 pages for
       for (const lock of ours) expect(await pages([lock]), slug).toBeLessThanOrEqual(4)
       expect(await pages(look), slug).toBeLessThanOrEqual(30)
     }
+    const { id } = (await payload.find({ collection: 'essentials', where: { provider: { equals: 'checks' } }, limit: 1 })).docs[0]
+    await sql(`UPDATE essentials SET source_url = 'https://c.test.invalid', checked_on = now() WHERE id = '${id}'; UPDATE _essentials_v SET version_source_url = 'https://c.test.invalid', version_checked_on = now() WHERE parent_id = '${id}'`)
+    const unpublish = async (data: object) => {
+      await sql(`UPDATE essentials SET _status = 'published' WHERE id = '${id}'`)
+      return sentBy(async () => expect((await editor.send('PATCH', `/essentials/${id}`, data)).status).toBe(200))
+    }
+    const ordinary = await unpublish({ _status: 'draft', provider: 'checks' }) // with a second field it is an ordinary save
+    const ours = await unpublish({ _status: 'draft' })
+    expect(ours.length).toBeLessThanOrEqual(ordinary.length)
+    for (const read of ours.filter(({ text }) => /^select/i.test(text) && /_essentials_v/.test(text))) expect(await pages([read])).toBeLessThanOrEqual(20)
   } finally {
     await sql(`DELETE FROM _essentials_v WHERE version_provider = 'checks'; DELETE FROM essentials WHERE provider = 'checks'`)
     await sql('VACUUM (FULL, ANALYZE) essentials, _essentials_v')

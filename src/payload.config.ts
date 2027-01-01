@@ -25,7 +25,7 @@ import { noService, resend } from './email/resend'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
 import { dateBoxes } from './facts/dates'
-import { keepVersions } from './facts/refuseDelete'
+import { keepVersions, takeOff } from './facts/refuseDelete'
 import { shallowQueries } from './facts/shallowQueries'
 import { RetentionSettings } from './globals/RetentionSettings'
 import { SiteSettings } from './globals/SiteSettings'
@@ -162,6 +162,7 @@ export default config.then((c) => {
   for (const { hooks } of c.collections) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), shallowQueries, keepVersions]
   for (const { hooks } of c.globals) hooks.beforeOperation = [...(hooks.beforeOperation ?? []), keepVersions]
   judgeSaves(c)
+  for (const { hooks } of c.collections) hooks.beforeOperation!.push(takeOff)
   dateBoxes(c)
   bindTotpToSession(own('users'))
   guardTotpCodes(c.endpoints)

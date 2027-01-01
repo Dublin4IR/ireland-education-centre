@@ -1,6 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
-import { APIError, type CollectionBeforeDeleteHook, type CollectionSlug, type PayloadRequest, type Where } from 'payload'
+import { APIError, type CollectionBeforeDeleteHook, type CollectionBeforeOperationHook, type CollectionSlug, type PayloadRequest, type Where } from 'payload'
 import { requireTx } from '../db/tables'
+import { isUuid } from '../site/rules'
 
 // Postgres would silently blank every link to a deleted row (doc 07 G4), so these hooks refuse first.
 // They run for every delete: one row, many rows, and server code with access checks off.
@@ -41,3 +42,19 @@ export const keepUsedLink = refuseIfPublished('An Essentials entry that was on t
 // Payload's own option to unpublish writes over the published version instead of adding one. Our screens never send it, and a request
 // made by hand is an ordinary save without it.
 export const keepVersions = ({ args = {} }: { args?: object }) => void Reflect.deleteProperty(args, 'unpublishAllLocales')
+
+// "Unpublish" sends `_status` alone, and always works: only the status of the row changes, and the newest version, perhaps an unfinished
+// draft, is saved as the draft it is. An ordinary save would write that draft into the row, and Payload, the database or the rules in
+// college.ts (they look at `leaves`) may refuse it. Runs after `judge` (src/saves/openedVersion.ts), which takes `openedVersion` out.
+export const takeOff: CollectionBeforeOperationHook = async ({ args, collection: { access, slug, versions }, operation, overrideAccess, req }) => {
+  if (operation !== 'create' && operation !== 'update') return
+  req.context.leaves = false // of the save before this one in the same request
+  const { data, draft, id } = args as { data?: Record<string, unknown>; draft?: boolean; id?: string }
+  if (!versions?.drafts || draft || data?._status !== 'draft' || Object.keys(data).length > 1 || !isUuid(id)) return
+  if (!overrideAccess && !(await access.update({ data, id, req }))) return // Payload asks only after this, and refuses
+  const tx = await requireTx(req)
+  const { rowCount } = await tx.execute(sql`UPDATE ${sql.identifier(slug.replaceAll('-', '_'))} SET _status = 'draft', updated_at = now() WHERE id = ${id} AND _status = 'published'`)
+  if (!rowCount) return
+  req.context.leaves = true
+  return { ...args, draft: true } as never
+}

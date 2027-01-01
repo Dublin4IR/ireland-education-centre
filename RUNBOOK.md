@@ -413,6 +413,22 @@ What to know:
   firewall on `/api/media/file/` would stop that too: it is on all plans, counts per source and per region, and Pro bills it
   by use at a regional price (vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting). **That rule is NOT set up yet.**
 
+## What was on the site keeps its history
+
+An entry that was on the site cannot be deleted, not even by an Admin. "Unpublish" on its page takes it off at once, whatever waits in an
+unfinished draft, and that draft stays. "Unpublish" in a list goes back to the words that were on the site: an unfinished draft is then only
+under "Versions".
+
+- **To use its web address or step number again:** best, change the old entry instead of making a new one. Or free it: give the old entry
+  another address, "Publish changes", then "Unpublish". It is on the site under the other address for that moment. "Save Draft" does not free it.
+- **To erase something for good** (a person's name, somebody else's text), when the law asks for it. First in `/admin`: take it out of the
+  entry and press "Publish changes", then "Unpublish" if the entry must go too. Then by hand in SQL, with the id from the page's address. The
+  table is the kind in that address, with `_` for `-`, `_` before it and `_v` after it:
+  `DELETE FROM _guide_pages_v WHERE parent_id = '<id>' AND latest IS NOT TRUE;`
+  All older versions of this entry are gone then, and nothing brings them back. An entry that is off the site can after that also be deleted in
+  `/admin`, but not a course or an intake, and nothing that is still in use. The monthly copies still hold the text until they are deleted
+  ("Backups and the monthly copy").
+
 ## First data load
 
 For the **first** load only. Once the data is in, staff edit in `/admin`; do not use this again to change it. A partner or web address name that staff changed makes a **double** on a rerun, because rows are found by the name (partner by the web address made from its name, course by partner and title, offering by course, campus and intake).
