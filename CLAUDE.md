@@ -9,7 +9,7 @@ Planning docs live outside this repo and never go into it (D-104).
 - `cp .env.example .env`, then `npm ci`
 - `npm run migrate`: apply migrations
 - `npm run dev`: local app, admin at /admin
-- `npm run lint`: ESLint (no warnings allowed) and `tsc`
+- `npm run lint`: ESLint (no warnings allowed) and `tsc` from TypeScript 7 (`@typescript/native`). `typescript` stays on 5.x for typescript-eslint and `next build`
 - `npm test`: all tests (needs the database; makes its own `iec_test_0` to `iec_test_4` there, so one run at a time)
 - A test run on another database needs `PAYLOAD_SECRET` and `DATABASE_URL` set in the same command (`PAYLOAD_SECRET=x DATABASE_URL=... npm test`): a shell may not keep them for the next one. Without `DATABASE_URL` the tests use `.env.example`, the shared database on 54330, and drop and remake `iec_test_*` there.
 - `npm run build`
