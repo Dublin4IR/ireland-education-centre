@@ -88,8 +88,9 @@ const config = buildConfig({
   i18n: {
     translations: {
       en: {
-        // Under a field whose value another entry holds. Payload says "Value must be unique", and an unpublished entry cannot be deleted.
-        error: { valueMustBeUnique: 'Another entry has this already, on the site or not. To use it again, change that entry instead of making a new one.' },
+        // Under a field whose value another row holds, also a staff email. Payload says "Value must be unique", but what was on the site cannot
+        // be deleted to free it.
+        error: { valueMustBeUnique: 'Already in use, maybe by an entry that is not on the site. Choose another, or change that entry instead of making a new one.' },
         authentication: {
           emailSent: 'Check your email',
           checkYourEmailForPasswordReset: 'If this address belongs to a staff member, an email is on its way. No email? Ask an Admin for a new password.',

@@ -9,7 +9,7 @@ import { documentsOn, keyOf, MAX_BYTES, PREFIX, s3, settings, type FileKey } fro
 const BATCH = 100
 const LATE_MINUTES = 30 // doc 06 4.2: no tag after this long tells someone
 const NO_ANSWER_HOURS = 24 // no tag after this long: refused, so the student uploads it again
-const RUN_MS = 120_000 // after this no new file is started: the next run is due
+const RUN_MS = 60_000 // after this no new file is started, so that a run ends before the next one
 const ANSWER_MS = 20_000 // for everything about one file, also an answer that starts and never ends
 const ORPHAN_HOURS = 24 // doc 07 7.1: the browser uploads before the row exists
 
@@ -67,7 +67,7 @@ export const checkScans = async (payload: Payload) => {
       if (result && result !== 'clean') await s3().send(new DeleteObjectCommand({ Bucket: settings!.bucket, Key: keyOf(row) }), { abortSignal: limit })
     } catch (err) {
       failed.push((err as Error).name) // not "no answer": it stays pending at any age, and the next run tries again
-      // Each of the 100 files would wait as long. The order is by chance, so no single file holds up the rest.
+      // Each of the 100 files would wait as long. The order is by chance, so the next run starts with another one.
       if (limit.aborted) break
       continue
     }

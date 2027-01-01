@@ -107,7 +107,7 @@ it('the number of an unpublished step is taken, and the answer says what to do',
   const { id, stepOrder } = (await publish(payload, 'visa-steps')) as unknown as { id: string; stepOrder: number }
   await op(payload, 'update', 'visa-steps', { _status: 'draft' }, { id })
   const again = op(payload, 'create', 'visa-steps', { ...(await makeRow(payload, 'visa-steps')), stepOrder })
-  await expect(again).rejects.toMatchObject({ data: { errors: [{ path: 'stepOrder', message: 'Another entry has this already, on the site or not. To use it again, change that entry instead of making a new one.' }] } })
+  await expect(again).rejects.toMatchObject({ data: { errors: [{ path: 'stepOrder', message: 'Already in use, maybe by an entry that is not on the site. Choose another, or change that entry instead of making a new one.' }] } })
 })
 
 it("Payload's own option to unpublish writes over no version of the site settings", async () => {

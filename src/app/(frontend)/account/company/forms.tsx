@@ -24,7 +24,7 @@ export const Told = ({ children }: { children: ReactNode }) => {
   const [message, setMessage] = useState('')
   return (
     <>
-      <p role="status" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'Canvas', color: 'CanvasText' }}>{message}</p>
+      <p role="status" style={{ position: 'sticky', top: 0, background: 'Canvas', color: 'CanvasText' }}>{message}</p>
       <Tell value={setMessage}>{children}</Tell>
     </>
   )

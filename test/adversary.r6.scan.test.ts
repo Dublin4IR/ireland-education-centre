@@ -88,7 +88,7 @@ it('a storage that answers half and cuts: no file is refused or deleted for it',
 })
 
 // 9 seconds is an honest answer for the limit of 10. The clock is moved instead of waiting.
-it('a storage that takes 9 seconds for each answer: the job stops before its 300 seconds are over', async () => {
+it('a storage that takes 9 seconds for each answer: the job ends before the next one starts, 2 minutes later', async () => {
   await waits(40)
   vi.useFakeTimers({ toFake: ['Date', 'performance'] })
   const from = Date.now()
@@ -100,7 +100,7 @@ it('a storage that takes 9 seconds for each answer: the job stops before its 300
   }) as never
   try {
     await checkScans(payload)
-    expect((Date.now() - from) / 1000).toBeLessThan(300)
+    expect((Date.now() - from) / 1000).toBeLessThan(120)
   } finally {
     s3().send = real as never
   }
