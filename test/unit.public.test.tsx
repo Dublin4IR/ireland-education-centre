@@ -167,7 +167,7 @@ describe('what the course page says about the official lists', () => {
     const page = renderToStaticMarkup(<CourseView course={course(status)} apply={false} now={new Date('2027-01-02')} />)
     expect(page).toContain(text.courses.visaLists)
     expect(page).toContain('href="https://www.qqi.ie/check-eligible-courses-for-study-visas"')
-    expect(page).toContain('2026-12-01')
+    expect(page).toContain('2027-01-01')
     expect(page).toContain(`<a href="/visa">${text.guide.visaLink}</a>`)
     expect(page).not.toContain(text.beingRechecked)
     expect(page).not.toContain(text.courses.visaListName)

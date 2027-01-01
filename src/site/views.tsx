@@ -13,14 +13,6 @@ import { text } from './text'
 
 export const pillarPath = (pillar: string) => `/pillars/${pillar}`
 
-export const PillarItems = ({ pillars }: { pillars: Pillar[] }) =>
-  pillars.map((p) => (
-    <li key={p.pillar}>
-      <a href={pillarPath(p.pillar)}>{p.brandName}</a>
-      {p.pillar === '2' || p.pillar === '3' ? <> ({text.comingSoon})</> : null}
-    </li>
-  ))
-
 // `person`: the menu's entries for somebody who is signed in, in place of "Sign in".
 export function Shell({ settings, footerPages, person, children }: { settings: Settings; footerPages: { title: string; slug: string }[]; person?: ReactNode; children: ReactNode }) {
   return (
@@ -32,7 +24,12 @@ export function Shell({ settings, footerPages, person, children }: { settings: S
         </p>
         <nav aria-label={text.menuLabel}>
           <ul>
-            <PillarItems pillars={settings.pillars} />
+            {settings.pillars.map((p) => (
+              <li key={p.pillar}>
+                <a href={pillarPath(p.pillar)}>{p.brandName}</a>
+                {p.pillar === '2' || p.pillar === '3' ? <> ({text.comingSoon})</> : null}
+              </li>
+            ))}
             <li>
               <a href="/search">{text.nav.search}</a>
             </li>
@@ -52,25 +49,21 @@ export function Shell({ settings, footerPages, person, children }: { settings: S
         </nav>
       </header>
       <main id="main">{children}</main>
-      <Footer settings={settings} pages={footerPages} />
+      <footer>
+        <nav aria-label={text.footerLabel}>
+          <ul>
+            {footerPages.map((p) => (
+              <li key={p.slug}>
+                <a href={`/pages/${p.slug}`}>{p.title}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <CompanyLine {...settings} />
+      </footer>
     </>
   )
 }
-
-export const Footer = ({ settings, pages }: { settings: Settings; pages: { title: string; slug: string }[] }) => (
-  <footer>
-    <nav aria-label={text.footerLabel}>
-      <ul>
-        {pages.map((p) => (
-          <li key={p.slug}>
-            <a href={`/pages/${p.slug}`}>{p.title}</a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-    <CompanyLine {...settings} />
-  </footer>
-)
 
 // Behind one switch (portal.ts). `course`: its id, so that Save and Apply open with that course.
 const Buttons = ({ course, apply, children }: { course?: string; apply?: boolean; children?: ReactNode }) =>
