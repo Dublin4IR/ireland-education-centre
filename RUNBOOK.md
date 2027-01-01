@@ -194,6 +194,18 @@ got an error. Now and then in a rush: try again. If it keeps coming, redeploy to
 for code that asks the database without `req` inside a save (that takes a second connection). A sign-in can wait twice, 50
 seconds. Emails promised in that time can be lost (`work after the answer failed`, or `an email was given up`): ask the person to try again.
 
+## The limit for one query
+
+On the live database one statement may run 15 seconds, also while it waits for a lock; then it ends with `canceling statement due to
+statement timeout`. It is a setting of the role `postgres`, not of our code, so a laptop and GitHub do not have it. It counts for
+migrations and the SQL editor too; the monthly copy switches it off for itself.
+
+- **To switch on:** `ALTER ROLE postgres SET statement_timeout = '15s';` New connections have it.
+- **To look:** `SELECT rolconfig FROM pg_roles WHERE rolname = 'postgres';` and, through the address the site uses, `SHOW statement_timeout;`
+  (without the setting: `2min`, Supabase's own).
+- **To undo:** `ALTER ROLE postgres RESET statement_timeout;` If honest queries get cut off, set a higher number instead.
+- **After a restore** into another project, set it again there.
+
 ## Error reports
 
 When a page, an API request or a scheduled job fails, the server sends one short report to the Sentry project `iec`. Nothing
@@ -513,6 +525,7 @@ the extra file of step 4, every row, index and access lock of our own tables cam
 6. **Check the migrations came along:** with `DATABASE_URL` set to the test project (type it without echo: `read -rs DATABASE_URL; export DATABASE_URL`, so it is
    not in your history; it needs the password), `npx payload migrate:status` must list
    every migration of `src/migrations` as run, and `npx payload migrate` must have nothing to do.
+   If this project is to become the live one, set the limit for one query again ("The limit for one query").
 7. **Check the site works** (doc 06 11.6): on your own machine, with `DATABASE_URL` set to the test project, any local
    `PAYLOAD_SECRET` and `SITE_URL=http://localhost:3105`, run `npm run build && npx next start -p 3105`, open `/courses`,
    `/universities` and a course page, and check the lists are not empty (unless they are empty on the live site too). Do not sign in as a student and do not run the
