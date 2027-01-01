@@ -5,9 +5,13 @@ import type { Sheet } from '../src/load/sheet'
 import { staffBrowser } from './applications.helpers'
 import { type Doc, makeRow, op, publish, rich, uid } from './facts.helpers'
 import { payloadInstance } from './helpers'
-import { call } from './route.helpers'
+import { call, copies, cost, watch } from './route.helpers'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
+// Node cannot load the style sheets of Payload's pages. Only the order that ours hands to them is looked at here.
+vi.mock('@payloadcms/ui', () => ({ Gutter: 'div' }))
+vi.mock('../node_modules/@payloadcms/next/dist/views/Version/index.js', () => ({ VersionView: 'div' }))
+vi.mock('../node_modules/@payloadcms/next/dist/views/Versions/index.js', () => ({ VersionsView: 'div' }))
 
 // Round 7a: facts are right before they go live, and a list says what stands in it.
 let payload: Payload
@@ -167,4 +171,24 @@ it('C23 a short link keeps every version', async () => {
   const { id } = await op(payload, 'create', 'short-links', { slug: `v-${uid()}`, targetUrl: 'https://v.test.invalid' })
   for (let i = 0; i < 101; i++) await op(payload, 'update', 'short-links', { urlTag: `t${i}` }, { id })
   expect((await payload.countVersions({ collection: 'short-links', where: { parent: { equals: id } } })).totalDocs).toBe(102)
+})
+
+it('the list of versions starts with a restored one, and a long history costs no more to open than in the order of Payload', async () => {
+  const { id } = await publish(payload, 'scholarships', await makeRow(payload, 'scholarships'))
+  const save = (title: string) => editor.send('PATCH', `/scholarships/${id}`, { title, _status: 'published' })
+  for (const title of ['Second', 'Third']) expect((await save(title)).status).toBe(200)
+  const list = async (more = '') => (await editor.send('GET', `/scholarships/versions?where[parent][equals]=${id}${more}`)).body.docs as { id: string; version: { title: string } }[]
+  const [, second] = await list()
+  expect(second.version.title).toBe('Second')
+  expect((await editor.send('POST', `/scholarships/versions/${second.id}`)).status).toBe(200)
+  const { NewestFirst } = await import('../src/components/SavedBy') // at the top it would load before the config
+  const order = (searchParams?: object) => (NewestFirst({ searchParams } as never).props as { searchParams: { sort: string } }).searchParams.sort
+  expect((await list(`&limit=2&sort=${order()}`)).map((v) => v.version.title)).toEqual(['Second', 'Third'])
+  expect(order({ sort: 'updatedAt', page: '2' })).toBe('updatedAt') // a click on the head of a column still counts
+
+  await copies(payload, '_scholarships_v', second.id, 2000, { created_at: `now() - n * interval '1 hour'`, updated_at: `now() - n * interval '1 hour'` })
+  await payload.db.pool.query('ANALYZE _scholarships_v')
+  const pages = async (more = '') => (await cost(payload, (await watch(payload, () => list(more))).queries)).pages
+  const [now, before] = [await pages(`&sort=${order()}`), await pages()]
+  expect(now, `${now} pages, ${before} in the old order`).toBeLessThanOrEqual(before + 10)
 })

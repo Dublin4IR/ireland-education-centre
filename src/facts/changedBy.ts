@@ -17,12 +17,13 @@ export const changedBy: Field = {
   admin: { position: 'sidebar', readOnly: true, disableBulkEdit: true, placeholder: NO_NAME, condition: (_, __, { operation }) => operation !== 'create' },
 }
 
-// The page of one version says who saved it. Payload's comparison leaves the name out when the version before is by the same person.
+// The page of one version says who saved it: Payload's comparison leaves the name out when the version before is by the same person.
+// The list of them starts with the last saved one.
 export const nameVersions = (config: SanitizedConfig) => {
   for (const { admin, flattenedFields } of config.collections) {
     if (!flattenedFields.some((field) => field.name === 'changedBy')) continue
     const { components } = admin
-    const edit = { ...(components?.views?.edit as object | undefined), version: { Component: '/components/SavedBy#SavedBy' } }
+    const edit = { ...(components?.views?.edit as object | undefined), version: { Component: '/components/SavedBy#SavedBy' }, versions: { Component: '/components/SavedBy#NewestFirst' } }
     admin.components = { ...components, views: { ...components?.views, edit } } as typeof components
   }
 }

@@ -1,3 +1,4 @@
+import config from '@payload-config'
 import { describe, expect, it } from 'vitest'
 import { Campuses, CostFigures, Courses, Essentials, GuidePages, Offerings, Pages, Partners, Scholarships, ShortLinks, VisaSteps } from '../src/collections/facts'
 import { DATE_FORMAT, MONTHS, readTyped } from '../src/facts/dateFormat'
@@ -40,4 +41,15 @@ it('row 24: only a guide page says where the link of another source goes', () =>
   const source = (c: { fields: unknown[] }) => (c.fields as { name?: string; admin?: { description?: string } }[]).find((f) => f.name === 'sourceUrl')?.admin?.description
   expect(source(GuidePages)).toBe('One source for this section. A fact from another website? Put its link in the text, right beside it.')
   for (const c of [Partners, Campuses, Courses, Offerings, Scholarships, CostFigures, Essentials, VisaSteps]) expect(source(c), c.slug).toBeUndefined()
+})
+
+// Two lines at the end of src/payload.config.ts: without them nothing breaks, the screens only say less.
+it('the page of a version names who saved it, the list starts with the last saved one, and no choice list shows a raw word', async () => {
+  const { collections, globals } = await config
+  const named = collections.filter((c) => c.flattenedFields.some((f) => f.name === 'changedBy'))
+  expect(named).toHaveLength(9)
+  for (const { admin, slug } of named) expect(admin.components?.views?.edit, slug).toMatchObject({ version: { Component: '/components/SavedBy#SavedBy' }, versions: { Component: '/components/SavedBy#NewestFirst' } })
+  const options = [...collections, ...globals].flatMap((c) => c.flattenedFields.flatMap((f) => (f.type === 'select' ? f.options : [])))
+  expect(options.length).toBeGreaterThan(50)
+  expect(options.filter((o) => typeof o === 'string')).toEqual([])
 })
