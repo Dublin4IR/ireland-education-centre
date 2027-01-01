@@ -123,11 +123,12 @@ const askWith =
     return { ...args, select: { ...select, ...Object.fromEntries(fields.map((name) => [name, true])) } }
   }
 export const askCollege = askWith('partner')
-// Payload looks up the course of every row for the label before it asks who may read it. Visitors may not, so for them it does not look.
+// Payload looks up the course of every row for the label before it asks who may read it. Visitors may not and our own code has no use
+// for it, so there it does not look.
 export const askIntake: CollectionBeforeOperationHook = (given) => {
-  const { operation, overrideAccess, req } = given
+  const { operation, req } = given
   const args = given.args as { select?: object }
-  if (operation === 'read' && !overrideAccess && !args.select && !isStaff(req.user)) return { ...args, select: { label: false } } as never
+  if (operation === 'read' && !args.select && !isStaff(req.user)) return { ...args, select: { label: false } } as never
   return askWith('course', 'intakeMonth', 'intakeYear')(given)
 }
 

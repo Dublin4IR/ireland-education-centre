@@ -312,6 +312,7 @@ export interface Campus {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -351,6 +352,7 @@ export interface Partner {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -398,6 +400,7 @@ export interface CostFigure {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -435,6 +438,7 @@ export interface Course {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -456,6 +460,7 @@ export interface Essential {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -521,6 +526,7 @@ export interface GuidePage {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -549,6 +555,7 @@ export interface Offering {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -603,6 +610,7 @@ export interface Scholarship {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -638,6 +646,7 @@ export interface VisaStep {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -1235,6 +1244,7 @@ export interface CampusesSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1253,6 +1263,7 @@ export interface CostFiguresSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1278,6 +1289,7 @@ export interface CoursesSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1295,6 +1307,7 @@ export interface EssentialsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1311,6 +1324,7 @@ export interface GuidePagesSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1333,6 +1347,7 @@ export interface OfferingsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1366,6 +1381,7 @@ export interface PartnersSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1385,6 +1401,7 @@ export interface ScholarshipsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1417,6 +1434,7 @@ export interface VisaStepsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;

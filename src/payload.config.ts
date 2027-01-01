@@ -24,6 +24,7 @@ import { sendEmailTask } from './email/mail'
 import { noService, resend } from './email/resend'
 import { documentStorage, MAX_BYTES } from './documents/storage'
 import { factChecks } from './facts/checks'
+import { nameVersions } from './facts/changedBy'
 import { dateBoxes, plainChoices } from './facts/dates'
 import { keepVersions, takeOff } from './facts/refuseDelete'
 import { shallowQueries } from './facts/shallowQueries'
@@ -165,6 +166,7 @@ export default config.then((c) => {
   for (const { hooks } of c.collections) hooks.beforeOperation!.push(takeOff)
   dateBoxes(c)
   plainChoices(c)
+  nameVersions(c)
   bindTotpToSession(own('users'))
   guardTotpCodes(c.endpoints)
   // payload-totp's own hook reads without `req`: a second connection, while a save holds the first. Enough saves at once

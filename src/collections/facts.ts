@@ -1,6 +1,7 @@
 import type { CollectionConfig, Field, RelationshipFieldSingleValidation, SelectFieldSingleValidation, TextFieldSingleValidation, Where } from 'payload'
 import { relationship } from 'payload/shared'
 import { PUBLISHED, contentAccess, contentStaffAccess, contentStaffField, livePartner } from '../facts/access'
+import { changedBy } from '../facts/changedBy'
 import { addCollege, askCollege, askIntake, campusesOfCourse, campusId, checkIntake, keepCampusCollege, keepCourseCollege, labelOf, nameIntake, onceAtCollege } from '../facts/college'
 import { richBody } from '../facts/editor'
 import { archivedAt, cents, factFields, https, noteDraft, slug, SLUG_FORWARDS, wholeNumber } from '../facts/fields'
@@ -12,6 +13,9 @@ import { countedLink } from '../site/courseLink'
 const drafts = { drafts: true, maxPerDoc: 0 } // 0: every version stays (D-110). Payload keeps 100 by itself
 const text = (name: string, required = false): Field => ({ name, type: 'text', required })
 const partner = (required: boolean): Field => ({ name: 'partner', type: 'relationship', relationTo: 'partners', required })
+
+// What every fact has. `changedBy` is not in fields.ts: it needs the 2-step add-on, which the loader and the unit tests do without.
+const fact = (...options: Parameters<typeof factFields>) => [...factFields(...options), changedBy]
 
 // ONCE: two courses, campuses, intakes, visa steps or short links cannot be the same, so a copy would always be refused.
 
@@ -36,7 +40,7 @@ export const Partners: CollectionConfig = {
     },
     { name: 'logoPermissionOn', type: 'date', access: { read: contentStaffField }, admin: { description: NO_LOGO } },
     archivedAt,
-    ...factFields(),
+    ...fact(),
   ],
 }
 
@@ -59,7 +63,7 @@ export const Campuses: CollectionConfig = {
     beforeDelete: [refuseIfLinked('campus', 'offerings'), keepHistory],
   },
   indexes: [{ fields: ['partner', 'name'], unique: true }],
-  fields: [labelOf('name', 'Campus'), partner(true), text('name', true), text('city'), text('county'), text('address'), ...factFields()],
+  fields: [labelOf('name', 'Campus'), partner(true), text('name', true), text('city'), text('county'), text('address'), ...fact()],
 }
 
 const nameOfList: TextFieldSingleValidation = (value, { siblingData }) =>
@@ -98,7 +102,7 @@ export const Courses: CollectionConfig = {
     { name: 'visaStatus', type: 'select', options: ['on_list', 'not_on_list', 'adviser_checks'], required: true },
     { name: 'visaListName', type: 'text', validate: nameOfList },
     { ...archivedAt, index: false } as Field, // doc 07 indexes it on partners only
-    ...factFields(),
+    ...fact(),
   ],
 }
 
@@ -129,7 +133,7 @@ export const Offerings: CollectionConfig = {
     cents('feeEuCents'),
     { name: 'currency', type: 'select', options: ['EUR'], defaultValue: 'EUR', required: true },
     { name: 'applicationDeadline', type: 'date' },
-    ...factFields(),
+    ...fact(),
   ],
 }
 
@@ -149,7 +153,7 @@ export const Scholarships: CollectionConfig = {
     text('amountText'),
     { name: 'whoCanApply', type: 'textarea' },
     { name: 'deadline', type: 'date', index: true },
-    ...factFields(),
+    ...fact(),
   ],
 }
 
@@ -173,7 +177,7 @@ export const CostFigures: CollectionConfig = {
     { name: 'accommodationType', type: 'select', options: ['shared_room', 'own_room', 'student_residence'], validate: rentOnly },
     cents('amountCents', true),
     { name: 'period', type: 'select', options: ['week', 'month', 'year'], required: true },
-    ...factFields(3), // D-112
+    ...fact(3), // D-112
   ],
 }
 
@@ -197,7 +201,7 @@ export const Essentials: CollectionConfig = {
     text('provider', true),
     { name: 'shortLink', type: 'relationship', relationTo: 'short-links', validate: linkOfEntry },
     { name: 'disclosureText', type: 'textarea' },
-    ...factFields(),
+    ...fact(),
   ],
 }
 
@@ -208,7 +212,7 @@ export const GuidePages: CollectionConfig = {
   ...contentAccess(PUBLISHED),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory] },
-  fields: [text('title', true), slug(), richBody('body'), ...factFields(6, ONE_SOURCE)],
+  fields: [text('title', true), slug(), richBody('body'), ...fact(6, ONE_SOURCE)],
 }
 
 export const VisaSteps: CollectionConfig = {
@@ -223,7 +227,7 @@ export const VisaSteps: CollectionConfig = {
     text('title', true),
     richBody('text'),
     https('officialUrl'),
-    ...factFields(),
+    ...fact(),
   ],
 }
 

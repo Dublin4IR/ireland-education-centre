@@ -6,4 +6,6 @@ export const readable = (raw: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+export const NO_NAME = 'No name: a script, or an older save.'
+
 export const OTHER_COLLEGE = 'This campus belongs to another college than the course.'

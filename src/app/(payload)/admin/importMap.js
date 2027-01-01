@@ -8,6 +8,7 @@ import { Status as Status_93884133957056d626f590703b9fb433 } from '../../../comp
 import { Unpublish as Unpublish_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
 import { KeepUnsaved as KeepUnsaved_ed77f97da980acddcb1a19c69dfbda24 } from '../../../components/KeepUnsaved'
 import { OpenedVersion as OpenedVersion_93884133957056d626f590703b9fb433 } from '../../../components/OpenedVersion'
+import { SavedBy as SavedBy_6a41f184eb6a3387341b21a116acc993 } from '../../../components/SavedBy'
 import { EuroCell as EuroCell_e31a6beb9a3007073065e78e4f9d5e3f } from '../../../components/EuroBox'
 import { EuroBox as EuroBox_e31a6beb9a3007073065e78e4f9d5e3f } from '../../../components/EuroBox'
 import { EuroDiff as EuroDiff_e31a6beb9a3007073065e78e4f9d5e3f } from '../../../components/EuroBox'
@@ -73,6 +74,7 @@ export const importMap = {
   "/components/OpenedVersion#Unpublish": Unpublish_93884133957056d626f590703b9fb433,
   "/components/KeepUnsaved#KeepUnsaved": KeepUnsaved_ed77f97da980acddcb1a19c69dfbda24,
   "/components/OpenedVersion#OpenedVersion": OpenedVersion_93884133957056d626f590703b9fb433,
+  "/components/SavedBy#SavedBy": SavedBy_6a41f184eb6a3387341b21a116acc993,
   "/components/EuroBox#EuroCell": EuroCell_e31a6beb9a3007073065e78e4f9d5e3f,
   "/components/EuroBox#EuroBox": EuroBox_e31a6beb9a3007073065e78e4f9d5e3f,
   "/components/EuroBox#EuroDiff": EuroDiff_e31a6beb9a3007073065e78e4f9d5e3f,
