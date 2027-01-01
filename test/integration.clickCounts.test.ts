@@ -37,6 +37,16 @@ describe('click counts', () => {
     expect((await leadCounts(payload)).clicksByKind.removed.total - before).toBe(5)
   })
 
+  // Row 35: the kind is not required, so a live link can have none.
+  it('clicks on a live link without a kind are not counted as removed', async () => {
+    const before = (await leadCounts(payload)).clicksByKind
+    const id = (await q(`INSERT INTO short_links (slug, target_url) VALUES ($1, 'https://x.test.invalid') RETURNING id`, [`cc-${word()}`])).rows[0].id
+    await q(`INSERT INTO click_daily (short_link_id, page_path, day, count) VALUES ($1, '/clickcount-none', current_date, 7)`, [id])
+    const after = (await leadCounts(payload)).clicksByKind
+    expect(after.removed?.total ?? 0).toBe(before.removed?.total ?? 0)
+    expect(after['no kind'].total - (before['no kind']?.total ?? 0)).toBe(7)
+  })
+
   it('one pass over 20,000 rows stays in a pages budget and under a second', async () => {
     await q(`INSERT INTO click_daily (short_link_id, page_path, day, count) SELECT gen_random_uuid(), '/clickcount-' || g, current_date - (g % 400), 1 FROM generate_series(1, 20000) g`)
     await q('VACUUM FULL ANALYZE click_daily') // space left by an earlier run would change the count

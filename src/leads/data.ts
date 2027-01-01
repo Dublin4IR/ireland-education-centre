@@ -98,7 +98,7 @@ const STATUSES = ['new', 'contacted', 'won', 'lost']
 // Clicks on short links (src/site/go.ts) by the kind of link: all time and the last 30 days. Numbers only: no link, page, name or address.
 // One pass over click_daily, which grows by one row per link, page and day and is kept for ever (doc 07 4.7).
 export const CLICKS_SQL = `
-  SELECT coalesce(s.kind::text, 'removed') AS kind, sum(c.count)::int AS total, coalesce(sum(c.count) FILTER (WHERE c.day >= current_date - 30), 0)::int AS last30
+  SELECT CASE WHEN s.id IS NULL THEN 'removed' ELSE coalesce(s.kind::text, 'no kind') END AS kind, sum(c.count)::int AS total, coalesce(sum(c.count) FILTER (WHERE c.day >= current_date - 30), 0)::int AS last30
   FROM click_daily c LEFT JOIN short_links s ON s.id = c.short_link_id GROUP BY 1`
 
 export const ACCOUNTS_SQL = 'SELECT kind::text, count(*)::int AS n FROM accounts GROUP BY kind'
