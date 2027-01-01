@@ -7,11 +7,14 @@ import {
   type CollectionBeforeOperationHook,
   type Field,
   type FilterOptions,
+  type PayloadRequest,
   type RelationshipFieldSingleValidation,
 } from 'payload'
 import { relationship } from 'payload/shared'
+import { isStaff } from '../access'
 import { contentStaffField } from './access'
 import { requireTx } from '../db/tables'
+import { MONTHS } from './dateFormat'
 import { OTHER_COLLEGE } from './words'
 
 // Which college (partner) a course, a campus and an intake belong to. These run in `beforeChange`, before Payload's own field
@@ -47,6 +50,8 @@ export const checkIntake: CollectionBeforeChangeHook = async ({ context, data, o
   await tx.execute(sql`SELECT 1 FROM campuses WHERE id = ${campus} FOR SHARE`)
   await tx.execute(sql`SELECT 1 FROM courses WHERE id = ${course} FOR SHARE`)
   const whole = (value: unknown) => (Number.isSafeInteger(value) ? value : null)
+  // Two people who make the same intake at one moment: the second waits here, and is then told in words instead of by the database.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${[course, campus, data.intakeYear, data.intakeMonth].join().toLowerCase()}, 0))`)
   const { rows: [found] } = await tx.execute<{ mixed: boolean; twice: boolean }>(sql`SELECT
     (SELECT count(DISTINCT value) > 1 FROM (${now('courses', 'partner_id', 'id', course)} UNION ${now('campuses', 'partner_id', 'id', campus)}) c) AS mixed,
     EXISTS (SELECT 1 FROM offerings WHERE course_id = ${course} AND campus_id = ${campus} AND intake_year = ${whole(data.intakeYear)}
@@ -101,7 +106,7 @@ export const campusId: RelationshipFieldSingleValidation = (value, options) => r
 // is right at once. To Payload the field is another name for the row's own (`virtual`), so searching and sorting work by that one.
 // The college is added only when the field is asked for by name, which the choice lists and (with `enableListViewSelectAPI`) the
 // list pages do; other reads cost nothing more.
-export const labelOf = (field: 'name' | 'title', label: string): Field => ({
+export const labelOf = (field: 'name' | 'title' | 'course.title', label: string): Field => ({
   name: 'label',
   type: 'text',
   label,
@@ -109,17 +114,44 @@ export const labelOf = (field: 'name' | 'title', label: string): Field => ({
   access: { read: contentStaffField, create: () => false, update: () => false },
   admin: { condition: () => false }, // a column in the list, no box on the form
 })
-export const askCollege: CollectionBeforeOperationHook = ({ args, context, operation }) => {
-  const { select } = args as { select?: Record<string, unknown> }
-  if (operation !== 'read' || !select?.label) return
-  context.labelWithCollege = true
-  return { ...args, select: { ...select, partner: true } }
+const askWith =
+  (...fields: string[]): CollectionBeforeOperationHook =>
+  ({ args, context, operation }) => {
+    const { select } = args as { select?: Record<string, unknown> }
+    if (operation !== 'read' || !select?.label) return
+    context.labelWithCollege = true
+    return { ...args, select: { ...select, ...Object.fromEntries(fields.map((name) => [name, true])) } }
+  }
+export const askCollege = askWith('partner')
+// Payload looks up the course of every row for the label before it asks who may read it. Visitors may not, so for them it does not look.
+export const askIntake: CollectionBeforeOperationHook = (given) => {
+  const { operation, overrideAccess, req } = given
+  const args = given.args as { select?: object }
+  if (operation === 'read' && !overrideAccess && !args.select && !isStaff(req.user)) return { ...args, select: { label: false } } as never
+  return askWith('course', 'intakeMonth', 'intakeYear')(given)
+}
+
+const idOf = (link: unknown) => (link && typeof link === 'object' ? (link as { id: string }).id : (link as string))
+// One query for all rows of the page. `overrideAccess`: the label is left only for those who may read every college and course.
+const load = (req: PayloadRequest, collectionSlug: 'partners' | 'courses', link: unknown, field: 'name' | 'partner') => {
+  const key = createDataloaderCacheKey({ collectionSlug, currentDepth: 0, depth: 0, docID: idOf(link), draft: true, fallbackLocale: null as never, locale: null as never, overrideAccess: true, select: { [field]: true }, showHiddenFields: false, transactionID: req.transactionID as string })
+  return req.payloadDataLoader.load(key) as Promise<{ name?: string; partner?: string } | null>
 }
 export const addCollege: CollectionAfterReadHook = async ({ context, doc, req }) => {
   if (!context.labelWithCollege || !doc.label || !doc.partner) return doc
-  const docID = typeof doc.partner === 'object' ? doc.partner.id : doc.partner
-  // One query for all rows of the page. `overrideAccess`: the label is left only for those who may read every college.
-  const key = createDataloaderCacheKey({ collectionSlug: 'partners', currentDepth: 0, depth: 0, docID, draft: true, fallbackLocale: null as never, locale: null as never, overrideAccess: true, select: { name: true }, showHiddenFields: false, transactionID: req.transactionID as string })
-  const college = (await req.payloadDataLoader.load(key)) as { name?: string } | null
+  const college = await load(req, 'partners', doc.partner, 'name')
   return college?.name ? { ...doc, label: `${doc.label}, ${college.name}` } : doc
+}
+
+// "MSc Data, Sample College Dublin, September 2027". An intake has no name of its own, so its label is the title of its course.
+export const nameIntake: CollectionAfterReadHook = async ({ context, doc, overrideAccess, req }) => {
+  const asked = context.labelWithCollege
+  if (!asked && !doc.label) return doc
+  const { label, ...rest } = doc
+  // Payload fills in what comes from another row only after it has asked the rule of the field.
+  if (!overrideAccess && !(await contentStaffField({ req } as never))) return rest
+  const course = asked && doc.course ? await load(req, 'courses', doc.course, 'partner') : null
+  const college = course?.partner ? await load(req, 'partners', course.partner, 'name') : null
+  const start = doc.intakeMonth && doc.intakeYear ? `${MONTHS[doc.intakeMonth - 1]} ${doc.intakeYear}` : null
+  return { ...rest, label: [label || 'No course yet', college?.name, start].filter(Boolean).join(', ') }
 }

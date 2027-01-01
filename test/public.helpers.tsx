@@ -36,7 +36,7 @@ export const seed = async (payload: Payload) => {
   const partner = await make(payload, 'partners', { name: `Uni ${live.partner}`, slug: slug(live.partner), website: 'https://uni.test.invalid', agreementNote: 'SECRET-NOTE' })
   const campus = await make(payload, 'campuses', { partner: partner.id, name: `Campus ${live.campus}`, city: 'Testville' })
   const course = await make(payload, 'courses', {
-    partner: partner.id, title: `Course ${live.course}`, slug: slug(live.course), level: 'master', officialUrl: 'https://uni.test.invalid/course', subject: 'Data', visaStatus: 'on_list', duration: '1 year',
+    partner: partner.id, title: `Course ${live.course}`, slug: slug(live.course), level: 'master', officialUrl: 'https://uni.test.invalid/course', subject: 'Data', visaStatus: 'on_list', visaListName: 'Test list', duration: '1 year',
   })
   const offering = await make(payload, 'offerings', { course: course.id, campus: campus.id, intakeMonth: 9, intakeYear: 2027, feeNonEuCents: 1250000 })
   const scholarship = await make(payload, 'scholarships', { title: `Award ${live.scholarship}`, giver: 'partner', partner: partner.id })
@@ -47,7 +47,7 @@ export const seed = async (payload: Payload) => {
   const draftCampus = await make(payload, 'campuses', { partner: partner.id, name: `Campus ${hidden.draftCampus}`, city: 'Hiddenville' }, true)
   await make(payload, 'offerings', { course: course.id, campus: draftCampus.id, intakeMonth: 5, intakeYear: 2027, feeNonEuCents: 777700 })
   const course_ = (p: Doc, w: string, extra: Data = {}, draft = false) =>
-    make(payload, 'courses', { partner: p.id, title: `Course ${w}`, slug: slug(w), level: 'master', officialUrl: 'https://uni.test.invalid/c', ...extra }, draft)
+    make(payload, 'courses', { partner: p.id, title: `Course ${w}`, slug: slug(w), level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://uni.test.invalid/c', ...extra }, draft)
   await course_(partner, hidden.draftCourse, {}, true)
   await course_(partner, hidden.archivedCourse, { archivedAt: ARCHIVED })
   const archived = await make(payload, 'partners', { name: `Uni ${hidden.archivedPartner}`, slug: slug(hidden.archivedPartner), website: 'https://a.test.invalid', archivedAt: ARCHIVED })

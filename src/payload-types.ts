@@ -324,7 +324,7 @@ export interface Partner {
   id: string;
   name: string;
   /**
-   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results. The addresses of all its course pages change with it.
+   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. The addresses of all its course pages change with it.
    */
   slug: string;
   /**
@@ -414,7 +414,7 @@ export interface Course {
   partner: string | Partner;
   title: string;
   /**
-   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.
+   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one.
    */
   slug: string;
   level: 'bachelor' | 'master' | 'diploma' | 'short';
@@ -422,7 +422,7 @@ export interface Course {
   duration?: string | null;
   mode?: ('full_time' | 'part_time' | 'online') | null;
   officialUrl: string;
-  visaStatus?: ('on_list' | 'not_on_list' | 'adviser_checks') | null;
+  visaStatus: 'on_list' | 'not_on_list' | 'adviser_checks';
   visaListName?: string | null;
   /**
    * Set and publish to take this off the public site. Clear it to bring it back.
@@ -511,6 +511,9 @@ export interface GuidePage {
     };
     [k: string]: unknown;
   };
+  /**
+   * One source for this section. A fact from another website? Put its link in the text, right beside it.
+   */
   sourceUrl: string;
   /**
    * The day you compared this with the page in Source Url. Today or earlier.
@@ -530,6 +533,7 @@ export interface GuidePage {
  */
 export interface Offering {
   id: string;
+  label?: string | null;
   course: string | Course;
   campus: string | Campus;
   intakeMonth: number;
@@ -1316,6 +1320,7 @@ export interface GuidePagesSelect<T extends boolean = true> {
  * via the `definition` "offerings_select".
  */
 export interface OfferingsSelect<T extends boolean = true> {
+  label?: T;
   course?: T;
   campus?: T;
   intakeMonth?: T;

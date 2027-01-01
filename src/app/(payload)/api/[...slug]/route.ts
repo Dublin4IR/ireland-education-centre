@@ -24,11 +24,21 @@ const refusal = async (request: Request) => {
   return Response.json({ errors: [{ message }] }, { status: 400 })
 }
 
+// "Edit many" shows the message alone and leaves out why a row was refused. It is the only one of Payload's lists that sends a form;
+// "Publish", "Unpublish" and "Delete" send JSON and show the reasons below the message by themselves.
+const withReasons = async (request: Request, response: Response) => {
+  if (request.method !== 'PATCH' || response.status !== 400 || !request.headers.get('content-type')?.startsWith('multipart/form-data')) return response
+  const body = await response.clone().json()
+  if (!Array.isArray(body.docs) || !body.errors?.length) return response
+  const reasons = [...new Set(body.errors.map((error: { message: string }) => error.message))]
+  return Response.json({ ...body, message: [body.message, ...reasons.slice(0, 3)].join(' ') }, { headers: response.headers, status: response.status })
+}
+
 type Handler = ReturnType<typeof REST_GET>
 const guarded = (handler: Handler): Handler => async (request, args) => {
   const refused = await refusal(request)
   if (refused) return refused
-  const response = await handler(request, args)
+  const response = await withReasons(request, await handler(request, args))
   // An image sets its cache header before it is known to open (src/collections/Media.ts). No error is ever kept.
   if (response.status >= 400 && response.headers.get('cache-control')?.includes('public')) response.headers.delete('cache-control')
   return response

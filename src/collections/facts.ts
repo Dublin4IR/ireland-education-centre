@@ -1,8 +1,9 @@
-import type { CollectionConfig, Field, SelectFieldSingleValidation, TextFieldSingleValidation, Where } from 'payload'
+import type { CollectionConfig, Field, RelationshipFieldSingleValidation, SelectFieldSingleValidation, TextFieldSingleValidation, Where } from 'payload'
+import { relationship } from 'payload/shared'
 import { PUBLISHED, contentAccess, contentStaffAccess, contentStaffField, livePartner } from '../facts/access'
-import { addCollege, askCollege, campusesOfCourse, campusId, checkIntake, keepCampusCollege, keepCourseCollege, labelOf, onceAtCollege } from '../facts/college'
+import { addCollege, askCollege, askIntake, campusesOfCourse, campusId, checkIntake, keepCampusCollege, keepCourseCollege, labelOf, nameIntake, onceAtCollege } from '../facts/college'
 import { richBody } from '../facts/editor'
-import { archivedAt, cents, factFields, https, slug, SLUG_HELP, wholeNumber } from '../facts/fields'
+import { archivedAt, cents, factFields, https, noteDraft, slug, SLUG_FORWARDS, wholeNumber } from '../facts/fields'
 import { dropSaves } from './SavedItems'
 import { keepHistory, keepUsedLink, neverDelete, refuseIfLinked } from '../facts/refuseDelete'
 import { countedLink } from '../site/courseLink'
@@ -12,17 +13,19 @@ const drafts = { drafts: true, maxPerDoc: 0 } // 0: every version stays (D-110).
 const text = (name: string, required = false): Field => ({ name, type: 'text', required })
 const partner = (required: boolean): Field => ({ name: 'partner', type: 'relationship', relationTo: 'partners', required })
 
+// ONCE: two courses, campuses, intakes, visa steps or short links cannot be the same, so a copy would always be refused.
+
 const NO_LOGO = 'No logo on the site without the date in "Logo Permission On".'
 
 export const Partners: CollectionConfig = {
   slug: 'partners',
-  admin: { useAsTitle: 'name' },
+  admin: { useAsTitle: 'name', defaultColumns: ['name', 'slug', '_status', 'updatedAt'] },
   ...contentAccess({ and: livePartner() }),
   versions: drafts,
-  hooks: { beforeDelete: [refuseIfLinked('partner', 'courses', 'short-links', 'campuses', 'scholarships'), keepHistory] },
+  hooks: { beforeOperation: [noteDraft], beforeDelete: [refuseIfLinked('partner', 'courses', 'short-links', 'campuses', 'scholarships'), keepHistory] },
   fields: [
     text('name', true),
-    { ...slug(), admin: { description: `${SLUG_HELP} The addresses of all its course pages change with it.` } } as Field,
+    slug(true, `${SLUG_FORWARDS} The addresses of all its course pages change with it.`),
     { name: 'logo', type: 'upload', relationTo: 'media', admin: { description: NO_LOGO } },
     https('website', true),
     {
@@ -39,6 +42,7 @@ export const Partners: CollectionConfig = {
 
 export const Campuses: CollectionConfig = {
   slug: 'campuses',
+  disableDuplicate: true, // see ONCE
   admin: {
     useAsTitle: 'label',
     enableListViewSelectAPI: true, // see `labelOf`
@@ -58,8 +62,12 @@ export const Campuses: CollectionConfig = {
   fields: [labelOf('name', 'Campus'), partner(true), text('name', true), text('city'), text('county'), text('address'), ...factFields()],
 }
 
+const nameOfList: TextFieldSingleValidation = (value, { siblingData }) =>
+  (siblingData as { visaStatus?: string }).visaStatus !== 'on_list' || !!value?.trim() || 'Write the name of the official list, or choose another Visa Status.'
+
 export const Courses: CollectionConfig = {
   slug: 'courses',
+  disableDuplicate: true, // see ONCE
   admin: {
     useAsTitle: 'label',
     enableListViewSelectAPI: true, // see `labelOf`
@@ -70,7 +78,7 @@ export const Courses: CollectionConfig = {
   ...contentAccess({ and: [PUBLISHED, { archivedAt: { exists: false } }, ...livePartner('partner.')] }),
   versions: drafts,
   hooks: {
-    beforeOperation: [askCollege],
+    beforeOperation: [askCollege, noteDraft],
     beforeChange: [keepCourseCollege, onceAtCollege('courses', 'slug')],
     afterChange: [countedLink],
     afterRead: [addCollege],
@@ -81,14 +89,14 @@ export const Courses: CollectionConfig = {
     labelOf('title', 'Course'),
     partner(true),
     text('title', true),
-    slug(false), // unique per partner, see indexes
+    slug(false, SLUG_FORWARDS), // unique per partner, see indexes
     { name: 'level', type: 'select', options: ['bachelor', 'master', 'diploma', 'short'], required: true },
     { name: 'subject', type: 'text', index: true },
     text('duration'),
     { name: 'mode', type: 'select', options: ['full_time', 'part_time', 'online'] },
     https('officialUrl', true),
-    { name: 'visaStatus', type: 'select', options: ['on_list', 'not_on_list', 'adviser_checks'] },
-    text('visaListName'),
+    { name: 'visaStatus', type: 'select', options: ['on_list', 'not_on_list', 'adviser_checks'], required: true },
+    { name: 'visaListName', type: 'text', validate: nameOfList },
     { ...archivedAt, index: false } as Field, // doc 07 indexes it on partners only
     ...factFields(),
   ],
@@ -96,14 +104,23 @@ export const Courses: CollectionConfig = {
 
 export const Offerings: CollectionConfig = {
   slug: 'offerings',
-  admin: { description: 'An intake is on the site only while it, its course, its campus and their college are published and the course and the college are not archived.' },
+  disableDuplicate: true, // see ONCE
+  labels: { singular: 'Intake', plural: 'Intakes' },
+  admin: {
+    useAsTitle: 'label',
+    enableListViewSelectAPI: true, // see `labelOf`
+    listSearchableFields: ['label'],
+    defaultColumns: ['label', 'campus', 'feeNonEuCents', '_status', 'updatedAt'],
+    description: 'An intake is on the site only while it, its course, its campus and their college are published and the course and the college are not archived.',
+  },
   ...contentAccess({
     and: [PUBLISHED, ...livePartner('course.'), ...livePartner('course.partner.')], // a course is hidden by the same two fields
   }),
   versions: drafts,
-  hooks: { beforeChange: [checkIntake], beforeDelete: [neverDelete] },
+  hooks: { beforeOperation: [askIntake], beforeChange: [checkIntake], afterRead: [nameIntake], beforeDelete: [neverDelete] },
   indexes: [{ fields: ['course', 'campus'] }, { fields: ['course', 'campus', 'intakeYear', 'intakeMonth'], unique: true }],
   fields: [
+    labelOf('course.title', 'Intake'),
     { name: 'course', type: 'relationship', relationTo: 'courses', required: true },
     { name: 'campus', type: 'relationship', relationTo: 'campuses', required: true, filterOptions: campusesOfCourse, validate: campusId, admin: { components: { afterInput: ['/components/CampusRefused#CampusRefused'] } } },
     { name: 'intakeMonth', type: 'number', required: true, min: 1, max: 12, validate: wholeNumber(1, 12) }, // CHECK in facts/checks.ts
@@ -121,7 +138,7 @@ const noPartnerOrLive: Where = { or: [{ partner: { exists: false } }, { and: liv
 
 export const Scholarships: CollectionConfig = {
   slug: 'scholarships',
-  admin: { useAsTitle: 'title' },
+  admin: { useAsTitle: 'title', defaultColumns: ['title', 'giver', 'deadline', '_status', 'updatedAt'] },
   ...contentAccess({ and: [PUBLISHED, noPartnerOrLive] }),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory, dropSaves] },
@@ -146,7 +163,7 @@ const rentOnly: SelectFieldSingleValidation = (value, { siblingData }) => {
 
 export const CostFigures: CollectionConfig = {
   slug: 'cost-figures',
-  admin: { useAsTitle: 'area' },
+  admin: { useAsTitle: 'area', defaultColumns: ['area', 'category', 'accommodationType', 'amountCents', '_status'] },
   ...contentAccess(PUBLISHED),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory] },
@@ -160,9 +177,13 @@ export const CostFigures: CollectionConfig = {
   ],
 }
 
+// Loans are words only, without a link to a lender (D-251).
+const linkOfEntry: RelationshipFieldSingleValidation = (value, options) =>
+  value || (options.siblingData as { category?: string }).category === 'loans' ? relationship(value, options as never) as true : 'Choose the link that visitors follow. Only an entry about loans goes without one.'
+
 export const Essentials: CollectionConfig = {
   slug: 'essentials',
-  admin: { useAsTitle: 'provider' },
+  admin: { useAsTitle: 'provider', defaultColumns: ['provider', 'category', '_status', 'updatedAt'] },
   ...contentAccess(PUBLISHED),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory] },
@@ -174,24 +195,26 @@ export const Essentials: CollectionConfig = {
       required: true,
     },
     text('provider', true),
-    { name: 'shortLink', type: 'relationship', relationTo: 'short-links' },
+    { name: 'shortLink', type: 'relationship', relationTo: 'short-links', validate: linkOfEntry },
     { name: 'disclosureText', type: 'textarea' },
     ...factFields(),
   ],
 }
 
+const ONE_SOURCE = 'One source for this section. A fact from another website? Put its link in the text, right beside it.' // D-323
 export const GuidePages: CollectionConfig = {
   slug: 'guide-pages',
-  admin: { useAsTitle: 'title' },
+  admin: { useAsTitle: 'title', defaultColumns: ['title', 'slug', '_status', 'updatedAt'] },
   ...contentAccess(PUBLISHED),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory] },
-  fields: [text('title', true), slug(), richBody('body'), ...factFields()],
+  fields: [text('title', true), slug(), richBody('body'), ...factFields(6, ONE_SOURCE)],
 }
 
 export const VisaSteps: CollectionConfig = {
   slug: 'visa-steps',
-  admin: { useAsTitle: 'title' },
+  disableDuplicate: true, // see ONCE
+  admin: { useAsTitle: 'title', defaultColumns: ['title', 'stepOrder', '_status', 'updatedAt'] },
   ...contentAccess(PUBLISHED),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory] },
@@ -207,7 +230,7 @@ export const VisaSteps: CollectionConfig = {
 // Legal and plain pages. Not a fact, but with drafts so an unfinished legal text never goes live on save.
 export const Pages: CollectionConfig = {
   slug: 'pages',
-  admin: { useAsTitle: 'title' },
+  admin: { useAsTitle: 'title', defaultColumns: ['title', 'slug', '_status', 'updatedAt'] },
   ...contentAccess(PUBLISHED),
   versions: drafts,
   hooks: { beforeDelete: [keepHistory] },
@@ -217,9 +240,10 @@ export const Pages: CollectionConfig = {
 // No drafts: slug and target are NOT NULL (doc 07). Staff only: the /go/ redirect reads them in server code.
 export const ShortLinks: CollectionConfig = {
   slug: 'short-links',
+  disableDuplicate: true, // see ONCE
   admin: { useAsTitle: 'slug' },
   access: contentStaffAccess,
-  versions: true,
+  versions: { maxPerDoc: 0 }, // as for the facts
   hooks: { beforeDelete: [keepUsedLink, refuseIfLinked('shortLink', 'essentials')] },
   fields: [
     slug(),

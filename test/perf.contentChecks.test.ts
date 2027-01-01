@@ -85,6 +85,23 @@ it('a choice list of 20 courses reads the names of their colleges in one go', as
   expect(all.filter(({ text }) => /from "_partners_v"/i.test(text)).length).toBe(1)
 })
 
+// The list as an Editor opens it, among 8,000 intakes: the intakes, their courses twice (the title, then the college) and the colleges.
+// Measured on 1 Jan 2027: 20 rows and 1 row send the same statements, and the names read 43 pages.
+it('a list of 20 intakes reads the names of their courses and colleges in three goes, the same as for one intake', async () => {
+  const list = async (limit: number) => {
+    let rows: { label: string }[] = []
+    const all = await sentBy(async () => (rows = (await editor.send('GET', `/offerings?depth=0&draft=true&limit=${limit}&select[label]=true&select[feeNonEuCents]=true&select[_status]=true`)).body.docs))
+    expect(rows).toHaveLength(limit)
+    for (const { label } of rows) expect(label).toMatch(/^.+, .+, (January|September) 2027$/)
+    return all.filter(({ text }) => /^select/i.test(text))
+  }
+  const [one, twenty] = [await list(1), await list(20)]
+  const names = twenty.filter(({ text }) => /from "_(courses|partners)_v"/i.test(text) && !/_offerings_v/.test(text))
+  expect(names.length).toBe(3)
+  expect(twenty.length).toBe(one.length)
+  expect(await pages(names)).toBeLessThanOrEqual(60)
+})
+
 it('refusing to delete a picture in use, and letting an unused one go, reads at most 30 pages', async () => {
   const media = async () => (await payload.db.pool.query("INSERT INTO media (alt, filename) VALUES ('x', gen_random_uuid()) RETURNING id")).rows[0].id as string
   const used = await media()
@@ -98,8 +115,8 @@ it('refusing to delete a picture in use, and letting an unused one go, reads at 
 
 it('a delete locks the row and then asks whether it was on the site: 4 pages for a lock, 30 to look, among 20,000 versions. "Unpublish" sends no more statements than an ordinary save, and finds the newest of 200 versions in 20 pages', async () => {
   const sql = (text: string) => payload.db.pool.query(text)
-  await sql(`INSERT INTO essentials (category, provider, _status) SELECT 'bank', 'checks', 'published' FROM generate_series(1, 100)`)
-  await sql(`INSERT INTO _essentials_v (parent_id, version_category, version_provider, version__status, latest) SELECT id, 'bank', 'checks', 'published', false FROM essentials, generate_series(1, 200) WHERE provider = 'checks'`)
+  await sql(`INSERT INTO essentials (category, provider, _status) SELECT 'loans', 'checks', 'published' FROM generate_series(1, 100)`)
+  await sql(`INSERT INTO _essentials_v (parent_id, version_category, version_provider, version__status, latest) SELECT id, 'loans', 'checks', 'published', false FROM essentials, generate_series(1, 200) WHERE provider = 'checks'`)
   try {
     await sql('VACUUM ANALYZE essentials, _essentials_v')
     const link = await op(payload, 'create', 'short-links', { slug: `checks-${crypto.randomUUID()}`, targetUrl: 'https://c.test.invalid', kind: 'essentials' })
