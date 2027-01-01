@@ -95,3 +95,24 @@ it('refusing to delete a picture in use, and letting an unused one go, reads at 
   expect(await pages(checks)).toBeLessThanOrEqual(30)
   await expect(op(payload, 'delete', 'media', {}, { id: used })).rejects.toThrow(/Still used/)
 })
+
+it('a delete asks twice whether the row was on the site: 4 pages to lock it, 30 to look, among 20,000 versions', async () => {
+  const sql = (text: string) => payload.db.pool.query(text)
+  await sql(`INSERT INTO essentials (category, provider, _status) SELECT 'bank', 'checks', 'published' FROM generate_series(1, 100)`)
+  await sql(`INSERT INTO _essentials_v (parent_id, version_category, version_provider, version__status, latest) SELECT id, 'bank', 'checks', 'published', false FROM essentials, generate_series(1, 200) WHERE provider = 'checks'`)
+  try {
+    await sql('VACUUM ANALYZE essentials, _essentials_v')
+    const link = await op(payload, 'create', 'short-links', { slug: `checks-${crypto.randomUUID()}`, targetUrl: 'https://c.test.invalid', kind: 'essentials' })
+    const draft = await op(payload, 'create', 'essentials', await makeRow(payload, 'essentials'), { draft: true })
+    for (const [slug, id] of [['essentials', draft.id], ['short-links', link.id]]) {
+      const ours = (await sentBy(() => op(payload, 'delete', slug, {}, { id }))).filter(({ text, values }) => / FOR UPDATE$/.test(text) || (/^select count/i.test(text) && /_essentials_v/.test(text) && values.includes('published')))
+      expect(ours.length, slug).toBe(2)
+      const [lock, look] = [await pages([ours[0]]), await pages([ours[1]])]
+      expect(lock, slug).toBeLessThanOrEqual(4)
+      expect(look, slug).toBeLessThanOrEqual(30)
+    }
+  } finally {
+    await sql(`DELETE FROM _essentials_v WHERE version_provider = 'checks'; DELETE FROM essentials WHERE provider = 'checks'`)
+    await sql('VACUUM (FULL, ANALYZE) essentials, _essentials_v')
+  }
+})

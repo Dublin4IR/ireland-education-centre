@@ -46,6 +46,9 @@ it('free slots, bookings, the inbox and a thread stay within their page budgets'
     const adviser = await id(`SELECT id FROM users LIMIT 1`)
     const slot = await id(`SELECT id FROM consultation_slots WHERE booked_by_id IS NULL AND starts_at > now() + interval '1 day' LIMIT 1`)
 
+    const forThem = await id(`SELECT id FROM accounts WHERE email = 'perf-80@test.invalid'`)
+    const second = await id(`SELECT id FROM consultation_slots WHERE booked_by_id IS NULL AND id <> '${slot}' AND starts_at > now() + interval '1 day' LIMIT 1`)
+
     const slotAdviser = (await c.query(`SELECT adviser_id FROM consultation_slots WHERE id = $1`, [slot])).rows[0].adviser_id as string
 
     const newest = await id(`SELECT id FROM messages WHERE student_id = '${student}' ORDER BY created_at DESC LIMIT 1`)
@@ -70,6 +73,7 @@ it('free slots, bookings, the inbox and a thread stay within their page budgets'
       // name, pages at most, rows at least
       ['the free slots', 50, 190, freeSlots],
       ['book one', 60, 2, (db) => bookSlot(db, unbooked, slot)],
+      ['book one for a student', 62, 3, (db) => bookSlot(db, forThem, second, undefined, adviser)], // the staff member is locked too
       ['my bookings', 15, 1, (db) => studentTimes(db, student)],
       ['the booked times for staff', 200, 200, (db) => bookedSlots(db, { id: adviser, role: 'adviser' })],
       ['the free times for staff', 200, 190, (db) => openSlots(db, { id: adviser, role: 'adviser' })],

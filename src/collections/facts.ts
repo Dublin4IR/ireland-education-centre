@@ -4,11 +4,11 @@ import { addCollege, askCollege, campusesOfCourse, campusId, checkIntake, keepCa
 import { richBody } from '../facts/editor'
 import { archivedAt, cents, factFields, https, slug, SLUG_HELP, wholeNumber } from '../facts/fields'
 import { dropSaves } from './SavedItems'
-import { neverDelete, refuseIfLinked } from '../facts/refuseDelete'
+import { keepHistory, keepUsedLink, neverDelete, refuseIfLinked } from '../facts/refuseDelete'
 import { countedLink } from '../site/courseLink'
 
 // Public content (doc 07 4.2). "Required" means required to publish: drafts may be incomplete.
-const drafts = { drafts: true }
+const drafts = { drafts: true, maxPerDoc: 0 } // 0: every version stays (D-110). Payload keeps 100 by itself
 const text = (name: string, required = false): Field => ({ name, type: 'text', required })
 const partner = (required: boolean): Field => ({ name: 'partner', type: 'relationship', relationTo: 'partners', required })
 
@@ -19,7 +19,7 @@ export const Partners: CollectionConfig = {
   admin: { useAsTitle: 'name' },
   ...contentAccess({ and: livePartner() }),
   versions: drafts,
-  hooks: { beforeDelete: [refuseIfLinked('partner', 'courses', 'short-links', 'campuses', 'scholarships')] },
+  hooks: { beforeDelete: [refuseIfLinked('partner', 'courses', 'short-links', 'campuses', 'scholarships'), keepHistory] },
   fields: [
     text('name', true),
     { ...slug(), admin: { description: `${SLUG_HELP} The addresses of all its course pages change with it.` } } as Field,
@@ -52,7 +52,7 @@ export const Campuses: CollectionConfig = {
     beforeOperation: [askCollege],
     beforeChange: [keepCampusCollege, onceAtCollege('campuses', 'name')],
     afterRead: [addCollege],
-    beforeDelete: [refuseIfLinked('campus', 'offerings')],
+    beforeDelete: [refuseIfLinked('campus', 'offerings'), keepHistory],
   },
   indexes: [{ fields: ['partner', 'name'], unique: true }],
   fields: [labelOf('name', 'Campus'), partner(true), text('name', true), text('city'), text('county'), text('address'), ...factFields()],
@@ -124,7 +124,7 @@ export const Scholarships: CollectionConfig = {
   admin: { useAsTitle: 'title' },
   ...contentAccess({ and: [PUBLISHED, noPartnerOrLive] }),
   versions: drafts,
-  hooks: { beforeDelete: [dropSaves] },
+  hooks: { beforeDelete: [keepHistory, dropSaves] },
   fields: [
     text('title', true),
     { name: 'giver', type: 'select', options: ['government', 'partner'], required: true },
@@ -149,6 +149,7 @@ export const CostFigures: CollectionConfig = {
   admin: { useAsTitle: 'area' },
   ...contentAccess(PUBLISHED),
   versions: drafts,
+  hooks: { beforeDelete: [keepHistory] },
   fields: [
     { name: 'area', type: 'text', required: true, validate: area },
     { name: 'category', type: 'select', options: ['rent', 'food', 'transport', 'utilities', 'phone', 'insurance', 'other'], required: true },
@@ -164,6 +165,7 @@ export const Essentials: CollectionConfig = {
   admin: { useAsTitle: 'provider' },
   ...contentAccess(PUBLISHED),
   versions: drafts,
+  hooks: { beforeDelete: [keepHistory] },
   fields: [
     {
       name: 'category',
@@ -183,6 +185,7 @@ export const GuidePages: CollectionConfig = {
   admin: { useAsTitle: 'title' },
   ...contentAccess(PUBLISHED),
   versions: drafts,
+  hooks: { beforeDelete: [keepHistory] },
   fields: [text('title', true), slug(), richBody('body'), ...factFields()],
 }
 
@@ -191,6 +194,7 @@ export const VisaSteps: CollectionConfig = {
   admin: { useAsTitle: 'title' },
   ...contentAccess(PUBLISHED),
   versions: drafts,
+  hooks: { beforeDelete: [keepHistory] },
   fields: [
     { name: 'stepOrder', type: 'number', required: true, unique: true, validate: wholeNumber(1, 1000) },
     text('title', true),
@@ -206,6 +210,7 @@ export const Pages: CollectionConfig = {
   admin: { useAsTitle: 'title' },
   ...contentAccess(PUBLISHED),
   versions: drafts,
+  hooks: { beforeDelete: [keepHistory] },
   fields: [text('title', true), slug(), richBody('body'), { name: 'lastUpdated', type: 'date', required: true }],
 }
 
@@ -215,6 +220,7 @@ export const ShortLinks: CollectionConfig = {
   admin: { useAsTitle: 'slug' },
   access: contentStaffAccess,
   versions: true,
+  hooks: { beforeDelete: [keepUsedLink, refuseIfLinked('shortLink', 'essentials')] },
   fields: [
     slug(),
     { ...https('targetUrl', true), admin: { description: 'For a course link (kind partner_course with a course) this is not used: the link goes to the official address on the course.' } } as Field,

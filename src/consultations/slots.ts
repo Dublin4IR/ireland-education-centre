@@ -26,6 +26,8 @@ export const bookSlot = async (tx: Db, student: string, slot: string, now = sql`
   const other = await tx.execute(sql`
     SELECT 1 FROM consultation_slots WHERE booked_by_id = ${student} AND starts_at > ${now} AND cancelled_at IS NULL LIMIT 1`)
   if (other.rowCount) throw new APIError(`${staff ? 'This student already has' : 'You already have'} a consultation booked. Cancel it first to choose another time.`, 409)
+  // Before the time: switching an Adviser off locks the person first, then their times (`releaseSlots`).
+  if (staff) await tx.execute(sql`SELECT 1 FROM users WHERE id = ${staff} FOR KEY SHARE`)
   // They book again, so what IEC cancelled before is no news any more (`studentTimes`).
   // Waits for nobody: `releaseSlots` may hold such a row and wait for the time that is booked here.
   await tx.execute(sql`
