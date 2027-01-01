@@ -13,10 +13,12 @@ const never = () => () => undefined
 // no form submit, no request, no storage.
 export function CostCalculator({ figures }: { figures: CostRow[] }) {
   const [area, setArea] = useState('dublin')
-  const [accommodationType, setType] = useState('shared_room')
+  const [chosen, setType] = useState<string>()
   const [insurance, setInsurance] = useState(false)
   // Chosen before the scripts are ready, or put back by the browser (autocomplete), a choice would show and not count.
   const ready = useSyncExternalStore(never, () => true, () => false)
+  // Until somebody chooses: the first kind of room that has a figure, so that the first total does not miss the rent.
+  const accommodationType = chosen ?? Object.keys(t.accommodations).find((type) => figures.some((f) => f.area === area && f.category === 'rent' && f.accommodationType === type)) ?? 'shared_room'
   const result = estimate(figures, { area, accommodationType, insurance })
   return (
     <div>

@@ -91,7 +91,7 @@ export const routes = (s: Seed): [string, (p: never) => unknown, Props][] => [
   ['/search', SearchPage, { searchParams: {} }],
   [`/search?q=${s.live.course}`, SearchPage, { searchParams: { q: s.live.course } }],
 ]
-export { CoursePage, CoursesPage, GuidePage, HomePage, NotFound, LegalPage, PartnerPage, PartnersPage, PillarPage, ScholarshipsPage }
+export { CoursePage, CoursesPage, EssentialsPage, GuidePage, HomePage, NotFound, LegalPage, PartnerPage, PartnersPage, PillarPage, ScholarshipsPage, SearchPage }
 
 // The menu and footer need settings. They are saved for the test and put back afterwards (the database is shared).
 export const withSettings = async (payload: Payload) => {

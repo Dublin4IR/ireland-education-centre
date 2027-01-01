@@ -7,8 +7,7 @@ const THEME_SCRIPT = "'sha256-eW4XVtkvWTCtmjlnNAPE5rZMcNdfXCcVtmT7b4zs/SM='"
 
 // The Content-Security-Policy of every answer: only scripts carrying this request's nonce run, so text that slips through
 // as HTML cannot act as the reader. Next copies the nonce from the request header onto its own scripts, which works because
-// every page is made per request. (Not src/app/global-not-found.tsx, which is built once: its scripts are refused, and it
-// needs none.) A new outside address that a page loads or calls has to be added here.
+// every page is made per request. A new outside address that a page loads or calls has to be added here.
 // Styles stay open: pages use style attributes, which no nonce covers, and a nonce would switch 'unsafe-inline' off.
 export const policy = (nonce: string, upload = uploadOrigin()) =>
   [
