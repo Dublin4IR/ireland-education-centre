@@ -328,7 +328,7 @@ describe('where each fact comes from', () => {
     const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid', ...src('partner', k) })
     const campus = await make(payload, 'campuses', { partner: partner.id, name: `Campus ${k}`, city: 'Town', ...src('campus', k) })
     const hiddenCampus = await make(payload, 'campuses', { partner: partner.id, name: `Hidden ${k}`, ...src('hidden', k) }, true)
-    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c', ...src('course', k) })
+    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c', ...src('course', k) })
     const offering = (campusId: string, month: number, fee: number, source: object) => make(payload, 'offerings', { course: course.id, campus: campusId, intakeMonth: month, intakeYear: 2027, feeNonEuCents: fee, ...source })
     await offering(campus.id, 1, 1111100, src('fee-fresh', k))
     await offering(campus.id, 9, 2222200, src('fee-overdue', k, '2026-01-01T12:00:00.000Z', 1)) // checked in January, due again in February
@@ -379,7 +379,7 @@ describe('course cards', () => {
     const hidden = await make(payload, 'campuses', { partner: partner.id, name: `Hidden ${k}` }, true)
     const courses = []
     for (let i = 0; i < n; i++) {
-      const c = await make(payload, 'courses', { partner: partner.id, title: `Course ${k} ${i}`, slug: `c-${k}-${i}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+      const c = await make(payload, 'courses', { partner: partner.id, title: `Course ${k} ${i}`, slug: `c-${k}-${i}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
       await make(payload, 'offerings', { course: c.id, campus: campus.id, intakeMonth: 9, intakeYear: 2027, feeNonEuCents: 100 })
       await make(payload, 'offerings', { course: c.id, campus: hidden.id, intakeMonth: 1, intakeYear: 2028, feeNonEuCents: 100 })
       courses.push(c)
@@ -415,7 +415,7 @@ describe('course cards', () => {
     const w = await world(1)
     expect(await document(PartnerPage, { params: { slug: w.slug }, searchParams: {} })).not.toContain(TBC)
     expect(await document(CoursePage, { params: { partner: w.slug, course: `c-${w.k}-0` } })).not.toContain(TBC)
-    const bare = await make(payload, 'courses', { partner: w.partner, title: `Bare ${w.k}`, slug: `bare-${w.k}`, level: 'master', officialUrl: 'https://u.test.invalid/b' })
+    const bare = await make(payload, 'courses', { partner: w.partner, title: `Bare ${w.k}`, slug: `bare-${w.k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/b' })
     const hidden = await make(payload, 'campuses', { partner: w.partner, name: `Hidden2 ${w.k}` }, true)
     await make(payload, 'offerings', { course: bare.id, campus: hidden.id, intakeMonth: 1, intakeYear: 2028, feeNonEuCents: 100 }) // of an unpublished campus: still nothing to show
     for (const [Page, props] of [
@@ -455,7 +455,7 @@ describe('the course filter', () => {
     const b = await make(payload, 'partners', { name: `B ${k}`, slug: `b-${k}`, website: 'https://b.test.invalid' })
     const campusA = await make(payload, 'campuses', { partner: a.id, name: `CampusA ${k}` })
     const hiddenA = await make(payload, 'campuses', { partner: a.id, name: `HiddenA ${k}` }, true)
-    const course = (p: { id: string }, title: string) => make(payload, 'courses', { partner: p.id, title, slug: title.toLowerCase().replace(/\W+/g, '-'), level: 'master', officialUrl: 'https://x.test.invalid/c' })
+    const course = (p: { id: string }, title: string) => make(payload, 'courses', { partner: p.id, title, slug: title.toLowerCase().replace(/\W+/g, '-'), level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://x.test.invalid/c' })
     const onlyAtCampus = await course(a, `AtCampus ${k}`)
     const onlyHidden = await course(a, `AtHidden ${k}`)
     await course(b, `OfB ${k}`)

@@ -18,6 +18,7 @@ import * as migration_20261228_050235_staff_changes from './20261228_050235_staf
 import * as migration_20261228_093547_staff_screens from './20261228_093547_staff_screens';
 import * as migration_20261230_125023_send_email from './20261230_125023_send_email';
 import * as migration_20270101_044809_database_rules from './20270101_044809_database_rules';
+import * as migration_20270101_091314_who_changed_it from './20270101_091314_who_changed_it';
 
 export const migrations = [
   {
@@ -118,6 +119,11 @@ export const migrations = [
   {
     up: migration_20270101_044809_database_rules.up,
     down: migration_20270101_044809_database_rules.down,
-    name: '20270101_044809_database_rules'
+    name: '20270101_044809_database_rules',
+  },
+  {
+    up: migration_20270101_091314_who_changed_it.up,
+    down: migration_20270101_091314_who_changed_it.down,
+    name: '20270101_091314_who_changed_it'
   },
 ];

@@ -32,7 +32,7 @@ type Link = { id: string; slug: string; target_url: string; kind: string; url_ta
 const q = async <T = Link>(text: string, values: unknown[] = []) => (await payload.db.pool.query(text, values)).rows as T[]
 const linksOf = (id: string) => q('SELECT * FROM short_links WHERE course_id = $1 ORDER BY created_at', [id])
 const partner = (w = word()) => make(payload, 'partners', { name: `Uni ${w}`, slug: `u-${w}`, website: 'https://u.test.invalid' })
-const data = (p: Doc, more: object = {}) => ({ partner: p.id, title: 'MSc Data', slug: 'msc-data', level: 'master', officialUrl: 'https://u.test.invalid/one', ...more })
+const data = (p: Doc, more: object = {}) => ({ partner: p.id, title: 'MSc Data', slug: 'msc-data', level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/one', ...more })
 const course = (p: Doc, more: object = {}, draft = false) => make(payload, 'courses', data(p, more), draft)
 const change = (id: string, more: object, opts: object = {}) => op(payload, 'update', 'courses', more as never, { id, ...opts })
 const goes = async (slug: string) => (await handleEndpoints({ config, request: new Request(`http://localhost/api/go/${slug}?from=/courses`) })).headers.get('location')
@@ -200,7 +200,7 @@ describe('publishing with a trimmed answer', () => {
     await oneNewLink(id)
     const p = await partner()
     const fact = `sourceUrl: "${FACT.sourceUrl}", checkedOn: "${FACT.checkedOn}", reviewEveryMonths: 6`
-    expect(await ed.graphql(`mutation { createCourse(data: { partner: "${p.id}", title: "Made", level: master, ${fact}, ${set} }) { title } }`)).toEqual({ data: { createCourse: { title: 'Made' } } })
+    expect(await ed.graphql(`mutation { createCourse(data: { partner: "${p.id}", title: "Made", level: master, visaStatus: adviser_checks, ${fact}, ${set} }) { title } }`)).toEqual({ data: { createCourse: { title: 'Made' } } })
     await oneNewLink((await q<{ id: string }>('SELECT id FROM courses WHERE partner_id = $1', [p.id]))[0].id)
   })
 

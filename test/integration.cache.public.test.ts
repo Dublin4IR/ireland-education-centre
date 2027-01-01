@@ -55,7 +55,7 @@ it('"Apply" leaves the course page when the last deadline passes, with the same 
   const k = word()
   const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid' })
   const campus = await make(payload, 'campuses', { partner: partner.id, name: 'Main', city: 'Testville' })
-  const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+  const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
   const links = async () => [...(await document(CoursePage, { params: { partner: `u-${k}`, course: `c-${k}` } })).matchAll(/href="(\/account\/(?:saved|applications)[^"]*)"/g)].map((m) => m[1])
   const [save, apply] = [`/account/saved?course=${course.id}`, `/account/applications/new?course=${course.id}`]
   expect(await links(), 'no intake at all').toEqual([save])
@@ -90,7 +90,7 @@ describe('answers that found nothing are not kept', () => {
   it('invented partner, course, page and filter addresses make no cache entry; real ones make one each', async () => {
     const k = word()
     const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid' })
-    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
     const page = await publish(payload, 'pages', { title: 'P', slug: `p-${k}`, body: rich() })
     const LIST = { level: undefined, partner: undefined, campus: undefined, page: 1 }
     const before = store.size
@@ -115,7 +115,7 @@ describe('answers that found nothing are not kept', () => {
   it('a page number past the end shows the last page', async () => {
     const k = word()
     const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid' })
-    await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+    await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
     const last = await listCourses({ level: undefined, partner: `u-${k}`, campus: undefined, page: 77 })
     expect(last.courses).toHaveLength(1)
     expect(last.page).toBe(1)
@@ -126,7 +126,7 @@ describe('a change made outside Payload', () => {
   it('a course archived by direct SQL leaves the cached page and the sitemap at once', async () => {
     const k = word()
     const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid' })
-    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
     expect(await getCourse(`u-${k}`, `c-${k}`)).not.toBeNull() // now kept under the current version
     expect(await (await sitemap()).text()).toContain(`c-${k}`)
     await payload.db.pool.query(`UPDATE courses SET archived_at = now() WHERE id = $1`, [course.id])
@@ -141,7 +141,7 @@ describe('the version row is missing', () => {
   it('nothing is served from or stored in the cache, so an archived course cannot come back, before or after the next change', async () => {
     const k = word()
     const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid' })
-    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
     expect(await getCourse(`u-${k}`, `c-${k}`)).not.toBeNull() // kept under the current number
     await payload.db.pool.query('DELETE FROM site_version')
     const kept = store.size

@@ -9,7 +9,7 @@ import {
   ParagraphFeature,
   UnorderedListFeature,
 } from '@payloadcms/richtext-lexical'
-import type { Field, RichTextFieldValidation, TextFieldSingleValidation } from 'payload'
+import { ValidationError, type Field, type FieldHook, type RichTextFieldValidation, type TextFieldSingleValidation } from 'payload'
 import { richText } from 'payload/shared'
 
 // Payload's own check accepts any address, "javascript:" included, and leaves the cleaning to whoever renders it.
@@ -34,6 +34,14 @@ export const badLinks = (value: unknown): string | null => {
   if (!bad.length) return null
   const more = bad.length > MOST ? ` and ${bad.length - MOST} more` : ''
   return `Change or remove ${bad.length === 1 ? 'this link' : 'these links'}: ${bad.slice(0, MOST).join('; ')}${more}. ${ALLOWED}`
+}
+
+// A body that no editor made: Payload fails on it with an error of the server, or stores it in a draft.
+const isNode = (value: unknown): boolean =>
+  !!value && typeof value === 'object' && typeof (value as Node).type === 'string' && ((value as Node).children === undefined || (Array.isArray((value as Node).children) && ((value as Node).children as unknown[]).every(isNode)))
+const refuseNoText: FieldHook = ({ collection, path, req, value }) => {
+  if (value === null || value === undefined || isNode((value as { root?: unknown }).root)) return value
+  throw new ValidationError({ collection: collection?.slug, errors: [{ message: 'This text cannot be read. Load the page again and type it once more.', path: path.join('.') }], req }, req.t)
 }
 const checkBody: RichTextFieldValidation = (value, options) => badLinks(value) ?? richText(value, options)
 
@@ -66,5 +74,6 @@ export const richBody = (name: string): Field => ({
   required: true,
   editor,
   validate: checkBody,
+  hooks: { beforeValidate: [refuseNoText] },
   admin: { components: { beforeInput: ['/components/RichTextNotes#PasteHint'], Error: '/components/RichTextNotes#BodyError' } }, // a description would stand below the box
 })

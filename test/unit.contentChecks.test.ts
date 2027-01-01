@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { Campuses, Courses, GuidePages, Offerings, Partners, ShortLinks } from '../src/collections/facts'
+import { Campuses, Courses, GuidePages, Offerings, Pages, Partners, ShortLinks } from '../src/collections/facts'
 import { badLinks } from '../src/facts/editor'
 import { link, rich } from './facts.helpers'
 
@@ -30,6 +30,7 @@ it('the help texts say what the site does', () => {
   expect(Campuses.admin?.description).toMatch(/unpublish.*intakes/i)
   for (const name of ['logo', 'logoPermissionOn']) expect(field(Partners, name)).toMatch(/no logo on the site without/i)
   for (const c of [Partners, Courses, GuidePages, ShortLinks]) expect(field(c, 'slug')).toMatch(/lowercase letters, numbers.*hyphens/i)
-  for (const c of [Partners, Courses, GuidePages]) expect(field(c, 'slug')).toMatch(/breaks old links and search results/i)
+  for (const c of [GuidePages, Pages, ShortLinks]) expect(field(c, 'slug')).toMatch(/breaks old links and search results/i)
+  for (const c of [Partners, Courses]) expect(field(c, 'slug')).toMatch(/the old address leads to the new one/)
   expect(field(Partners, 'slug')).toMatch(/course pages/i)
 })

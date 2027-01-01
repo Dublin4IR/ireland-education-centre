@@ -34,7 +34,7 @@ const WHO: Who[] = ['anonymous', 'student', ...ROLES, 'admin without 2-step']
 const SEES_ALL = new Set<Who>(['admin', 'editor'])
 const PUBLIC_COLLECTIONS = ['partners', 'campuses', 'courses', 'offerings', 'scholarships', 'cost-figures', 'essentials', 'guide-pages', 'visa-steps', 'pages', 'media']
 // The fields only Admin and Editor may ever read, and the words a visitor must never meet.
-const STAFF_ONLY_KEYS = ['agreementNote', 'logoPermissionOn', 'uploadedBy']
+const STAFF_ONLY_KEYS = ['agreementNote', 'logoPermissionOn', 'uploadedBy', 'changedBy']
 const SECRET_NOTE = 'SECRET-NOTE'
 const LOGO_DATE = '2026-03-17'
 
