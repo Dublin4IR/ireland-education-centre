@@ -298,6 +298,10 @@ it('41 an email that a newer one replaced, one with nothing to say and one that 
   expect(await mail(payload, 'invite', { id: crypto.randomUUID() })).toBe('lost')
   use(console_); const { member: off } = await invite(); expect(await failedAt(off)).toBeNull()
 })
+it('42 an invite that ran out while its email waited is marked too', async () => {
+  mode = 'down'; const { member } = await invite(); await q(payload, `UPDATE company_members SET invite_expires_at = now() - interval '1 minute' WHERE id = $1`, [member])
+  expect(await later_()).toEqual([]); expect(await jobs()).toEqual([]); expect(await failedAt(member)).not.toBeNull()
+})
 it('42 the database refuses the mark: Sales gets the same answer, and the invite stands', async () => {
   const { member, email } = await invite(); mode = 'bad'
   const execute = payload.db.drizzle.execute.bind(payload.db.drizzle); let refused = 0
