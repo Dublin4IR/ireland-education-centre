@@ -13,7 +13,7 @@
     "payload": "payload",
     "load": "payload run scripts/load.ts --",
     "migrate": "payload migrate",
-    "lint": "eslint . --max-warnings 0 && tsc --noEmit",
+    "lint": "eslint . --max-warnings 0 && node node_modules/@typescript/native/bin/tsc --noEmit",
     "test": "vitest run",
     "check": "npm run lint && npm test"
   },
@@ -38,6 +38,7 @@
     "@eslint/js": "10.0.1",
     "@types/node": "22.19.9",
     "@types/react": "19.2.14",
+    "@typescript/native": "npm:typescript@7.1.2",
     "ajv": "8.20.0",
     "axe-core": "4.14.1",
     "eslint": "10.17.0",
