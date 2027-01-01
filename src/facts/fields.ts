@@ -48,7 +48,7 @@ export const https = (name: string, required = false): Field => ({ name, type: '
 
 const SLUG_FORM = 'Lowercase letters, numbers and hyphens.'
 // For a college or a course: the site sends visitors on from an address that was published before.
-export const SLUG_FORWARDS = `${SLUG_FORM} If you change it on a published page, the old address leads to the new one. Do not use an address that another one had before: its old links would stop working.`
+export const SLUG_FORWARDS = `${SLUG_FORM} If you change it on a published page, the old address leads to the new one. Better not take an address that another one had before: its old links would lead here.`
 export const slug = (unique = true, help = `${SLUG_FORM} Changing it on a published page breaks old links and search results.`): Field => ({ name: 'slug', type: 'text', required: true, unique, validate: slugText, admin: { description: help } })
 
 // Typed and shown in euro on the staff screens; the database, the API and the loader hold cents.

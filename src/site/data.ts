@@ -212,31 +212,29 @@ const courseBySlugs = cached('course', async (partnerSlug: string, slug: string)
 export const getCourse = async (partnerSlug: string, slug: string) => ((await getPartners()).some((p) => p.slug === partnerSlug) ? courseBySlugs(partnerSlug, slug) : null)
 
 // ---- old addresses ----
-// Who has this address: the college or course that uses it today, on the site or not, or else the last one that was on
-// the site with it. Every version is kept (`drafts` in collections/facts.ts), so the old addresses are all there.
+// Who was the last one on the site with this address. Every version is kept (`drafts` in collections/facts.ts), so the old
+// addresses are all there. A draft that waits with an old address does not count: until it is on the site, the old links lead on.
 // It looks past the access rules and gives an id alone: `moved` reads that row back through them.
-const ownerOf = async (table: 'partners' | 'courses', slug: string, college?: string): Promise<string | null> => {
-  const { rows } = await (await getPayload({ config })).db.drizzle.execute<{ id: string | null }>(sql`
-    SELECT id FROM (
-      (SELECT id, true AS today FROM ${sql.identifier(table)} WHERE slug = ${slug} ${college ? sql`AND partner_id = ${college}` : sql``})
-      UNION ALL
-      (SELECT parent_id, false FROM ${sql.identifier(`_${table}_v`)}
-        WHERE version_slug = ${slug} ${college ? sql`AND version_partner_id = ${college}` : sql``} AND version__status = 'published' AND version_archived_at IS NULL
-        ORDER BY updated_at DESC LIMIT 1)
-    ) a ORDER BY today DESC LIMIT 1`)
+const ON_SITE = sql`version__status = 'published' AND version_archived_at IS NULL`
+// A college that took the address of another has none of its courses, so the colleges are asked one after the other, the last one first.
+const ownerOf = async (partnerSlug: string, courseSlug?: string): Promise<string | null> => {
+  const colleges = sql`SELECT parent_id AS id, max(updated_at) AS last FROM _partners_v WHERE version_slug = ${partnerSlug} AND ${ON_SITE} GROUP BY parent_id`
+  const { rows } = await (await getPayload({ config })).db.drizzle.execute<{ id: string }>(
+    courseSlug === undefined
+      ? sql`${colleges} ORDER BY last DESC LIMIT 1`
+      : sql`SELECT parent_id AS id FROM _courses_v JOIN (${colleges}) college ON college.id = version_partner_id WHERE version_slug = ${courseSlug} AND ${ON_SITE} ORDER BY last DESC, updated_at DESC LIMIT 1`,
+  )
   return rows[0]?.id ?? null
 }
 // Where a renamed college or course is now: a path of ours, or null, also when it is not on the site (the visitor is not
 // told which). Asked only for an address that has no page, so a page that is there always wins.
-// An invented address costs one or two index lookups and no cache entry.
+// An invented address costs one index lookup and no cache entry.
 export const moved = cached('moved', async (partnerSlug: string, courseSlug?: string): Promise<string | null> => {
-  const college = await ownerOf('partners', partnerSlug)
-  if (!college) return null
-  const course = courseSlug === undefined ? null : await ownerOf('courses', courseSlug, college)
-  if (courseSlug !== undefined && !course) return null
-  const row = course ? (await read<{ slug: string; partner: string }>('courses', { where: { id: { equals: course } }, limit: 1, select: { slug: true, partner: true } })).docs[0] : undefined
-  if (course && !row) return null
-  const now = [...(await names([row?.partner ?? college])).values()][0]
+  const id = await ownerOf(partnerSlug, courseSlug)
+  if (!id) return null
+  const row = courseSlug === undefined ? undefined : (await read<{ slug: string; partner: string }>('courses', { where: { id: { equals: id } }, limit: 1, select: { slug: true, partner: true } })).docs[0]
+  if (courseSlug !== undefined && !row) return null
+  const now = [...(await names([row?.partner ?? id])).values()][0]
   if (!now || (now.slug === partnerSlug && row?.slug === courseSlug)) return null // the second: published a moment ago, and a page must not lead to itself
   return row ? `/courses/${now.slug}/${row.slug}` : `/universities/${now.slug}`
 })

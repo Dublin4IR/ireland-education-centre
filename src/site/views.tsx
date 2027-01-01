@@ -236,7 +236,7 @@ export function CourseFilterForm({ action, filter, partners, campuses }: { actio
   )
 }
 
-const query = (filter: CourseFilter, page: number) => {
+export const query = (filter: CourseFilter, page: number) => {
   const q = new URLSearchParams()
   if (filter.partner) q.set('partner', filter.partner)
   if (filter.campus) q.set('campus', filter.campus)

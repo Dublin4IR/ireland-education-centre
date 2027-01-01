@@ -325,7 +325,7 @@ export interface Partner {
   id: string;
   name: string;
   /**
-   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. Do not use an address that another one had before: its old links would stop working. The addresses of all its course pages change with it.
+   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. Better not take an address that another one had before: its old links would lead here. The addresses of all its course pages change with it.
    */
   slug: string;
   /**
@@ -417,7 +417,7 @@ export interface Course {
   partner: string | Partner;
   title: string;
   /**
-   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. Do not use an address that another one had before: its old links would stop working.
+   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. Better not take an address that another one had before: its old links would lead here.
    */
   slug: string;
   level: 'bachelor' | 'master' | 'diploma' | 'short';

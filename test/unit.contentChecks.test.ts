@@ -31,6 +31,6 @@ it('the help texts say what the site does', () => {
   for (const name of ['logo', 'logoPermissionOn']) expect(field(Partners, name)).toMatch(/no logo on the site without/i)
   for (const c of [Partners, Courses, GuidePages, ShortLinks]) expect(field(c, 'slug')).toMatch(/lowercase letters, numbers.*hyphens/i)
   for (const c of [GuidePages, Pages, ShortLinks]) expect(field(c, 'slug')).toMatch(/breaks old links and search results/i)
-  for (const c of [Partners, Courses]) expect(field(c, 'slug')).toMatch(/the old address leads to the new one\. Do not use an address that another one had/)
+  for (const c of [Partners, Courses]) expect(field(c, 'slug')).toMatch(/the old address leads to the new one\. Better not take an address that another one had/)
   expect(field(Partners, 'slug')).toMatch(/course pages/i)
 })

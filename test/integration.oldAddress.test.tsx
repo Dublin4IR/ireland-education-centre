@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { moved } from '../src/site/data'
 import { op, type Doc } from './facts.helpers'
 import { payloadInstance } from './helpers'
-import { CoursePage, document, make, PartnerPage, word } from './public.helpers'
+import { CoursePage, CoursesPage, document, make, PartnerPage, word } from './public.helpers'
 import { copies, cost, watch } from './route.helpers'
 
 // C2: the address of a published college or course was changed. Its old address sends people to the new one, and gives
@@ -87,18 +87,50 @@ describe('a renamed college', () => {
     }
   })
 
-  it('an address that another college uses today wins, also while that one is hidden, and the last user of an address counts', async () => {
+  it('an old address leads on until another college is on the site with it, and the last one that was on the site with it counts', async () => {
     const [x, a2, b2] = [slug('x'), slug('a2'), slug('b2')]
     const a = await college(x)
     await put('partners', a, { slug: a2 })
     const b = await college(x, true)
-    expect(await openCollege(x), 'a draft holds it: it will be there soon').toBe(NOT_FOUND)
+    expect(await openCollege(x), 'only a draft has it').toBe(to(`/universities/${a2}`))
     await put('partners', b, {})
     expect(await openCollege(x)).toBe('200')
     await put('partners', b, { archivedAt: '2026-12-02T12:00:00.000Z' })
-    expect(await openCollege(x), 'an archived one holds it').toBe(NOT_FOUND)
+    expect(await openCollege(x), 'the last one that had it is archived').toBe(NOT_FOUND)
     await put('partners', b, { slug: b2, archivedAt: null })
     expect(await openCollege(x)).toBe(to(`/universities/${b2}`))
+  })
+
+  it('when another college takes its old address, the old links to its courses still lead to them', async () => {
+    const [x, y, k, m, z] = [slug('x'), slug('y'), slug('k'), slug('m'), slug('z')]
+    const a = await college(x)
+    const c = await course(a, k)
+    await course(a, m)
+    await put('partners', a, { slug: y })
+    const b = await college(x)
+    expect(await openCollege(x)).toBe('200')
+    expect(await openCourse(x, k)).toBe(to(`/courses/${y}/${k}`))
+    const own = await course(b, k) // the new owner has a course with that address too: its page wins
+    expect(await openCourse(x, k)).toBe('200')
+    await put('courses', own, { slug: z })
+    await put('courses', c, { duration: '1 year' }) // saved later, and still not the last one that had this address
+    expect(await openCourse(x, k)).toBe(to(`/courses/${x}/${z}`))
+    await put('courses', own, { archivedAt: '2026-12-02T12:00:00.000Z' })
+    expect(await openCourse(x, k), 'the last one that had it is archived').toBe(NOT_FOUND)
+    expect(await openCourse(x, m)).toBe(to(`/courses/${y}/${m}`))
+  })
+
+  it('an old link to its list of courses keeps the filter and leads to the new one', async () => {
+    const [a, b] = [slug('a'), slug('b')]
+    const p = await college(a)
+    await course(p, slug('k'))
+    await put('partners', p, { slug: b })
+    const list = (searchParams: Record<string, string | string[]>) => ask(() => document(CoursesPage, { searchParams }))
+    expect(await list({ partner: a, level: 'master' })).toBe(to(`/courses?partner=${b}&level=master`))
+    expect(await list({ partner: a })).toBe(to(`/courses?partner=${b}`))
+    for (const good of [{ partner: b }, { partner: slug('invented') }, { partner: [a, b] }, { partner: '//evil.test' }]) expect(await list(good), JSON.stringify(good)).toBe('200')
+    await put('partners', p, { archivedAt: '2026-12-02T12:00:00.000Z' })
+    expect(await list({ partner: a })).toBe('200')
   })
 })
 
@@ -133,6 +165,8 @@ describe('a renamed course', () => {
     expect(await openCourse(a, never)).toBe(NOT_FOUND)
     await course(p, d, true)
     expect(await openCourse(a, d)).toBe(NOT_FOUND)
+    const waiting = await course(p, k, true)
+    expect(await openCourse(a, k), 'only a draft has its old address').toBe(to(`/courses/${a}/${l}`))
     await put('courses', c, { archivedAt: '2026-12-02T12:00:00.000Z' })
     expect(await openCourse(a, k)).toBe(NOT_FOUND)
     await put('courses', c, { archivedAt: null })
@@ -140,7 +174,7 @@ describe('a renamed course', () => {
     expect(await openCourse(a, k)).toBe(NOT_FOUND)
     await put('courses', c, {})
     expect(await openCourse(a, k)).toBe(to(`/courses/${a}/${l}`))
-    await course(p, k)
+    await put('courses', waiting, {})
     expect(await openCourse(a, k)).toBe('200')
   })
 })
@@ -177,11 +211,9 @@ it('a wrong address costs a handful of pages however long the history is, and an
   expect([costs.college.result, costs.collegeOfCourse.result, costs.course.result]).toEqual([null, null, null])
   expect(costs.oldCollege.result).toBe(`/universities/${b}`)
   expect(costs.oldCourse.result).toBe(`/courses/${b}/${l}`)
-  for (const wrong of [costs.college, costs.collegeOfCourse]) {
-    expect(wrong.queries).toBe(2) // the version number of the site, and who has the address
+  for (const wrong of [costs.college, costs.collegeOfCourse, costs.course]) {
+    expect(wrong.queries).toBe(2) // the version number of the site, and who had the address
     expect(wrong.pages).toBeLessThanOrEqual(10)
   }
-  expect(costs.course.queries).toBe(3)
-  expect(costs.course.pages).toBeLessThanOrEqual(20)
   expect(costs.oldCourse.pages).toBeLessThanOrEqual(50)
 }, 60_000)
