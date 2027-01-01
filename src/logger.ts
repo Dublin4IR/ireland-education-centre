@@ -12,6 +12,16 @@ const storageError = (error: Error) => {
   return short
 }
 
+// A refusal (an answer of 400 to 499) may name companies in quotation marks. A name may hold marks itself, so all from the
+// first to the last goes. A copy: the original's words are what the person reads.
+const unnamed = (error: Error): Error => {
+  const { status = 0, message, stack } = error as Error & { status?: number }
+  if (status < 400 || status >= 500) return error
+  const short = message.replace(/"[\s\S]*"/, '"..."')
+  if (short === message) return error
+  return Object.assign(Object.create(Object.getPrototypeOf(error)), error, { message: short, stack: stack?.replace(message, () => short) })
+}
+
 // A failed query carries its values in the error, and Payload logs the whole error: for a staff row that is the
 // password hash and the 2-step secret, for others names and emails. Keep the query and the reason, drop the values.
 const clean = (value: unknown): unknown => {
@@ -19,7 +29,7 @@ const clean = (value: unknown): unknown => {
   if ('$metadata' in value) return storageError(value)
   // Payload copies the text of what a job throws, values too, and puts the whole job in `args`, earlier tries too. Not changed
   // but copied, because Payload reads `args` again after this.
-  const error = ('args' in value ? Object.assign(new Error(value.message), { stack: value.stack }) : value) as Error & { params?: unknown; detail?: unknown; where?: unknown }
+  const error = ('args' in value ? Object.assign(new Error(value.message), { stack: value.stack }) : unnamed(value)) as Error & { params?: unknown; detail?: unknown; where?: unknown }
   const at = error.message.indexOf('\nparams:')
   if (at >= 0) {
     const short = error.message.slice(0, at)
