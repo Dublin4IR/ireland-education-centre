@@ -109,7 +109,7 @@ export const removeOrphans = async (payload: Payload) => {
       const { rows } = await payload.db.drizzle.execute<FileKey>(sql`SELECT prefix, _objectkey, filename FROM student_documents WHERE filename IN ${names}`)
       const kept = new Set(rows.map(keyOf))
       for (const Key of old.filter((k) => !kept.has(k))) {
-        await s3().send(new DeleteObjectCommand({ Bucket, Key }))
+        await s3().send(new DeleteObjectCommand({ Bucket, Key }), { abortSignal: AbortSignal.timeout(ANSWER_MS) })
         removed++
       }
     }
