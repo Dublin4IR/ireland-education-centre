@@ -115,7 +115,7 @@ describe('linking a quote', () => {
     for (const s of statuses) expect([200, 404]).toContain(s)
     // The job has the company and deletes it while the link waits for it.
     const [company, quote] = [await gone(), await newQuote(payload)]
-    const late = await whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', company], () => link(sales, quote.id, company), [['DELETE FROM companies WHERE id = $1', company]])
+    const late = await whileHeld(payload, ['SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', company], () => link(sales, quote.id, company), [['DELETE FROM company_members WHERE company_id = $1', company], ['DELETE FROM companies WHERE id = $1', company]])
     expect([late.status, said(late)]).toEqual([404, 'There is no such company any more.'])
   })
 
