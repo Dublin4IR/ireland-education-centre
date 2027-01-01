@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic'
 // inside the nearest layout below this one, come out as whole pages with the menu and footer.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // Lines that stay at the top (role="status", the warning above a form) must not hide the button that the keyboard goes back to.
+    <html lang="en" style={{ scrollPaddingTop: '6rem' }}>
       <body>{children}</body>
     </html>
   )
