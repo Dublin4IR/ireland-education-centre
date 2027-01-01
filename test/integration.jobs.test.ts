@@ -223,6 +223,33 @@ describe('overdue facts', () => {
     expect((await overdueFacts(payload)).facts.map((f) => f.id)).not.toContain(first.id)
   })
 
+  it('leaves out every fact of an archived college, and the intakes of an archived course', async () => {
+    const at = { checkedOn: LONG_AGO }
+    const [live, gone] = [await publish(payload, 'partners', at), await publish(payload, 'partners', at)]
+    const facts = async (partner: string) => {
+      const course = await publish(payload, 'courses', { partner, ...at })
+      const campus = await publish(payload, 'campuses', { partner, ...at })
+      const offering = await publish(payload, 'offerings', { course: course.id, campus: campus.id, ...at })
+      const scholarship = await publish(payload, 'scholarships', { partner, ...at })
+      return [course, campus, offering, scholarship].map((d) => d.id)
+    }
+    const [shown, hidden] = [await facts(live.id), await facts(gone.id)]
+    const ofNobody = await publish(payload, 'scholarships', { giver: 'government', partner: null, ...at })
+    const before = (await overdueFacts(payload)).total
+    await op(payload, 'update', 'partners', { archivedAt: new Date().toISOString(), _status: 'published' }, { id: gone.id })
+    const after = await overdueFacts(payload)
+    expect(before - after.total).toBe(5)
+    expect((await start('overdue-facts-email')).status).toBe(200)
+    for (const id of [live.id, ...shown, ofNobody.id]) expect(mail[0].html).toContain(id)
+    for (const id of [gone.id, ...hidden]) expect(mail[0].html).not.toContain(id)
+    await op(payload, 'update', 'courses', { archivedAt: new Date().toISOString(), _status: 'published' }, { id: shown[0] })
+    const ids = (await overdueFacts(payload)).facts.map((f) => f.id)
+    expect(ids).not.toContain(shown[0])
+    expect(ids).not.toContain(shown[2])
+    expect(ids).toContain(shown[1])
+    await query(`UPDATE partners SET review_due = NULL; UPDATE campuses SET review_due = NULL; UPDATE courses SET review_due = NULL; UPDATE offerings SET review_due = NULL; UPDATE scholarships SET review_due = NULL`)
+  })
+
   it('a failed email answers 500, keeps no address in the job, and is sent by the queue run later', async () => {
     const { email } = await newStaff(payload, 'editor')
     const { id } = await publish(payload, 'guide-pages', { checkedOn: LONG_AGO })
