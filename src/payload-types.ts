@@ -1692,9 +1692,21 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
  */
 export interface SiteSetting {
   id: string;
+  /**
+   * The full registered name of the company, as on its registration papers, not the trading name. It stands at the foot of every page.
+   */
   companyName?: string | null;
+  /**
+   * What kind of company it is, in the words of its registration papers, for example: private company limited by shares. It stands after the name.
+   */
   legalForm?: string | null;
+  /**
+   * The company number from the Companies Registration Office. Not the number of the business name: that is another one.
+   */
   companyNumber?: string | null;
+  /**
+   * The registered office of the company with its Eircode, as the Companies Registration Office has it, also when the team works somewhere else.
+   */
   registeredOffice?: string | null;
   /**
    * The order here is the order in the menu.
