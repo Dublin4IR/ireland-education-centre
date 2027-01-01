@@ -351,8 +351,8 @@ export function PartnerView({ partner, campuses, filter, listing, now }: { partn
   )
 }
 
-// research/00-verification-log.md, V-21. Three months and not six: the first of the two lists is due to close.
-const VISA_LISTS: Meta = { sourceUrl: 'https://www.qqi.ie/check-eligible-courses-for-study-visas', checkedOn: '2026-12-01', reviewDue: '2027-03-01' }
+// Source: research/00-verification-log.md, V-21, read again on 1 Jan 2027. Checked again after two months and not six: the first of the two lists is due to close.
+const VISA_LISTS: Meta = { sourceUrl: 'https://www.qqi.ie/check-eligible-courses-for-study-visas', checkedOn: '2027-01-01', reviewDue: '2027-03-01' }
 // `apply`: an intake takes applications today. The page decides it, because the course comes from the cache.
 export function CourseView({ course, apply, now }: { course: CourseDoc; apply: boolean; now?: Date }) {
   const official = safeHref(course.officialUrl)
