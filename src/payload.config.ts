@@ -43,7 +43,7 @@ import { siteUrl } from './siteUrl'
 import { goEndpoint } from './site/go'
 import { searchEndpoint } from './site/search'
 import { publicTables } from './site/tables'
-import { ownLock } from './staff/editLocks'
+import { nameHolder, ownLock, whoHasIt } from './staff/editLocks'
 import { guardTotpCodes } from './staff/totpCodes'
 import { bindTotpToSession } from './staff/totpSession'
 
@@ -91,6 +91,11 @@ const config = buildConfig({
         // Under a field whose value another row holds, also a staff email. Payload says "Value must be unique", but what was on the site cannot
         // be deleted to free it.
         error: { valueMustBeUnique: 'Already in use, maybe by an entry that is not on the site. Choose another, or change that entry instead of making a new one.' },
+        version: {
+          aboutToRestore: 'The {{label}} entry goes back to how it was on {{versionDate}}. This replaces what is in it now, also a newer draft of a colleague. That draft stays under Versions.',
+          // Payload shows this for every refusal, without the reason.
+          problemRestoringVersion: 'This version was not restored. Something in it may not be allowed any more, or the connection failed. Copy what you need from it into the entry and save there: a refusal there says why.',
+        },
         authentication: {
           emailSent: 'Check your email',
           checkYourEmailForPasswordReset: 'If this address belongs to a staff member, an email is on its way. No email? Ask an Admin for a new password.',
@@ -101,7 +106,7 @@ const config = buildConfig({
   collections: [Users, Accounts, ...Object.values(facts), Media, SavedItems, Applications, ApplicationEvents, ConsultationSlots, Messages, QuoteRequests, Signups, Companies, CompanyMembers, StudentDocuments],
   globals: [SiteSettings, RetentionSettings],
   endpoints: [startJob, countsEndpoint, privacyEndpoint, personPrivacyEndpoint, goEndpoint, searchEndpoint, confirmStoppedRun],
-  hooks: { afterError: [endedLogin] },
+  hooks: { afterError: [endedLogin, whoHasIt] },
   jobs: {
     tasks: [clearOldLogs, unconfirmedAccounts, overdueFactsEmail, ...cappedCleanUps, scanCheck, orphanFiles, sendEmailTask],
     access: { run: isCron, queue: () => false, cancel: () => false }, // the default lets any signed-in staff member
@@ -151,6 +156,7 @@ export default config.then((c) => {
   own('payload-locked-documents').access.readVersions = ({ req }) => isStaff(req.user)
   const locks = own('payload-locked-documents')
   locks.hooks.beforeValidate = [...(locks.hooks.beforeValidate ?? []), ownLock]
+  locks.hooks.afterRead = [...(locks.hooks.afterRead ?? []), nameHolder]
   // Payload's preferences routes skip the access rules above, so they get the same check.
   const preferences = own('payload-preferences')
   if (preferences.endpoints) {

@@ -202,7 +202,7 @@ describe('a short link that an Essentials entry uses', () => {
   it('stays while a draft uses it, and can go with it', async () => {
     const a = await shortLink()
     const { id } = await op(payload, 'create', 'essentials', { ...(await makeRow(payload, 'essentials')), shortLink: a.id }, { draft: true })
-    await expect(remove('short-links', a.id)).rejects.toThrow('Still used by essentials. Take it out there first, also in drafts.')
+    await expect(remove('short-links', a.id)).rejects.toThrow(/^Still used by essentials \(.+\), so k-.+ was not deleted\. Take it out there first, also in drafts\.$/)
     expect(await linkOf(id)).toBe(a.id)
     await remove('essentials', id)
     await remove('short-links', a.id)
@@ -230,5 +230,22 @@ it("Payload's own option to unpublish writes over no version of the site setting
     await save('Second', { unpublishAllLocales: true })
     const { docs } = await payload.findGlobalVersions({ slug: 'site-settings', sort: 'createdAt', req })
     expect(docs.map((d) => d.version.companyName)).toEqual(['First', 'Second'])
+  })
+})
+
+describe('C7 and B18 "Restore this version"', () => {
+  it('goes over a newer draft, which stays under Versions', async () => {
+    const { id } = await publish(payload, 'guide-pages', { title: 'First' })
+    const [old] = await q('SELECT id FROM _guide_pages_v WHERE parent_id = $1', [id])
+    await op(payload, 'update', 'guide-pages', { title: 'Draft of a colleague' }, { id, draft: true })
+    await payload.restoreVersion({ collection: 'guide-pages', id: old.id, user: editor() as never, overrideAccess: false })
+    const titles = (await q('SELECT version_title AS title, latest FROM _guide_pages_v WHERE parent_id = $1 ORDER BY latest DESC NULLS LAST, title', [id])).map((v) => [v.title, !!v.latest])
+    expect(titles).toEqual([['First', true], ['Draft of a colleague', false], ['First', false]])
+  })
+
+  it('the window says so before, and a refusal says what to do', async () => {
+    const { t } = await createLocalReq({}, payload)
+    expect(t('version:aboutToRestore', { label: 'Guide Pages', versionDate: '1 May' })).toMatch(/Guide Pages.*on 1 May.*newer draft of a colleague.*stays under Versions/)
+    expect(t('version:problemRestoringVersion')).toMatch(/was not restored.*Copy what you need/)
   })
 })

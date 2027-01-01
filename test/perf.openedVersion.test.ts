@@ -113,3 +113,16 @@ it(`a refusal costs no more than before: ${REFUSED.visitor} statements for a vis
   expect(visitor.length, visitor.join('\n')).toBeLessThanOrEqual(REFUSED.visitor)
   expect(over.length, over.join('\n')).toBeLessThanOrEqual(REFUSED.ended)
 })
+
+it('C8 the name on "Document locked" is one short statement more', async () => {
+  const { id } = await newRow(payload, 'partners')
+  await payload.db.create({ collection: 'payload-locked-documents', data: { document: { relationTo: 'partners', value: id }, user: { relationTo: 'users', value: boss.id } } })
+  const opens = async (who: typeof editor) => {
+    const user = { ...(await payload.findByID({ collection: 'users', id: who.id })), collection: 'users', _strategy: 'totp' } as never
+    return sentBy(async () => ({ status: 200, body: await payload.find({ collection: 'payload-locked-documents', depth: 1, overrideAccess: false, pagination: false, user, where: { 'document.value': { equals: id } } }) }))
+  }
+  const sales = await staffBrowser(payload, 'sales') // hears no name
+  const [named, plain] = [await opens(editor), await opens(sales)]
+  expect(named.length - plain.length).toBe(1)
+  for (const one of named.filter(({ text }) => /from "users"/.test(text))) expect((await pagesOf(one)).pages, one.text).toBeLessThanOrEqual(5) // one row by its id
+})

@@ -13,16 +13,26 @@ export const neverDelete: CollectionBeforeDeleteHook = ({ collection }) => {
 const lock = async (slug: string, id: number | string, req: PayloadRequest) =>
   (await requireTx(req)).execute(sql`SELECT 1 FROM ${sql.identifier(slug.replaceAll('-', '_'))} WHERE id = ${id} FOR UPDATE`)
 
+// What the lists in /admin call a row. Only content collections are linked here, and whoever may delete one may read them all.
+const named = async (slug: CollectionSlug, id: number | string, req: PayloadRequest) => {
+  const title = req.payload.collections[slug].config.admin.useAsTitle
+  const doc = (await req.payload.findByID({ collection: slug, id, depth: 0, draft: true, overrideAccess: true, req })) as unknown as Record<string, unknown>
+  return title && title !== 'id' && doc[title] ? String(doc[title]) : undefined
+}
+
 export const refuseIfLinked =
   (field: string, ...from: CollectionSlug[]): CollectionBeforeDeleteHook =>
   async ({ collection: { slug, versions }, id, req }) => {
     await lock(slug, id, req)
     for (const collection of from) {
       const query = { collection, where: { [field]: { equals: id } }, overrideAccess: true, req }
-      const { totalDocs } = await req.payload.count(query)
+      const one = { ...query, depth: 0, limit: 1, pagination: false, select: {} } as const
       // A change that waits in a draft is not in the row itself.
-      const waits = !totalDocs && req.payload.collections[collection].config.versions?.drafts && (await req.payload.find({ ...query, draft: true, depth: 0, limit: 1, pagination: false })).docs.length
-      if (totalDocs || waits) throw new APIError(`Still used by ${collection}. ${versions?.drafts ? 'Archive or unpublish instead.' : 'Take it out there first, also in drafts.'}`, 409, undefined, true)
+      const user = (await req.payload.find(one)).docs[0] ?? (req.payload.collections[collection].config.versions?.drafts && (await req.payload.find({ ...one, draft: true })).docs[0])
+      if (!user) continue
+      // Of many that an Admin picked in a list, this says which ones stay.
+      const [by, kept] = [await named(collection, user.id, req), (await named(slug as CollectionSlug, id, req)) ?? 'this']
+      throw new APIError(`Still used by ${collection}${by ? ` (${by})` : ''}, so ${kept} was not deleted. ${versions?.drafts ? 'Archive or unpublish it instead.' : 'Take it out there first, also in drafts.'}`, 409, undefined, true)
     }
   }
 
