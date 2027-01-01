@@ -1,5 +1,5 @@
 import { handleFormStateLocking } from '@payloadcms/ui/utilities/handleFormStateLocking'
-import { createLocalReq, type Payload } from 'payload'
+import { createLocalReq, type Payload, type Where } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { newAccount, PASSWORD } from './accounts.helpers'
 import { staffBrowser } from './applications.helpers'
@@ -164,5 +164,72 @@ describe('C5 the edit screen still works', () => {
     await opens(editor, partner)
     expect(await save(editor, partner)).toBe(200)
     expect(await locksOn(partner)).toEqual([])
+  })
+})
+
+describe('C8 and B19 who has it open', () => {
+  const nameOf = async (id: string) => (await q('SELECT name FROM users WHERE id = $1', [id]))[0].name as string
+  // The two ways a screen of /admin asks: when it is opened (and for the lists), with the request; while somebody types, without it.
+  const screens = async (me: Staff, where: Where) => {
+    const user = { ...(await payload.findByID({ collection: 'users', id: me.id })), collection: 'users', _strategy: 'totp' } as never
+    const ask = { collection: 'payload-locked-documents', depth: 1, overrideAccess: false, pagination: false, where } as const
+    const answers = [await payload.find({ ...ask, req: await createLocalReq({ user }, payload) }), await payload.find({ ...ask, user })]
+    return answers.map(({ docs }) => docs[0].user.value as unknown)
+  }
+  const lock = async (holder: string, on: { partner: string } | { global: string }) => {
+    const at = 'partner' in on ? { document: { relationTo: 'partners', value: on.partner } } : { globalSlug: on.global }
+    await payload.db.create({ collection: 'payload-locked-documents', data: { ...at, user: { relationTo: 'users', value: holder } } })
+  }
+
+  it.each(ROLES)('%s: the name and nothing more, only where they may change the entry; the API and the staff list stay as they were', async (role) => {
+    const [me, partner] = [await staffBrowser(payload, role), await newPartner()]
+    const [holder, name] = [editor.id, await nameOf(editor.id)]
+    await lock(holder, { partner })
+    await q(`DELETE FROM payload_locked_documents WHERE global_slug = 'site-settings'`)
+    await lock(holder, { global: 'site-settings' })
+    const where: Where = { and: [{ 'document.relationTo': { equals: 'partners' } }, { 'document.value': { equals: partner } }] }
+    const named = { id: holder, email: name } // the window of Payload shows `email`
+    for (const seen of await screens(me, where)) expect(seen).toEqual(role === 'admin' || role === 'editor' ? named : holder)
+    for (const seen of await screens(me, { globalSlug: { equals: 'site-settings' } })) expect(seen).toEqual(role === 'admin' ? named : holder)
+    await q(`DELETE FROM payload_locked_documents WHERE global_slug = 'site-settings'`)
+
+    const find = `where[document.value][equals]=${partner}&where[document.relationTo][equals]=partners`
+    for (const query of [find, `${find}&depth=0`, `${find}&depth=2`]) {
+      const { body } = await me.send('GET', `${LOCKS}?${query}`)
+      if (role === 'admin' && !query.includes('depth=0')) continue // an Admin reads staff anyway
+      expect(body.docs[0].user.value, query).toBe(holder)
+    }
+    const other = await me.send('GET', `/users/${holder}`)
+    expect(other.status).toBe(role === 'admin' ? 200 : 404)
+    if (role !== 'admin') expect((await me.send('GET', '/users')).body.docs.map((d: { id: string }) => d.id)).toEqual([String(me.id)])
+
+    // A save that the lock stops. Who may not save at all is refused before that, and hears of no lock.
+    const save = await me.send('PATCH', `/partners/${partner}`, { name: 'x' })
+    if (role === 'editor' || role === 'admin') {
+      expect([save.status, save.body]).toEqual([423, { errors: [{ message: `Not saved, because ${name} has this open now. Copy what you typed. When they have saved and closed it, load this page again and put your text in.` }] }])
+    } else {
+      expect(save.status).toBe(403)
+      expect(JSON.stringify(save.body)).not.toContain(name)
+    }
+  })
+
+  it('a delete says it too', async () => {
+    const draft = (await payload.create({ collection: 'guide-pages', draft: true, data: { title: 'T', slug: `t-${crypto.randomUUID()}` } as never })).id
+    await payload.db.create({ collection: 'payload-locked-documents', data: { document: { relationTo: 'guide-pages', value: draft }, user: { relationTo: 'users', value: editor.id } } })
+    const name = await nameOf(editor.id)
+    const gone = await admin.send('DELETE', `/guide-pages/${draft}`)
+    expect([gone.status, gone.body.errors[0].message]).toEqual([423, `Not deleted, because ${name} has this open now. Ask them to close it, then try again.`])
+  })
+
+  it('a student whose own row staff have open hears no name, and a visitor nothing of a lock', async () => {
+    const account = await newAccount(payload)
+    const student = new Browser()
+    await student.send('POST', '/accounts/login', { email: account.email, password: PASSWORD })
+    await payload.db.create({ collection: 'payload-locked-documents', data: { document: { relationTo: 'accounts', value: account.id }, user: { relationTo: 'users', value: editor.id } } })
+    const save = await student.send('PATCH', `/accounts/${account.id}`, { name: 'New' })
+    expect([save.status, save.body.errors[0].message]).toEqual([423, expect.stringMatching(/^Document with ID \S+ is currently locked by another user/)])
+    const visitor = await new Browser().send('PATCH', `/accounts/${account.id}`, { name: 'New' })
+    expect(visitor.status).toBe(403)
+    expect(JSON.stringify(visitor.body)).not.toMatch(/has this open|locked/)
   })
 })

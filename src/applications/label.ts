@@ -2,13 +2,13 @@ import { sql } from '@payloadcms/db-postgres'
 import type { CollectionAfterReadHook, CollectionBeforeOperationHook, Field, PayloadRequest, Where } from 'payload'
 import { hasRole } from '../access'
 import { currentTx } from '../db/tables'
+import { MONTHS } from '../facts/dateFormat'
 import type { Application } from '../payload-types'
 
 // "Demo Student, BSc Computing, Sample College, September 2027": one application among several of one student, on every staff
 // screen. Nothing is stored, so a changed name is right at once. As `labelOf` in src/facts/college.ts: to Payload the field
 // is another name for `studentName`, so sorting works by that one, and all it needs is in the row itself.
 // In full: Payload's choice box looks for the typed words in the name once more, so "September" would never find "Sep".
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const PARTS = { studentName: true, courseTitle: true, partnerName: true, intakeMonth: true, intakeYear: true, closedAt: true }
 
 export const applicationLabel: Field = {

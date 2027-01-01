@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { plain } from '../src/applications/label'
 import { ActionForm, ActionResult } from '../src/components/ActionForm'
 import { ApplicationBox } from '../src/components/ApplicationBox'
-import { BackAgain } from '../src/components/BackAgain'
 import { DeleteFile } from '../src/components/DeleteFile'
 import { HistoryField } from '../src/components/HistoryField'
 
@@ -139,22 +138,6 @@ it('the history is read again after a saved change of status, and not before (A4
   fields.loadedStatus = { value: 'offer' }
   await show(<HistoryField {...props} />)
   expect(reads).toHaveBeenCalledTimes(2)
-})
-
-it('Back to an entry that Next leaves alone loads the page of the address; a link inside the page does not (A6)', async () => {
-  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
-  const go = (path: string, state: unknown) => {
-    window.history.replaceState(state, '', path)
-    window.dispatchEvent(new PopStateEvent('popstate', { state }))
-  }
-  await show(<BackAgain>page</BackAgain>)
-  expect(box.textContent).toBe('page')
-  ;(window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL('http://localhost:3000/')
-  go('/admin/collections/applications#top', null)
-  go('/admin/collections/messages', { __NA: true })
-  expect(reload).not.toHaveBeenCalled()
-  go('/admin/collections/messages?student=1', null)
-  expect(reload).toHaveBeenCalledTimes(1)
 })
 
 it('the box for an application shows what the server found, asks with the name in the body, and hands on the choice (A3)', async () => {

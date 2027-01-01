@@ -95,6 +95,18 @@ it.each([
   form = undefined
 })
 
+// Round 7a, B21: refused before, with words that showed the same date.
+it.each(['25 jun 2027', '25 JUNE 2027', ' 25 Jun 2027', '25 Jun 2027 ', '25/06/2027 '])('%j is that day, typed or pasted, as a draft or published', async (typed) => {
+  for (const paste of [false, true])
+    for (const draft of [false, true]) {
+      form = await openForm(BOX, { value: OLD })
+      await form.type(typed, paste)
+      expect(await form.save(draft)).toBe('2027-06-25T12:00:00.000Z')
+      await form.close()
+    }
+  form = undefined
+})
+
 it('a pasted date counts as a typed one', async () => {
   form = await openForm(BOX, { value: OLD })
   await form.type('25 Jun 2027', true)

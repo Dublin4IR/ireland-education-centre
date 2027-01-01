@@ -3,7 +3,7 @@
 import { DatePicker, useField, withCondition } from '@payloadcms/ui'
 import type { DateFieldClientProps } from 'payload'
 import { useState } from 'react'
-import { DATE_EXAMPLE, DATE_FORMAT, HOW_DATE } from '../facts/dateFormat'
+import { DATE_EXAMPLE, DATE_FORMAT, HOW_DATE, readTyped } from '../facts/dateFormat'
 import { Box, refusedText, type Refused } from './Box'
 
 type Changed = { type?: string; target?: unknown } | undefined
@@ -19,7 +19,8 @@ export const DateBox = withCondition(({ field, path: at, readOnly }: DateFieldCl
   const typed = (event: Changed) => {
     if (event?.type !== 'change' || !(event.target instanceof HTMLInputElement)) return // a day picked by mouse or key
     setTyping(true)
-    setValue(event.target.value.trim() ? { typed: event.target.value } : null)
+    const { value: text } = event.target
+    setValue(text.trim() ? (readTyped(text) ?? { typed: text }) : null)
   }
   return (
     <Box field={field} path={path} kind="date-time-field" locked={locked} showError={showError || (wrong !== null && !typing)} onBlur={() => setTyping(false)} message={wrong === null ? undefined : HOW_DATE}>

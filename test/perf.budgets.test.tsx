@@ -174,13 +174,13 @@ it('the page of one university, one course, a legal page, a pillar page, search 
 
 // Doc 06 section 10: "Overdue list and weekly email: one query on the reviewDue index; under 100 ms". One query per
 // kind of fact (each has its own table), so the number of statements is the number of fact collections with a review
-// date, and each must use that table's review date index. The page budget is the measured number with room.
+// date, and each must use that table's review date index. Measured 612 pages on 1 Jan 2027, with the look at each row's college (archived or not). The page budget is the measured number with room.
 it('the overdue list uses the review date index, and all its queries together take under 100 ms', async () => {
   const withDate = payload.config.collections.filter((c) => c.flattenedFields.some((f) => f.name === 'reviewDue')).length
   const { seen, plans } = await measure('overdue list', async () => {
     const { total } = await overdueFacts(payload)
     expect(total, 'the list must find overdue rows').toBeGreaterThan(1000)
-  }, { pages: 570, ms: 100, scan: 'the overdue list reads a third of all courses, so a scan is the right plan' })
+  }, { pages: 680, ms: 100, scan: 'the overdue list reads a third of all courses, so a scan is the right plan' })
   // payload.find sends a count and a list for each kind; the list is the one that sorts, and it sorts on the date.
   const lists = seen.filter((q) => /order by/i.test(q.text) && /review_due/i.test(q.text))
   expect(lists.length, 'one sorted list per kind of fact').toBeGreaterThanOrEqual(withDate)

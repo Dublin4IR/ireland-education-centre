@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { sql } from '@payloadcms/db-postgres'
 import { getPayload, type CollectionSlug, type Where } from 'payload'
 import { cached } from './versioned'
 import { isSlug, type CourseFilter, type Level } from './rules'
@@ -19,13 +20,13 @@ const META = { sourceUrl: true, checkedOn: true, reviewDue: true }
 export type Rich = unknown // Lexical JSON, drawn by richText.tsx
 
 export type Pillar = { pillar: string; brandName: string }
-export type Settings = { companyName?: string | null; legalForm?: string | null; companyNumber?: string | null; registeredOffice?: string | null; pillars: Pillar[] }
+export type Settings = { companyName?: string | null; legalForm?: string | null; companyNumber?: string | null; registeredOffice?: string | null; pillars: Pillar[]; trainingTopics?: string[] }
 export const getSettings = cached('settings', async (): Promise<Settings> => {
   const s = await (await getPayload({ config })).findGlobal({
     slug: 'site-settings',
     overrideAccess: false,
     depth: 0,
-    select: { companyName: true, legalForm: true, companyNumber: true, registeredOffice: true, pillars: true },
+    select: { companyName: true, legalForm: true, companyNumber: true, registeredOffice: true, pillars: true, trainingTopics: true },
   })
   return {
     companyName: s.companyName,
@@ -33,6 +34,7 @@ export const getSettings = cached('settings', async (): Promise<Settings> => {
     companyNumber: s.companyNumber,
     registeredOffice: s.registeredOffice,
     pillars: (s.pillars ?? []).map((p) => ({ pillar: p.pillar, brandName: p.brandName })),
+    trainingTopics: (s.trainingTopics ?? []).map((t) => t.label),
   }
 })
 
@@ -208,6 +210,34 @@ const courseBySlugs = cached('course', async (partnerSlug: string, slug: string)
 })
 // The partner is checked against the cached list first (see getPage); a course that is not there is not kept either.
 export const getCourse = async (partnerSlug: string, slug: string) => ((await getPartners()).some((p) => p.slug === partnerSlug) ? courseBySlugs(partnerSlug, slug) : null)
+
+// ---- old addresses ----
+// Who was the last one on the site with this address. Every version is kept (`drafts` in collections/facts.ts), so the old
+// addresses are all there. A draft that waits with an old address does not count: until it is on the site, the old links lead on.
+// It looks past the access rules and gives an id alone: `moved` reads that row back through them.
+const ON_SITE = sql`version__status = 'published' AND version_archived_at IS NULL`
+// A college that took the address of another has none of its courses, so the colleges are asked one after the other, the last one first.
+const ownerOf = async (partnerSlug: string, courseSlug?: string): Promise<string | null> => {
+  const colleges = sql`SELECT parent_id AS id, max(updated_at) AS last FROM _partners_v WHERE version_slug = ${partnerSlug} AND ${ON_SITE} GROUP BY parent_id`
+  const { rows } = await (await getPayload({ config })).db.drizzle.execute<{ id: string }>(
+    courseSlug === undefined
+      ? sql`${colleges} ORDER BY last DESC LIMIT 1`
+      : sql`SELECT parent_id AS id FROM _courses_v JOIN (${colleges}) college ON college.id = version_partner_id WHERE version_slug = ${courseSlug} AND ${ON_SITE} ORDER BY last DESC, updated_at DESC LIMIT 1`,
+  )
+  return rows[0]?.id ?? null
+}
+// Where a renamed college or course is now: a path of ours, or null, also when it is not on the site (the visitor is not
+// told which). Asked only for an address that has no page, so a page that is there always wins.
+// An invented address costs one index lookup and no cache entry.
+export const moved = cached('moved', async (partnerSlug: string, courseSlug?: string): Promise<string | null> => {
+  const id = await ownerOf(partnerSlug, courseSlug)
+  if (!id) return null
+  const row = courseSlug === undefined ? undefined : (await read<{ slug: string; partner: string }>('courses', { where: { id: { equals: id } }, limit: 1, select: { slug: true, partner: true } })).docs[0]
+  if (courseSlug !== undefined && !row) return null
+  const now = [...(await names([row?.partner ?? id])).values()][0]
+  if (!now || (now.slug === partnerSlug && row?.slug === courseSlug)) return null // the second: published a moment ago, and a page must not lead to itself
+  return row ? `/courses/${now.slug}/${row.slug}` : `/universities/${now.slug}`
+})
 
 // ---- other fact pages ----
 export type ScholarshipRow = { id: string; title: string; giver: string; amountText?: string | null; whoCanApply?: string | null; deadline?: string | null; partner?: string | null } & Meta

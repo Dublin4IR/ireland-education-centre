@@ -908,6 +908,16 @@
           },
           "409": {
             "$ref": "#/components/responses/ChangedMeanwhile"
+          },
+          "423": {
+            "description": "Staff have this account open. Try again a few minutes later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -4473,7 +4483,7 @@
                     },
                     "clicksByKind": {
                       "type": "object",
-                      "description": "Clicks on short links by kind of link: all time and the last 30 days. Numbers only. A kind shows once it has a click; \"removed\" is a link that no longer exists.",
+                      "description": "Clicks on short links by kind of link: all time and the last 30 days. Numbers only. A kind shows once it has a click; \"removed\" is a link that no longer exists, \"no kind\" a link without a kind.",
                       "additionalProperties": {
                         "type": "object",
                         "required": [
@@ -4854,8 +4864,8 @@
         "tags": [
           "Public site"
         ],
-        "summary": "Search partners, courses, scholarships and guide pages",
-        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first. Words that fit every row (Ireland, course, degree, programme, student, study) count only when nothing else is typed. Of the other words the first ten are looked at. When nothing has all the other words, the hits are those with the most of them, and `closest` is true. At most 120 searches in a clock hour from one address, the search page included.",
+        "summary": "Search partners, courses, scholarships, guide pages and Student Essentials providers",
+        "description": "Postgres full-text search over published rows only. At most 30 hits, best match first. A Student Essentials provider is a hit only when it has every word and one of them is in its name, and comes after all other hits. Words that fit every row (Ireland, course, degree, programme, student, study) count only when nothing else is typed. Of the other words the first ten are looked at. When nothing has all the other words, the hits are those with the most of them, and `closest` is true. `more` is true when there are more such hits than the 30. At most 120 searches in a clock hour from one address, the search page included.",
         "security": [],
         "parameters": [
           {
@@ -4879,9 +4889,14 @@
                   "additionalProperties": false,
                   "required": [
                     "hits",
-                    "closest"
+                    "closest",
+                    "more"
                   ],
                   "properties": {
+                    "more": {
+                      "type": "boolean",
+                      "description": "true: there are more hits like these, which are not in the answer."
+                    },
                     "closest": {
                       "type": "boolean",
                       "description": "true: nothing has all of the words, and the hits are the closest. false: every hit has all of them, or there are no hits."
@@ -4905,7 +4920,8 @@
                               "courses",
                               "scholarships",
                               "guide-pages",
-                              "pages"
+                              "pages",
+                              "essentials"
                             ]
                           },
                           "title": {
@@ -4914,6 +4930,18 @@
                           "href": {
                             "type": "string",
                             "description": "A page on this site."
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "accommodation",
+                              "insurance",
+                              "bank",
+                              "sim",
+                              "loans",
+                              "money_transfer"
+                            ],
+                            "description": "Only for kind essentials: where the provider is listed."
                           }
                         }
                       }

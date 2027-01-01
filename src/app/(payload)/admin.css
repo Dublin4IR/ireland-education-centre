@@ -68,3 +68,9 @@
     overflow: hidden;
   }
 }
+
+/* The six boxes of the sign-in code: the add-on draws them nearly black on black. Payload's own boxes have these colours. */
+html[data-theme='dark'] form input[maxlength='1'] {
+  background: var(--theme-elevation-100);
+  box-shadow: 0 0 0 1px var(--theme-elevation-400);
+}

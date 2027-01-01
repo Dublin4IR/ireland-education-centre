@@ -116,6 +116,21 @@ describe.each(OUTSIDE)('B1 %s', (name) => {
     await refused(who[name], `/globals/site-settings?${'x=1&'.repeat(999)}depth=9`, 'scholarships', 'the last parameter that is read')
   })
 
+  it('a page that no list has is refused before the table is asked, and never an error of ours', async () => {
+    for (const page of ['-1', '0', '1.5', '9e-7', 'Infinity', '1e99', '100001', '9223372036854775807', '', 'x']) await refused(who[name], `/scholarships?limit=10&page=${page}`, 'scholarships', `page ${page}`)
+    expect((await call(who[name], 'GET', '/scholarships?limit=10&page=2')).json.docs).toHaveLength(10)
+    expect((await call(who[name], 'GET', '/scholarships?limit=10&page=100000')).json.docs).toEqual([])
+  })
+
+  it('a made-up row in the address is never given back as ours', async () => {
+    const { rows } = await payload.db.pool.query('SELECT id FROM scholarships WHERE title = $1', [MARK])
+    const made = encodeURIComponent(JSON.stringify({ id: rows[0].id, title: 'MADE-UP' }))
+    for (const path of [`/scholarships/${rows[0].id}`, `/scholarships/${uid()}`, '/scholarships', '/globals/site-settings']) for (const q of [`data=${made}`, 'data[title]=MADE-UP', 'data=']) {
+      await refused(who[name], `${path}?${q}`, 'scholarships', `${path} ${q}`)
+      expect((await call(who[name], 'GET', `${path}?${q}`)).text, `${path} ${q}`).not.toContain('MADE-UP')
+    }
+  })
+
   it('one row by its id: `depth` up to 2', async () => {
     const { rows } = await payload.db.pool.query('SELECT id FROM scholarships WHERE title = $1', [MARK])
     expect((await call(who[name], 'GET', `/scholarships/${rows[0].id}?depth=2`)).status).toBe(200)
@@ -211,7 +226,7 @@ describe('B1 what has to go on working', () => {
   it('saving, starting an application, the search and a counted link', async () => {
     const w = word()
     const partner = await make(payload, 'partners', { name: `Uni ${w}`, slug: `u-${w}`, website: 'https://u.test.invalid' })
-    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${w}`, slug: `c-${w}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${w}`, slug: `c-${w}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
     await payload.create({ collection: 'short-links', data: { slug: `go-${w}`, targetUrl: 'https://u.test.invalid/start', kind: 'partner_course', course: course.id } })
     const post = (path: string, body: object) => call(student, 'POST', path, JSON.stringify(body), { 'content-type': 'application/json' })
     expect((await post('/saved-items/save', { course: course.id })).status).toBe(200)

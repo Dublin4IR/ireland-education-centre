@@ -30,6 +30,14 @@ curl -s -X POST $SITE_URL/api/accounts/sign-up -H 'content-type: application/jso
 Every answer must have `"name":"ValidationError"` and a `data.errors` list with a message for each field. An answer with
 only `"The following fields are invalid: ..."` means two copies: forms no longer show which field is wrong.
 
+Two more that no test can see:
+
+- **Back in `/admin`** (`src/components/BackAgain.tsx` stands on the order in which Next and our code hear of it): type in an entry,
+  press Back, "Stay on this page": the text is still there. Back again, "Leave anyway": the list opens. Once each in Chrome, Firefox and Safari.
+- **A logo on Vercel** (`src/collections/Media.ts` compares the whole address): with one published college that has a logo and a
+  permission date, `curl -s -o /dev/null -w '%{http_code}\n' $SITE_URL/api/media/file/<file name>` (a GET, not `-I`). A 404 means
+  that the right address is refused. Repair that before any logo goes on the site.
+
 The staff forms lean on how Payload fills a form (`src/components/OpenedVersion.tsx`, `KeepUnsaved.tsx`), which only a browser
 shows. Open one college in two windows and type a name in the first; save another website in the second, then save in the
 first. It must say "This was changed by someone else since you opened it" and keep the name, and its button must stay usable.
@@ -332,10 +340,10 @@ the opening. Papers go 12 months after an application closes (M11). To try it lo
 `node test/fakeS3.ts 9090` and the four settings plus `DOCS_S3_ENDPOINT=http://127.0.0.1:9090` in `.env.local`; the fake
 marks nothing clean by itself.
 
-## Images (logos and page pictures)
+## Images (logos)
 
-Partner logos and page pictures uploaded in `/admin` are kept in a private Supabase Storage bucket and served from our own
-address, `/api/media/file/<name>`. On Vercel, until the five settings below are there, uploading an image answers "not set
+Partner logos uploaded in `/admin` are kept in a private Supabase Storage bucket and served from our own address,
+`/api/media/file/<name>`. A picture cannot be put into the text of a page: nobody has asked for that yet. On Vercel, until the five settings below are there, uploading an image answers "not set
 up". A laptop without them keeps images on its own disk. Supabase and Vercel facts below were read on their sites on
 23 December 2026.
 

@@ -182,6 +182,9 @@ describe('K3 a picture in use stays', () => {
     }
     const mixed = await ask(admin, 'DELETE', `/media?where[id][in]=${live.id},${free.id}`)
     expect(mixed.json.docs.map((d: { id: string }) => d.id)).toEqual([free.id])
+    // Of many, the words say which one stays, and where it is used (B24, C26).
+    const college = (await payload.db.pool.query('SELECT name FROM partners WHERE logo_id = $1', [live.id])).rows[0].name
+    expect(mixed.json.errors.map((e: { message: string }) => e.message)).toEqual([`Still used by partners (${college}), so ${live.filename} was not deleted. Take it out there first, also in drafts.`])
     expect((await ask(admin, 'DELETE', `/media/${more.id}`)).status).toBe(200)
     expect([live, draft, old, free, more].map((m) => images.has(m.filename))).toEqual([true, true, true, false, false])
     // Out of the partner everywhere: it may go.

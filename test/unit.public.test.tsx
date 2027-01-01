@@ -9,6 +9,7 @@ import type { CostRow } from '../src/site/data'
 import { RichText, linkTarget } from '../src/site/richText'
 import { cleanQuery, clickPage, isOverdue, parseCourseFilter, safeHref } from '../src/site/rules'
 import { text } from '../src/site/text'
+import { CourseView, CalculatorView, PillarView, SearchView } from '../src/site/views'
 
 describe('course filter values', () => {
   it('keeps good values', () => {
@@ -101,6 +102,23 @@ describe('the cost calculator', () => {
     expect(page).not.toMatch(/Total/)
     expect(page).not.toContain('€0.00')
   })
+  // D-250: no figure for a shared room today. Row 26: the first total a visitor sees must not miss the rent.
+  const opensOn = (figures: CostRow[]) => /<option value="(\w+)" selected="">(?:Shared|Own|Student)/.exec(renderToStaticMarkup(<CostCalculator figures={figures} />))?.[1]
+  it('opens on the first kind of room that has a figure in that area', () => {
+    const noShared = all.filter((x) => x.accommodationType !== 'shared_room')
+    expect(opensOn(noShared)).toBe('own_room')
+    expect(renderToStaticMarkup(<CostCalculator figures={noShared} />)).not.toContain(text.calculator.incomplete)
+    expect(opensOn([...noShared, f('rent', 1, 'month', { accommodationType: 'shared_room', area: 'rest_of_ireland' })]), 'a figure of another area').toBe('own_room')
+    expect(opensOn(all), 'once staff add the figure').toBe('shared_room')
+    expect(opensOn(all.filter((x) => x.category !== 'rent')), 'no rent at all').toBe('shared_room')
+  })
+  it('the health insurance figure is called a university estimate (D-250)', () => {
+    expect(text.calculator.categories.insurance).toBe('Health insurance (university estimate)')
+  })
+  it('without scripts the page says why the boxes do not work', () => {
+    expect(renderToStaticMarkup(<CalculatorView figures={all} />)).toContain(`<noscript><p>${text.calculator.noScript}</p>`)
+    expect(renderToStaticMarkup(<CalculatorView figures={[]} />)).not.toContain(text.calculator.noScript)
+  })
   it('uses the most recently checked of two figures for one thing', () => {
     const newer = f('food', 30000, 'month', { checkedOn: '2026-12-10T12:00:00.000Z' })
     expect(estimate([...all, newer], choice).lines.find((l) => l.category === 'food')?.figure).toBe(newer)
@@ -141,6 +159,40 @@ describe('rich text', () => {
     for (const body of [null, undefined, 'x', 5, {}, { root: null }, { root: { children: 'x' } }, doc({ type: 'unknown', children: [t('kept')] })]) expect(() => renderToStaticMarkup(<RichText body={body} />)).not.toThrow()
     expect(renderToStaticMarkup(<RichText body={doc({ type: 'unknown', children: [t('kept')] })} />)).toBe('<div>kept</div>')
   })
+})
+
+describe('what the course page says about the official lists', () => {
+  const course = (visaStatus: string | null, visaListName?: string) => ({ id: '1', title: 'C', slug: 'c', level: 'master' as const, visaStatus, visaListName, partner: { name: 'P', slug: 'p' }, offerings: [] })
+  it.each(['on_list', 'not_on_list', 'adviser_checks', null])('%s: what the lists are, where that is from, and the visa page', (status) => {
+    const page = renderToStaticMarkup(<CourseView course={course(status)} apply={false} now={new Date('2027-01-02')} />)
+    expect(page).toContain(text.courses.visaLists)
+    expect(page).toContain('href="https://www.qqi.ie/check-eligible-courses-for-study-visas"')
+    expect(page).toContain('2027-01-01')
+    expect(page).toContain(`<a href="/visa">${text.guide.visaLink}</a>`)
+    expect(page).not.toContain(text.beingRechecked)
+    expect(page).not.toContain(text.courses.visaListName)
+  })
+  it('says what the name of the list is, and that the rule is being rechecked once it is old', () => {
+    const page = renderToStaticMarkup(<CourseView course={course('on_list', 'List <b>A')} apply={false} now={new Date('2027-06-01')} />)
+    expect(page).toContain(`${text.courses.visaListName}: List &lt;b&gt;A`)
+    expect(page).toContain(text.beingRechecked)
+  })
+})
+
+describe('the training topics on the page of pillar 4', () => {
+  const show = (pillar: string, topics?: string[]) => renderToStaticMarkup(<PillarView pillar={{ pillar, brandName: 'B' }} topics={topics} />)
+  it('lists what staff typed, escaped; with none the page is as before; no other pillar shows them', () => {
+    expect(show('4', ['Data', '<i>x'])).toContain(`<h2>${text.pillarTopics}</h2><ul><li>Data</li><li>&lt;i&gt;x</li></ul>`)
+    expect(show('4', [])).toBe(show('4'))
+    expect(show('4')).not.toContain(text.pillarTopics)
+    expect(show('5', ['Data'])).not.toContain('Data')
+  })
+})
+
+it('the search page says when there is more than it shows', () => {
+  const hits = [{ kind: 'scholarships', title: 'A', href: '/scholarships#1' }]
+  expect(renderToStaticMarkup(<SearchView q="x" hits={hits} more />)).toContain(text.search.more)
+  expect(renderToStaticMarkup(<SearchView q="x" hits={hits} />)).not.toContain(text.search.more)
 })
 
 it('every pillar has its own line of text', () => {

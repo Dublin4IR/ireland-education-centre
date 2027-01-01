@@ -7,8 +7,9 @@ import { Browser } from './http'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 
-// Only an Admin takes a partner or a course off the site or brings it back. What another person's save writes into
-// `archivedAt` is the live row's own value, whatever the request, an older draft or an older version says.
+// Only an Admin takes a partner or a course off the site or brings it back. Another person's save never changes `archivedAt`, whatever
+// the request, an older draft or an older version says: a draft carries on what an Admin left waiting in a draft, and what would write
+// the row itself is refused while something waits.
 let payload: Payload
 let boss: Awaited<ReturnType<typeof staffBrowser>>
 let ed: Awaited<ReturnType<typeof staffBrowser>>
@@ -53,35 +54,58 @@ describe.each([
   })
 
   // Every way in, each with a newest version that disagrees with the live row, as a draft of an Admin leaves it.
-  const ways: [string, () => Promise<unknown>][] = [
+  const publishing: [string, () => Promise<unknown>][] = [
     ['edit', () => ed.send('PATCH', `/${slug}/${id}`, { [title]: 'x' })],
-    ['draft', () => ed.send('PATCH', `/${slug}/${id}?draft=true`, { [title]: 'x' })],
-    ['autosave', () => ed.send('PATCH', `/${slug}/${id}?draft=true&autosave=true`, { [title]: 'x' })],
     ['publish', () => ed.send('PATCH', `/${slug}/${id}`, { _status: 'published' })],
     ['publish, answer without the field', () => ed.send('PATCH', `/${slug}/${id}?select[${title}]=true`, { _status: 'published' })],
-    ['unpublish', () => ed.send('PATCH', `/${slug}/${id}`, { _status: 'draft' })],
+    ['publish as if it were a draft', () => ed.send('PATCH', `/${slug}/${id}?draft=true`, { _status: 'published' })],
+    ['unpublish together with another change', () => ed.send('PATCH', `/${slug}/${id}`, { [title]: 'x', _status: 'draft' })],
+    ['a draft of a word Payload does not know', () => ed.send('PATCH', `/${slug}/${id}?draft=yes`, { [title]: 'x', _status: 'draft' })],
     ['restore', async () => ed.send('POST', `/${slug}/versions/${await oldest()}`)],
     ['many at once', () => ed.send('PATCH', `/${slug}?where[id][in]=${id}`, { [title]: 'x', archivedAt: null })],
-    ['many drafts at once', () => ed.send('PATCH', `/${slug}?draft=true&where[id][in]=${id}`, { [title]: 'x', archivedAt: null })],
     ['GraphQL', () => ed.graphql(`mutation { update${type}(id: "${id}", data: { ${title}: "x", archivedAt: null }) { id } }`)],
     ['GraphQL restore', async () => ed.graphql(`mutation { restoreVersion${type}(id: "${await oldest()}") { id } }`)],
   ]
-  it.each(ways)('an Editor cannot bring it back: %s', async (_, save) => {
-    await archive()
-    await q(`UPDATE _${slug}_v SET version_archived_at = NULL WHERE parent_id = $1`, [id])
-    const before = await versions(slug, id)
-    const res = await save()
-    const after = await versions(slug, id)
-    expect(after.length, JSON.stringify(res)).toBe(before.length + 1) // it was saved
-    expect([await live(slug, id), after[0]]).toEqual([WHEN, WHEN])
+  const drafting: [string, () => Promise<unknown>][] = [
+    ['draft', () => ed.send('PATCH', `/${slug}/${id}?draft=true`, { [title]: 'x', archivedAt: '2026-01-01T12:00:00.000Z' })],
+    ['autosave', () => ed.send('PATCH', `/${slug}/${id}?draft=true&autosave=true`, { [title]: 'x', archivedAt: null })],
+    ['many drafts at once', () => ed.send('PATCH', `/${slug}?draft=true&where[id][in]=${id}`, { [title]: 'x', archivedAt: null })],
+    ['restore as a draft', async () => ed.send('POST', `/${slug}/versions/${await oldest()}?draft=true`)],
+    ['unpublish', () => ed.send('PATCH', `/${slug}/${id}`, { _status: 'draft' })],
+    ['GraphQL', () => ed.graphql(`mutation { update${type}(id: "${id}", draft: true, data: { ${title}: "x", archivedAt: null }) { id } }`)],
+  ]
+  const WAITS: [string, string | null, string | null][] = [['bring it back', WHEN, null], ['take it off the site', null, WHEN]]
+  describe.each(WAITS)('while an Admin has a draft that would %s', (_, now, waits) => {
+    beforeEach(async () => {
+      if (now) await archive()
+      await boss.send('PATCH', `/${slug}/${id}?draft=true`, { archivedAt: waits })
+      expect([await live(slug, id), (await versions(slug, id))[0]]).toEqual([now, waits])
+    })
+    it.each(publishing)('an Editor cannot do it, and the date still waits: %s', async (_, save) => {
+      const before = await versions(slug, id)
+      expect(JSON.stringify(await save())).toContain('An Admin changed the archive date in a draft here')
+      expect([await live(slug, id), await versions(slug, id)]).toEqual([now, before])
+      await boss.send('PATCH', `/${slug}/${id}`, { _status: 'published' })
+      expect(await live(slug, id)).toBe(waits)
+    })
+    it.each(drafting)("an Editor's own draft is saved and carries the date on: %s", async (_, save) => {
+      const before = await versions(slug, id)
+      const res = await save()
+      const after = await versions(slug, id)
+      expect(after.length, JSON.stringify(res)).toBe(before.length + 1)
+      expect([await live(slug, id), after[0]]).toEqual([now, waits])
+      await boss.send('PATCH', `/${slug}/${id}`, { _status: 'published' })
+      expect(await live(slug, id)).toBe(waits)
+    })
   })
-  it.each(ways)('nor take it off the site: %s', async (_, save) => {
-    await q(`UPDATE _${slug}_v SET version_archived_at = $2 WHERE parent_id = $1`, [id, WHEN])
+
+  it.each([...publishing, ...drafting])('with nothing waiting, an Editor works as before: %s', async (_, save) => {
+    await archive()
     const before = await versions(slug, id)
     const res = await save()
     const after = await versions(slug, id)
     expect(after.length, JSON.stringify(res)).toBe(before.length + 1)
-    expect([await live(slug, id), after[0]]).toEqual([null, null])
+    expect([await live(slug, id), after[0]]).toEqual([WHEN, WHEN])
   })
 
   it('every other role, a student and an Admin without the code change nothing at all', async () => {
@@ -172,6 +196,7 @@ describe.each([
     try {
       await c.query('BEGIN')
       await c.query(`UPDATE ${slug} SET archived_at = $2 WHERE id = $1`, [id, WHEN])
+      await c.query(`UPDATE _${slug}_v SET version_archived_at = $2 WHERE parent_id = $1`, [id, WHEN])
       const saving = op(payload, 'update', slug, { [title]: 'x' }, as(editor(), { id, draft: true }))
       const waiting = async () => (await q(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%archived_at%' AND datname = current_database()`)).length
       await vi.waitFor(async () => expect(await waiting()).toBe(1), 5000)

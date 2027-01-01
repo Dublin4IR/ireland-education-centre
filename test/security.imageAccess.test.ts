@@ -239,6 +239,40 @@ describe('B6 an address with something after a `?`', () => {
   })
 })
 
+describe('another spelling of the address is no second copy', () => {
+  const hex = (c: string) => `%${c.charCodeAt(0).toString(16)}`
+  const SPELLINGS = (name: string) => [hex(name[0]) + name.slice(1), name.replaceAll('.', '%2E'), name.replaceAll('.', '%2e'), [...name].map(hex).join('')]
+  it.each([...OUTSIDE, ...NO_CODE])('not there for %s, and storage is not asked', async (name) => {
+    for (const other of SPELLINGS(image.published.filename)) {
+      const res = await call(who[name], 'GET', `/media/file/${other}`)
+      expect((NO_CODE as readonly string[]).includes(name) ? [403, 404] : [404], other).toContain(res.status)
+      notCached(res, other)
+    }
+    expect(asked()).toEqual([])
+  })
+  it.each(INSIDE)('opens for %s and is never kept', async (name) => {
+    for (const other of SPELLINGS(image.published.filename)) {
+      const res = await call(who[name], 'GET', `/media/file/${other}`)
+      expect([res.status, res.headers.get('cache-control')], other).toEqual([200, PRIVATE])
+    }
+  })
+  it('a name with spaces, accents and signs opens by the address Payload gives, and by no other', async () => {
+    const doc = await added(who.editor!, { data: await png() })
+    await show(payload, doc.id)
+    // No upload makes such a name today (`storedName`), but a script or an old row can have one.
+    const name = `Ärzte & (co) 'x' + é 50% ${word()}.png`
+    images.set(name, images.get(doc.filename)!)
+    await payload.db.pool.query('UPDATE media SET filename = $1, url = $2 WHERE id = $3', [name, `/api/media/file/${encodeURIComponent(name)}`, doc.id])
+    const { url } = (await call(null, 'GET', `/media/${doc.id}`)).json
+    const right = await call(null, 'GET', url.replace('/api', ''))
+    expect([right.status, right.headers.get('cache-control')]).toEqual([200, CACHE])
+    for (const other of [url.replace('%C3%84', '%c3%84'), url.replace('%26', '&'), url.replace('(', '%28'), url.replace("'", '%27')]) {
+      expect(other).not.toBe(url)
+      expect((await call(null, 'GET', other.replace('/api', ''))).status, other).toBe(404)
+    }
+  })
+})
+
 it('B4 a partner made and published later makes its logo public at once', async () => {
   const doc = await added(who.editor!, { data: await png() })
   const status = async () => (await call(null, 'GET', `/media/file/${doc.filename}`)).status

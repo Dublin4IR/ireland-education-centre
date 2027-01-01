@@ -38,7 +38,7 @@ export const makeRow = async (payload: Payload, slug: string): Promise<Data> => 
   const own: Record<string, () => Promise<Data>> = {
     partners: async () => ({ name: `P ${key}`, slug: `p-${key}`, website: 'https://p.test.invalid', agreementNote: 'SECRET-NOTE', logoPermissionOn: '2026-01-05T12:00:00.000Z' }),
     campuses: async () => ({ partner: await partner(), name: 'Main' }),
-    courses: async () => ({ partner: await partner(), title: 'MSc Data', slug: 'msc-data', level: 'master', officialUrl: 'https://p.test.invalid/c' }),
+    courses: async () => ({ partner: await partner(), title: 'MSc Data', slug: 'msc-data', level: 'master', officialUrl: 'https://p.test.invalid/c', visaStatus: 'adviser_checks' }),
     offerings: async () => {
       const p = await partner()
       return {
@@ -51,7 +51,7 @@ export const makeRow = async (payload: Payload, slug: string): Promise<Data> => 
     },
     scholarships: async () => ({ title: 'S', giver: 'partner', partner: await partner() }),
     'cost-figures': async () => ({ area: 'dublin', category: 'rent', accommodationType: 'shared_room', amountCents: 90000, period: 'month' }),
-    essentials: async () => ({ category: 'bank', provider: 'B' }),
+    essentials: async () => ({ category: 'bank', provider: 'B', shortLink: (await op(payload, 'create', 'short-links', { slug: `e-${key}`, targetUrl: 'https://e.test.invalid' })).id }),
     'guide-pages': async () => ({ title: 'G', slug: `g-${key}`, body: rich() }),
     'visa-steps': async () => {
       const { docs } = await payload.find({ collection: 'visa-steps', sort: '-stepOrder', limit: 1, overrideAccess: true })

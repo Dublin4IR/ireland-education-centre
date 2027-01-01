@@ -7,20 +7,22 @@ import { wholeDoc } from './wholeDoc'
 
 // Each period has its own minimum against a typing slip, 7 where 72 was meant (doc 07 4.6, guard 1).
 // `kinds`: what a shorter one makes the next run delete (guard 2).
-type Period = { name: keyof Periods; defaultValue: number; min: number; description: string; kinds: Kind[] }
+const ROWS = 'Rows to delete'
+type Period = { name: keyof Periods; label: string; defaultValue: number; min: number; description: string; kinds: Kind[] }
 const PERIODS: Period[] = [
-  { name: 'tier1Months', defaultValue: 12, min: 6, description: 'Months after a case closes until its papers are deleted.', kinds: ['papers'] },
-  { name: 'tier2Months', defaultValue: 72, min: 24, description: 'Months after a case closes until the thin record and enrolment proof are deleted.', kinds: ['cases'] },
-  { name: 'leadsMonths', defaultValue: 12, min: 3, description: 'Months until a lead nobody acted on is deleted.', kinds: ['quoteRequests', 'signups'] },
-  { name: 'unconfirmedAccountDays', defaultValue: 30, min: 7, description: 'Days until an account with no confirmed email is deleted.', kinds: ['unconfirmed'] },
-  { name: 'signinLogMonths', defaultValue: 12, min: 3, description: 'Months the sign-in log is kept, and after a student file is deleted, the log of what staff did with it.', kinds: ['signinLog', 'fileLog'] },
-  { name: 'dormantAccountMonths', defaultValue: 24, min: 12, description: 'Months without sign-in until an account is deleted.', kinds: ['unusedAccounts'] },
-  { name: 'dormantWarningDays', defaultValue: 30, min: 7, description: 'Days between the warning email and that deletion. People already warned keep the date in their email.', kinds: ['unusedAccounts'] },
-  { name: 'emptyCompanyMonths', defaultValue: 12, min: 3, description: 'Months a company account stays after the last person has left it and no invite is open. Its quote requests follow the leads period.', kinds: ['companies'] },
+  { name: 'tier1Months', label: 'Papers of a closed case (months)', defaultValue: 12, min: 6, description: 'Months after a case closes until its papers are deleted.', kinds: ['papers'] },
+  { name: 'tier2Months', label: 'Record of a closed case (months)', defaultValue: 72, min: 24, description: 'Months after a case closes until the thin record and enrolment proof are deleted.', kinds: ['cases'] },
+  { name: 'leadsMonths', label: 'Leads nobody acted on (months)', defaultValue: 12, min: 3, description: 'Months until a lead nobody acted on is deleted.', kinds: ['quoteRequests', 'signups'] },
+  { name: 'unconfirmedAccountDays', label: 'Accounts with no confirmed email (days)', defaultValue: 30, min: 7, description: 'Days until an account with no confirmed email is deleted.', kinds: ['unconfirmed'] },
+  { name: 'signinLogMonths', label: 'Sign-in log (months)', defaultValue: 12, min: 3, description: 'Months the sign-in log is kept, and after a student file is deleted, the log of what staff did with it.', kinds: ['signinLog', 'fileLog'] },
+  { name: 'dormantAccountMonths', label: 'Unused accounts (months)', defaultValue: 24, min: 12, description: 'Months without sign-in until an account is deleted.', kinds: ['unusedAccounts'] },
+  { name: 'dormantWarningDays', label: 'Warning before an unused account goes (days)', defaultValue: 30, min: 7, description: 'Days between the warning email and that deletion. People already warned keep the date in their email.', kinds: ['unusedAccounts'] },
+  { name: 'emptyCompanyMonths', label: 'Companies with nobody left (months)', defaultValue: 12, min: 3, description: 'Months a company account stays after the last person has left it and no invite is open. Its quote requests follow the leads period.', kinds: ['companies'] },
 ]
 
-const field = ({ name, defaultValue, min, description }: Period): NumberField => ({
+const field = ({ name, label, defaultValue, min, description }: Period): NumberField => ({
   name,
+  label,
   type: 'number',
   required: true,
   defaultValue,
@@ -29,7 +31,7 @@ const field = ({ name, defaultValue, min, description }: Period): NumberField =>
   validate: (value: unknown, { siblingData }: { siblingData: unknown }) => {
     if (!Number.isInteger(value) || (value as number) < min) return `Use a whole number, ${min} or more.`
     const { tier1Months } = siblingData as { tier1Months?: number }
-    if (name === 'tier2Months' && (value as number) <= (tier1Months ?? 0)) return 'Tier 2 must be longer than tier 1.'
+    if (name === 'tier2Months' && (value as number) <= (tier1Months ?? 0)) return 'The record must stay longer than the papers.'
     return true
   },
 })
@@ -79,7 +81,7 @@ const askForNumber: GlobalAfterChangeHook = async ({ data, doc, overrideAccess, 
   const warned = shorter.some((p) => p.name === 'dormantAccountMonths') ? ` It would also send the warning email to ${await countDue(tx, 'warnings', now, periods)} unused account(s), which are deleted later.` : ''
   // The number first: the panel cuts a long message short.
   const message = `If this is right, type ${total} here and save again. With the shorter period the next run would delete ${total} row(s) for ever (${lines.map((l) => `${l.words}: ${l.n}`).join('; ')}).${warned}`
-  throw new ValidationError({ global: 'retention-settings', errors: [{ path: 'confirmRows', message }] })
+  throw new ValidationError({ global: 'retention-settings', errors: [{ label: ROWS, path: 'confirmRows', message }] })
 }
 
 // How long personal data is kept. Read by the deletion jobs, so Admin only, behind 2-step (guard 4).
@@ -92,7 +94,7 @@ export const RetentionSettings: GlobalConfig = {
     ...PERIODS.map(field),
     {
       name: 'confirmRows',
-      label: 'Rows to delete',
+      label: ROWS,
       type: 'number',
       virtual: true, // never stored
       hooks: { afterRead: [() => null] }, // empties the box after a save, so the number cannot be sent twice

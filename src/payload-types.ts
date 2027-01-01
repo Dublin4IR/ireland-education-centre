@@ -312,6 +312,7 @@ export interface Campus {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -324,7 +325,7 @@ export interface Partner {
   id: string;
   name: string;
   /**
-   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results. The addresses of all its course pages change with it.
+   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. Better not take an address that another one had before: its old links would lead here. The addresses of all its course pages change with it.
    */
   slug: string;
   /**
@@ -351,6 +352,7 @@ export interface Partner {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -398,6 +400,7 @@ export interface CostFigure {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -414,7 +417,7 @@ export interface Course {
   partner: string | Partner;
   title: string;
   /**
-   * Lowercase letters, numbers and hyphens. Changing it on a published page breaks old links and search results.
+   * Lowercase letters, numbers and hyphens. If you change it on a published page, the old address leads to the new one. Better not take an address that another one had before: its old links would lead here.
    */
   slug: string;
   level: 'bachelor' | 'master' | 'diploma' | 'short';
@@ -422,7 +425,7 @@ export interface Course {
   duration?: string | null;
   mode?: ('full_time' | 'part_time' | 'online') | null;
   officialUrl: string;
-  visaStatus?: ('on_list' | 'not_on_list' | 'adviser_checks') | null;
+  visaStatus: 'on_list' | 'not_on_list' | 'adviser_checks';
   visaListName?: string | null;
   /**
    * Set and publish to take this off the public site. Clear it to bring it back.
@@ -435,6 +438,7 @@ export interface Course {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -456,6 +460,7 @@ export interface Essential {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -511,6 +516,9 @@ export interface GuidePage {
     };
     [k: string]: unknown;
   };
+  /**
+   * One source for this section. A fact from another website? Put its link in the text, right beside it.
+   */
   sourceUrl: string;
   /**
    * The day you compared this with the page in Source Url. Today or earlier.
@@ -518,6 +526,7 @@ export interface GuidePage {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -530,6 +539,7 @@ export interface GuidePage {
  */
 export interface Offering {
   id: string;
+  label?: string | null;
   course: string | Course;
   campus: string | Campus;
   intakeMonth: number;
@@ -545,6 +555,7 @@ export interface Offering {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -599,6 +610,7 @@ export interface Scholarship {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -634,6 +646,7 @@ export interface VisaStep {
   checkedOn: string;
   reviewEveryMonths: number;
   reviewDue?: string | null;
+  changedBy?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -1231,6 +1244,7 @@ export interface CampusesSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1249,6 +1263,7 @@ export interface CostFiguresSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1274,6 +1289,7 @@ export interface CoursesSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1291,6 +1307,7 @@ export interface EssentialsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1307,6 +1324,7 @@ export interface GuidePagesSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1316,6 +1334,7 @@ export interface GuidePagesSelect<T extends boolean = true> {
  * via the `definition` "offerings_select".
  */
 export interface OfferingsSelect<T extends boolean = true> {
+  label?: T;
   course?: T;
   campus?: T;
   intakeMonth?: T;
@@ -1328,6 +1347,7 @@ export interface OfferingsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1361,6 +1381,7 @@ export interface PartnersSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1380,6 +1401,7 @@ export interface ScholarshipsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1412,6 +1434,7 @@ export interface VisaStepsSelect<T extends boolean = true> {
   checkedOn?: T;
   reviewEveryMonths?: T;
   reviewDue?: T;
+  changedBy?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1692,9 +1715,21 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
  */
 export interface SiteSetting {
   id: string;
+  /**
+   * The full registered name of the company, as on its registration papers, not the trading name. It stands at the foot of the pages.
+   */
   companyName?: string | null;
+  /**
+   * What kind of company it is, in the words of its registration papers, for example: private company limited by shares. It stands after the name.
+   */
   legalForm?: string | null;
+  /**
+   * The company number from the Companies Registration Office. Not the number of the business name: that is another one.
+   */
   companyNumber?: string | null;
+  /**
+   * The registered office of the company with its Eircode, as the Companies Registration Office has it, also when the team works somewhere else.
+   */
   registeredOffice?: string | null;
   /**
    * The order here is the order in the menu.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GET as sitemap } from '../src/app/(frontend)/sitemap.xml/route'
@@ -6,9 +7,10 @@ import { allowed } from './robots.helpers'
 import { search } from '../src/site/search'
 import { getCourse, getPartner, getSitemapRows, listCourses } from '../src/site/data'
 import { parseCourseFilter } from '../src/site/rules'
-import { makeRow, op, publish, rich, uid } from './facts.helpers'
+import { makeRow, op, publish, rest, rich, uid } from './facts.helpers'
 import { payloadInstance } from './helpers'
-import { CoursePage, CoursesPage, document, make, PartnerPage, PartnersPage, routes, seed, withSettings, word, type Seed } from './public.helpers'
+import { CoursePage, CoursesPage, document, EssentialsPage, make, PartnerPage, PartnersPage, routes, ScholarshipsPage, SearchPage, seed, withSettings, word, type Seed } from './public.helpers'
+import { copies } from './route.helpers'
 
 // The site's cache is Next's; here it passes straight through.
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
@@ -59,12 +61,19 @@ describe('what a visitor can reach', () => {
     expect(page.indexOf('Academy')).toBeLessThan(page.indexOf('Languages'))
   })
 
+  it('the last error page gets the company details from the address it asks, and nothing else', async () => {
+    const asked = /const COMPANY = `([^$]+)/.exec(readFileSync('src/app/global-error.tsx', 'utf8'))![1].replace('/api/', '')
+    const answer = (await rest('GET', `${asked}&select[companyName]=true&select[legalForm]=true&select[companyNumber]=true&select[registeredOffice]=true`)).json()
+    expect(answer).toMatchObject({ companyName: 'Test Company', legalForm: 'Test Limited', companyNumber: '000000', registeredOffice: '1 Test Street, Testville' })
+    expect(Object.keys(answer)).not.toEqual(expect.arrayContaining(['trainingTopics']))
+  })
+
   it('search finds the live row, and no hidden row by its own word', async () => {
     expect((await exact(s.live.course)).map((h) => h.href)).toEqual([`/courses/${s.slug(s.live.partner)}/${s.slug(s.live.course)}`])
     expect((await exact(s.live.partner)).map((h) => h.kind)).toContain('partners')
     expect((await exact(s.live.scholarship)).map((h) => h.kind)).toEqual(['scholarships'])
     expect((await exact(s.live.guide)).map((h) => h.kind)).toEqual(['guide-pages'])
-    for (const w of hiddenWords()) expect(await search(payload, w), w).toEqual({ hits: [], closest: false })
+    for (const w of hiddenWords()) expect(await search(payload, w), w).toEqual({ hits: [], closest: false, more: false })
   })
 
   describe('ordinary words find something (Q1)', () => {
@@ -132,14 +141,14 @@ describe('what a visitor can reach', () => {
     })
     it('when nothing has all the words, those with the most of them come, and only those', async () => {
       const found = await search(payload, `law zzzq bachelor's ${k}`)
-      expect(found).toEqual({ closest: true, hits: [expect.objectContaining({ title: `Business and Law ${k}` })] })
+      expect(found).toEqual({ closest: true, more: false, hits: [expect.objectContaining({ title: `Business and Law ${k}` })] })
       // Small words take no place among the ten that are looked at.
       const long = await search(payload, `I would like to study a course of the business and law in Cork at ${k}`)
-      expect(long).toEqual({ closest: true, hits: [expect.objectContaining({ title: `Business and Law ${k}` })] })
-      expect(await search(payload, 'visa requirements')).toEqual({ closest: true, hits: expect.arrayContaining([expect.objectContaining({ href: '/visa' })]) })
+      expect(long).toEqual({ closest: true, more: false, hits: [expect.objectContaining({ title: `Business and Law ${k}` })] })
+      expect(await search(payload, 'visa requirements')).toEqual({ closest: true, more: false, hits: expect.arrayContaining([expect.objectContaining({ href: '/visa' })]) })
       expect((await search(payload, `computer science masters ${k}`)).closest).toBe(false)
-      expect(await search(payload, 'zzzq zzzqq')).toEqual({ hits: [], closest: false })
-      expect(await search(payload, 'zzzq ireland')).toEqual({ hits: [], closest: false })
+      expect(await search(payload, 'zzzq zzzqq')).toEqual({ hits: [], closest: false, more: false })
+      expect(await search(payload, 'zzzq ireland')).toEqual({ hits: [], closest: false, more: false })
     })
     it.each([['visa', '/visa'], ['cost', '/calculator'], ['insurance', '/essentials']])('%s finds our own page', async (q, href) => {
       expect(await exact(q)).toContainEqual({ kind: 'pages', title: expect.any(String), href })
@@ -207,6 +216,70 @@ describe('what a visitor can reach', () => {
     expect(paths.filter((p) => !allowed(robots().rules as { allow: string[]; disallow: string[] }, p))).toEqual([])
   })
 
+  it('says that there are more hits than the 30 it gives, and each scholarship leads to its own place on the page', async () => {
+    const k = word()
+    const first = await make(payload, 'scholarships', { title: `Award ${k}`, giver: 'government' })
+    await copies(payload, 'scholarships', first.id, 29, { title: `'Award ${k} ' || n` })
+    const exactly = await search(payload, k)
+    expect(exactly.hits).toHaveLength(30)
+    expect(exactly.more).toBe(false)
+    expect(new Set(exactly.hits.map((h) => h.href)).size).toBe(30)
+    expect(exactly.hits.map((h) => h.href)).toContain(`/scholarships#${first.id}`)
+    expect(await document(ScholarshipsPage)).toContain(`id="${first.id}"`)
+    await copies(payload, 'scholarships', first.id, 1, { title: `'Award ${k} last'` })
+    const over = await search(payload, k)
+    expect(over.hits).toHaveLength(30)
+    expect(over.more).toBe(true)
+    await payload.db.pool.query('DELETE FROM scholarships WHERE title LIKE $1', [`Award ${k}%`])
+  })
+
+  describe('providers of Student Essentials (D-322)', () => {
+    const k = `sc${word()}`
+    let link: string
+    const provider = (name: string, category: string, draft = false) => make(payload, 'essentials', { provider: name, category, shortLink: link }, draft)
+    beforeAll(async () => {
+      link = (await op(payload, 'create', 'short-links', { slug: k, targetUrl: 'https://e.test.invalid' })).id as string
+      await provider(`Three${k}`, 'sim')
+      await provider(`Swiss${k} Care`, 'insurance')
+      await provider(`Second${k}`, 'insurance')
+      await provider(`Hidden${k}`, 'sim', true)
+    })
+    afterAll(async () => {
+      for (const [table, column] of [['essentials', 'provider'], ['courses', 'title'], ['scholarships', 'title']]) await payload.db.pool.query(`DELETE FROM ${table} WHERE ${column} LIKE $1`, [`%${k}%`])
+    })
+
+    it('are found by name, also with the word of their kind, and lead to our own page', async () => {
+      const three = { kind: 'essentials', title: `Three${k}`, href: '/essentials#e-sim', category: 'sim' }
+      for (const q of [`Three${k}`, `THREE${k} sim`, `three${k} ireland`]) expect(await exact(q), q).toEqual([three])
+      expect(await exact(`swiss${k}`)).toEqual([{ kind: 'essentials', title: `Swiss${k} Care`, href: '/essentials#e-insurance', category: 'insurance' }])
+      expect(await document(EssentialsPage)).toContain('id="e-sim"')
+      const page = await document(SearchPage, { searchParams: { q: `Three${k}` } })
+      expect(page).toContain(`<a href="/essentials#e-sim">Three${k}</a> (Student Essentials: SIM cards)`)
+    })
+    it('a draft never comes up', async () => {
+      expect(await search(payload, `Hidden${k}`)).toEqual({ hits: [], closest: false, more: false })
+    })
+    it('the words of a kind lead to the Essentials page and pull in no provider', async () => {
+      for (const q of ['health insurance', 'SIM', 'sim cards', 'insurance']) {
+        const { hits } = await search(payload, q)
+        expect(hits, q).toContainEqual(expect.objectContaining({ href: '/essentials' }))
+        expect(hits.filter((h) => h.title.includes(k)), q).toEqual([])
+      }
+    })
+    it('stand under everything else, and not at all when they have only some of the words', async () => {
+      const course = await make(payload, 'courses', { partner: s.ids.partner, title: `Year three${k} Nursing`, slug: `y-${k}`, level: 'bachelor', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
+      await make(payload, 'scholarships', { title: `Award three${k}`, giver: 'government' })
+      const { hits } = await search(payload, `three${k}`)
+      expect(hits.map((h) => h.kind).slice(-1)).toEqual(['essentials'])
+      expect(hits).toHaveLength(3)
+      expect((await search(payload, `three${k} year degree`)).hits.map((h) => h.title)).toEqual([course.title])
+      expect((await search(payload, `swiss${k} nursing`)).hits.filter((h) => h.kind === 'essentials')).toEqual([])
+    })
+    it('odd texts find nothing and break nothing', async () => {
+      for (const q of ["' OR 1=1 --", `three${k}:* | sim`, '%', '$1', `three${k}' & '`]) await expect(search(payload, q), q).resolves.toBeDefined()
+    })
+  })
+
   it('a hidden course has no page, and a hidden partner has none', async () => {
     for (const w of [s.hidden.draftCourse, s.hidden.archivedCourse, s.hidden.archivedPartner, s.hidden.draftPartner]) {
       expect(await getCourse(s.slug(s.live.partner), s.slug(w)), w).toBeNull()
@@ -257,7 +330,7 @@ describe('where each fact comes from', () => {
     const partner = await make(payload, 'partners', { name: `Uni ${k}`, slug: `u-${k}`, website: 'https://u.test.invalid', ...src('partner', k) })
     const campus = await make(payload, 'campuses', { partner: partner.id, name: `Campus ${k}`, city: 'Town', ...src('campus', k) })
     const hiddenCampus = await make(payload, 'campuses', { partner: partner.id, name: `Hidden ${k}`, ...src('hidden', k) }, true)
-    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', officialUrl: 'https://u.test.invalid/c', ...src('course', k) })
+    const course = await make(payload, 'courses', { partner: partner.id, title: `Course ${k}`, slug: `c-${k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c', ...src('course', k) })
     const offering = (campusId: string, month: number, fee: number, source: object) => make(payload, 'offerings', { course: course.id, campus: campusId, intakeMonth: month, intakeYear: 2027, feeNonEuCents: fee, ...source })
     await offering(campus.id, 1, 1111100, src('fee-fresh', k))
     await offering(campus.id, 9, 2222200, src('fee-overdue', k, '2026-01-01T12:00:00.000Z', 1)) // checked in January, due again in February
@@ -308,7 +381,7 @@ describe('course cards', () => {
     const hidden = await make(payload, 'campuses', { partner: partner.id, name: `Hidden ${k}` }, true)
     const courses = []
     for (let i = 0; i < n; i++) {
-      const c = await make(payload, 'courses', { partner: partner.id, title: `Course ${k} ${i}`, slug: `c-${k}-${i}`, level: 'master', officialUrl: 'https://u.test.invalid/c' })
+      const c = await make(payload, 'courses', { partner: partner.id, title: `Course ${k} ${i}`, slug: `c-${k}-${i}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/c' })
       await make(payload, 'offerings', { course: c.id, campus: campus.id, intakeMonth: 9, intakeYear: 2027, feeNonEuCents: 100 })
       await make(payload, 'offerings', { course: c.id, campus: hidden.id, intakeMonth: 1, intakeYear: 2028, feeNonEuCents: 100 })
       courses.push(c)
@@ -344,7 +417,7 @@ describe('course cards', () => {
     const w = await world(1)
     expect(await document(PartnerPage, { params: { slug: w.slug }, searchParams: {} })).not.toContain(TBC)
     expect(await document(CoursePage, { params: { partner: w.slug, course: `c-${w.k}-0` } })).not.toContain(TBC)
-    const bare = await make(payload, 'courses', { partner: w.partner, title: `Bare ${w.k}`, slug: `bare-${w.k}`, level: 'master', officialUrl: 'https://u.test.invalid/b' })
+    const bare = await make(payload, 'courses', { partner: w.partner, title: `Bare ${w.k}`, slug: `bare-${w.k}`, level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://u.test.invalid/b' })
     const hidden = await make(payload, 'campuses', { partner: w.partner, name: `Hidden2 ${w.k}` }, true)
     await make(payload, 'offerings', { course: bare.id, campus: hidden.id, intakeMonth: 1, intakeYear: 2028, feeNonEuCents: 100 }) // of an unpublished campus: still nothing to show
     for (const [Page, props] of [
@@ -384,7 +457,7 @@ describe('the course filter', () => {
     const b = await make(payload, 'partners', { name: `B ${k}`, slug: `b-${k}`, website: 'https://b.test.invalid' })
     const campusA = await make(payload, 'campuses', { partner: a.id, name: `CampusA ${k}` })
     const hiddenA = await make(payload, 'campuses', { partner: a.id, name: `HiddenA ${k}` }, true)
-    const course = (p: { id: string }, title: string) => make(payload, 'courses', { partner: p.id, title, slug: title.toLowerCase().replace(/\W+/g, '-'), level: 'master', officialUrl: 'https://x.test.invalid/c' })
+    const course = (p: { id: string }, title: string) => make(payload, 'courses', { partner: p.id, title, slug: title.toLowerCase().replace(/\W+/g, '-'), level: 'master', visaStatus: 'adviser_checks', officialUrl: 'https://x.test.invalid/c' })
     const onlyAtCampus = await course(a, `AtCampus ${k}`)
     const onlyHidden = await course(a, `AtHidden ${k}`)
     await course(b, `OfB ${k}`)
