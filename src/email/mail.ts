@@ -17,12 +17,12 @@ const nextDay = (now: number) => new Date(now).setUTCHours(24, 5, 0, 0) // the s
 class NoService extends Error {}
 const isOff = (payload: Payload) => payload.email.name === 'console'
 
-// What the company and Sales read beside an invite: its email may not have arrived (`invite_failed_at`), or no longer that. Only for
-// the invite this try has read: a newer link has another end date, and an email from before that link knows nothing about it.
-const mark = async (payload: Payload, { kind, ids, first }: Kept, ends: Date | undefined, failed: boolean) => {
-  if (kind !== 'invite' || !ends || (failed && first < ends.getTime() - INVITE_DAYS * 24 * HOUR)) return
+// What the company and Sales read beside an invite: its email may not have arrived. Only for the invite this try has read: a newer
+// link has another end date, and an email from before that link knows nothing about it. A new link, a new invite and joining clear it.
+const markFailed = async (payload: Payload, { kind, ids, first }: Kept, ends: Date | undefined) => {
+  if (kind !== 'invite' || !ends || first < ends.getTime() - INVITE_DAYS * 24 * HOUR) return
   await payload.db.drizzle
-    .execute(sql`UPDATE company_members SET invite_failed_at = ${failed ? sql`now()` : sql`NULL`} WHERE id = ${ids.id} AND account_id IS NULL AND invite_expires_at = ${ends.toISOString()}`)
+    .execute(sql`UPDATE company_members SET invite_failed_at = now() WHERE id = ${ids.id} AND account_id IS NULL AND invite_expires_at = ${ends.toISOString()}`)
     .catch(() => null) // an email never fails on this
 }
 
@@ -30,19 +30,17 @@ const attempt = async (payload: Payload, kept: Kept): Promise<Result> => {
   const asked = Date.now() // the day the service answers for: midnight can pass while it does
   let until = kept.first + (kept.unsure ? 23 : 48) * HOUR
   let ends: Date | undefined
-  let marked: boolean | undefined
   let error: unknown
   const giveUp = async (kind: string): Promise<Result> => {
     payload.logger.error({ msg: 'an email was given up', kind })
-    await mark(payload, kept, ends, true)
+    await markFailed(payload, kept, ends)
     return { is: 'lost' }
   }
   try {
     const found = await KINDS[kept.kind](payload, kept.ids)
     if (!found) return { is: 'lost' } // nothing to say any more
-    const { until: linkEnds, failed, ...message } = found as { until?: Date; failed?: boolean; to: string | string[]; subject: string; html: string }
+    const { until: linkEnds, ...message } = found as { until?: Date; to: string | string[]; subject: string; html: string }
     ends = linkEnds
-    marked = failed
     if (ends) until = Math.min(until, ends.getTime())
     if (Date.now() > until) return await giveUp('too late')
     if (isOff(payload) && kept.tries) throw new NoService() // the key was taken out: it goes on waiting
@@ -52,14 +50,9 @@ const attempt = async (payload: Payload, kept: Kept): Promise<Result> => {
       return { is: 'waiting', next: { ...kept, tries: Math.max(1, kept.tries) }, at: midnight, ends } // at least 1: without a key it goes on waiting
     }
     await payload.sendEmail({ ...message, headers: { 'Idempotency-Key': kept.key } })
-    if (isOff(payload)) return { is: 'off' }
-    if (marked) await mark(payload, kept, ends, false)
-    return { is: 'sent' }
+    return { is: isOff(payload) ? 'off' : 'sent' }
   } catch (caught) {
-    if (caught instanceof MailRefused && caught.code === 'invalid_idempotent_request') {
-      if (marked) await mark(payload, kept, ends, false)
-      return { is: 'sent' } // an earlier try did arrive
-    }
+    if (caught instanceof MailRefused && caught.code === 'invalid_idempotent_request') return { is: 'sent' } // an earlier try did arrive
     error = caught
   }
   const refused = error instanceof MailRefused ? error : null
@@ -105,7 +98,7 @@ export const mail = async (payload: Payload, kind: Kind, ids: Ids): Promise<Sent
   }
   return keep(payload, result.next, result.at).then(() => 'waiting' as const, async () => {
     payload.logger.error({ msg: 'an email was given up', kind: 'could not be kept' })
-    await mark(payload, kept, result.ends, true)
+    await markFailed(payload, kept, result.ends)
     return 'lost' as const
   })
 }
@@ -137,7 +130,7 @@ export const sendEmailTask: TaskConfig<'send-email'> = {
       SELECT 1 FROM payload_jobs WHERE (id = ${job.id} AND input -> 'kept' ? 'over') OR (${waits(kept.kind, kept.ids)} AND completed_at IS NULL AND has_error IS NOT TRUE) LIMIT 1`).catch(() => ({ rowCount: 0 }))
     if (!over) await keep(payload, result.next, result.at).catch(async () => {
       payload.logger.error({ msg: 'an email was given up', kind: 'could not be kept' })
-      await mark(payload, kept, result.ends, true)
+      await markFailed(payload, kept, result.ends)
     })
     return { output: {} }
   },

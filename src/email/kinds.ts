@@ -9,9 +9,9 @@ import { leadEmails } from '../leads/emails'
 
 // A waiting email keeps only its kind and record ids (doc 07 4.8). What it says and whom it goes to is read when it is sent:
 // null when there is nothing to say any more (withdrawn, joined, deleted, confirmed). A link that ran out still answers, with its
-// `until`: the email is late then, and `mail` writes a line about it. `failed`: an earlier email about it was given up.
+// `until`: the email is late then, and `mail` writes a line about it.
 export type Ids = Record<string, string>
-type Ready = { to: string | string[]; subject: string; html: string; until?: Date; failed?: boolean }
+type Ready = { to: string | string[]; subject: string; html: string; until?: Date }
 const row = async <T extends Record<string, unknown>>(payload: Payload, query: SQL) => (await payload.db.drizzle.execute<T>(query)).rows[0]
 
 // The same link every time from what the row holds, so it can be made again. The row keeps only its hash, as before.
@@ -81,11 +81,11 @@ export const KINDS = {
   },
   quoteAlert: async () => (process.env.SALES_ALERT_EMAIL ? { to: process.env.SALES_ALERT_EMAIL, ...leadEmails.quoteAlert() } : null),
   invite: async (payload, { id }) => {
-    const m = await row<{ company: string; email: string; until: string; failed: boolean }>(payload, sql`
-      SELECT company_id AS company, invite_email AS email, invite_expires_at AS until, invite_failed_at IS NOT NULL AS failed FROM company_members WHERE id = ${id} AND account_id IS NULL`)
+    const m = await row<{ company: string; email: string; until: string }>(payload, sql`
+      SELECT company_id AS company, invite_email AS email, invite_expires_at AS until FROM company_members WHERE id = ${id} AND account_id IS NULL`)
     if (!m) return null
     const until = new Date(m.until)
-    return { to: m.email, ...inviteEmail(inviteToken(payload, m.company, m.email, until)), until, failed: m.failed }
+    return { to: m.email, ...inviteEmail(inviteToken(payload, m.company, m.email, until)), until }
   },
   // With the status: a newer change is an email of its own, and one that was undone is none.
   somethingChanged: async (payload, { id, status }) => {

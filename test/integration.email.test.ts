@@ -277,12 +277,11 @@ it('38 an invite that could not be kept for another try is marked, by the button
   mode = 'down'; expect(await failedAt((await noQueue(invite)).member)).not.toBeNull()
   const { member } = await invite(); await due(); expect(await failedAt(member)).toBeNull(); await noQueue(() => payload.jobs.run()); expect(await failedAt(member)).not.toBeNull()
 })
-it('39 a new link, a new invite, an email that was sent and joining each clear it', async () => {
+it('39 a new link, a new invite and joining each clear it', async () => {
   const one = await failed(); mode = 'down'; expect((await again(one.member)).status).toBe(200); expect(await failedAt(one.member)).toBeNull()
   const two = await failed(); mode = 'down'; expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: two.id })).status).toBe(200); expect(await failedAt(two.member)).toBeNull()
-  const mark = (member: string) => q(payload, 'UPDATE company_members SET invite_failed_at = now() WHERE id = $1', [member])
-  await mark(two.member); await due(); mode = 'ok'; got.length = 0; await payload.jobs.run(); expect(got.map((g) => g.to)).toContainEqual([two.email]); expect(await failedAt(two.member)).toBeNull()
-  await mark(two.member); const token = link(got.find((g) => String(g.to) === two.email)!)
+  await due(); mode = 'ok'; got.length = 0; await payload.jobs.run()
+  await q(payload, 'UPDATE company_members SET invite_failed_at = now() WHERE id = $1', [two.member]); const token = link(got.find((g) => String(g.to) === two.email)!)
   expect((await new Browser().send('POST', '/company-members/accept', { token, name: 'Sam', password: PASSWORD })).status).toBe(200); expect(await failedAt(two.member)).toBeNull()
 })
 it('40 an older email that is given up never marks a newer link: not when it read the old one, nor when it read the new one', async () => {

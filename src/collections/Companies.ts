@@ -45,7 +45,7 @@ export const CompanyMembers: CollectionConfig = {
     { name: 'memberRole', type: 'select', required: true, options: ['company_admin', 'member'], access: system },
     { name: 'inviteTokenHash', type: 'text', unique: true, hidden: true, access: { ...system, read: never } },
     { name: 'inviteExpiresAt', type: 'date', access: system },
-    { name: 'inviteFailedAt', type: 'date', access: system }, // its email was given up: `failed` in src/email/mail.ts
+    { name: 'inviteFailedAt', type: 'date', access: system }, // its email was given up: `markFailed` in src/email/mail.ts
     createdAt,
   ],
 }
