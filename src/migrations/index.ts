@@ -17,6 +17,7 @@ import * as migration_20261223_061425_image_storage from './20261223_061425_imag
 import * as migration_20261228_050235_staff_changes from './20261228_050235_staff_changes';
 import * as migration_20261228_093547_staff_screens from './20261228_093547_staff_screens';
 import * as migration_20261230_125023_send_email from './20261230_125023_send_email';
+import * as migration_20270101_044809_database_rules from './20270101_044809_database_rules';
 
 export const migrations = [
   {
@@ -112,6 +113,11 @@ export const migrations = [
   {
     up: migration_20261230_125023_send_email.up,
     down: migration_20261230_125023_send_email.down,
-    name: '20261230_125023_send_email'
+    name: '20261230_125023_send_email',
+  },
+  {
+    up: migration_20270101_044809_database_rules.up,
+    down: migration_20270101_044809_database_rules.down,
+    name: '20270101_044809_database_rules'
   },
 ];

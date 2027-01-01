@@ -1,5 +1,5 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
-import { uniqueIndex } from '@payloadcms/db-postgres/drizzle/pg-core'
+import { check, uniqueIndex } from '@payloadcms/db-postgres/drizzle/pg-core'
 import type { CollectionConfig, FieldAccess } from 'payload'
 import { denyAll, hasRole } from '../access'
 import { companyEndpoints } from '../companies/endpoints'
@@ -45,6 +45,7 @@ export const CompanyMembers: CollectionConfig = {
     { name: 'memberRole', type: 'select', required: true, options: ['company_admin', 'member'], access: system },
     { name: 'inviteTokenHash', type: 'text', unique: true, hidden: true, access: { ...system, read: never } },
     { name: 'inviteExpiresAt', type: 'date', access: system },
+    { name: 'inviteFailedAt', type: 'date', access: system }, // its email was given up: `failed` in src/email/mail.ts
     createdAt,
   ],
 }
@@ -57,6 +58,7 @@ export const companyIndexes: PostgresAdapter['afterSchemaInit'][number] = ({ sch
       once: uniqueIndex('company_members_company_account_idx').on(t.company, t.account),
       // One waiting invite per address and company: a second invite renews the first.
       waiting: uniqueIndex('company_members_waiting_email_idx').on(t.company, t.inviteEmail).where(sql`${t.account} IS NULL`),
+      onePerson: check('company_members_one_check', sql`num_nonnulls(${t.account}, ${t.inviteEmail}) = 1`),
     }),
   })
   return schema

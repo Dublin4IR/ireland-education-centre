@@ -1,5 +1,5 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
-import { uniqueIndex } from '@payloadcms/db-postgres/drizzle/pg-core'
+import { check, uniqueIndex } from '@payloadcms/db-postgres/drizzle/pg-core'
 import type { CollectionConfig } from 'payload'
 import { denyAll, hasRole } from '../access'
 import { slotEndpoints } from '../consultations/endpoints'
@@ -11,6 +11,7 @@ export const slotIndexes: PostgresAdapter['afterSchemaInit'][number] = ({ schema
     extraConfig: (t) => ({
       // A withdrawn slot does not count, so the Adviser can open that time again.
       adviserStart: uniqueIndex('consultation_slots_adviser_start_idx').on(t.adviser, t.startsAt).where(sql`${t.cancelledAt} IS NULL`),
+      bookedFor: check('consultation_slots_booked_for_check', sql`${t.bookedByStaff} IS NULL OR ${t.bookedBy} IS NOT NULL`),
     }),
   })
   return schema

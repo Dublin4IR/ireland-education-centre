@@ -59,7 +59,7 @@ const FIELDS: Record<string, Record<string, Rule>> = {
   'consultation-slots': { adviser: none, startsAt: none, lengthMinutes: none, meetLink: none, bookedBy: none, bookedByStaff: none, bookedAt: none, cancelledAt: none, updatedAt: none, createdAt: none },
   messages: { student: none, senderUser: none, senderAccount: none, body: none, readAt: none, updatedAt: none, createdAt: none },
   'saved-items': { account: none, course: none, scholarship: none, updatedAt: none, createdAt: none },
-  'company-members': { company: none, account: none, inviteEmail: none, memberRole: none, inviteTokenHash: none, inviteExpiresAt: none, createdAt: none, updatedAt: none },
+  'company-members': { company: none, account: none, inviteEmail: none, memberRole: none, inviteTokenHash: none, inviteExpiresAt: none, inviteFailedAt: none, createdAt: none, updatedAt: none },
   companies: { name: salesAndAdmin, mainContactAccount: none, trusted: salesAndAdmin, blocked: salesAndAdmin, emptySince: none, createdAt: none, updatedAt: stamped },
   'quote-requests': {
     companyName: none, contactName: none, email: none, teamSize: none, topic: none, topicOther: none, message: none, status: salesAndAdmin, actedOn: none,

@@ -808,6 +808,7 @@ export interface CompanyMember {
   memberRole: 'company_admin' | 'member';
   inviteTokenHash?: string | null;
   inviteExpiresAt?: string | null;
+  inviteFailedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1575,6 +1576,7 @@ export interface CompanyMembersSelect<T extends boolean = true> {
   memberRole?: T;
   inviteTokenHash?: T;
   inviteExpiresAt?: T;
+  inviteFailedAt?: T;
   createdAt?: T;
   updatedAt?: T;
 }

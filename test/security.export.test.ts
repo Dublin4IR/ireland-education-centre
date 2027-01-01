@@ -157,7 +157,7 @@ describe('download my data', () => {
       ...['_order', '_parent_id', 'created_at', 'expires_at', 'id'].map((c) => `accounts_sessions.${c}`), // id withheld: it is the sign-in itself
       // Withheld: ids, and meet_link, which other students of the same block use too. Exported: the adviser's name, the times, and that staff booked it, not who.
       // Exported: the company's name, the role and since when. Withheld: ids, the invite columns (empty once joined; the hash is a secret).
-      ...['account_id', 'company_id', 'created_at', 'id', 'invite_email', 'invite_expires_at', 'invite_token_hash', 'member_role', 'updated_at'].map((c) => `company_members.${c}`),
+      ...['account_id', 'company_id', 'created_at', 'id', 'invite_email', 'invite_expires_at', 'invite_failed_at', 'invite_token_hash', 'member_role', 'updated_at'].map((c) => `company_members.${c}`),
       ...['adviser_id', 'booked_at', 'booked_by_id', 'booked_by_staff_id', 'cancelled_at', 'created_at', 'id', 'length_minutes', 'meet_link', 'starts_at', 'updated_at'].map((c) => `consultation_slots.${c}`),
       // Withheld for now: who at IEC opened which file and when. The Admin reads it on its own screen (D-132).
       ...['action', 'actor_account_id', 'actor_user_id', 'at', 'document_id', 'id', 'student_id'].map((c) => `document_access_log.${c}`),

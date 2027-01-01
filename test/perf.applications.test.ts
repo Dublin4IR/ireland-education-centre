@@ -35,8 +35,8 @@ const measure = async (run: (req: PayloadRequest, explain: (query: string) => Pr
     await db.execute(`
       INSERT INTO applications (status, student_id, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, answers, submitted_at, closed_at, outcome, created_at)
       SELECT (ARRAY['started', 'sent_to_iec', 'documents_needed', 'sent_to_university', 'offer', 'enrolled', 'refused', 'withdrawn'])[g % 8 + 1], CASE WHEN g <= 20 THEN '${studentId}'::uuid END,
-        'Perf', 'perf@test.invalid', 'P', 'C', 'C', 9, 2027, jsonb_build_object('note', (SELECT string_agg(md5(g::text || i), '') FROM generate_series(1, 64) i)), now(),
-        now(), 'other', now() - g * interval '1 minute' FROM generate_series(1, 9000) g`)
+        'Perf', 'perf@test.invalid', 'P', 'C', 'C', 9, 2027, jsonb_build_object('note', (SELECT string_agg(md5(g::text || i), '') FROM generate_series(1, 64) i)),
+        CASE WHEN g % 8 > 0 THEN now() END, CASE WHEN g % 8 > 0 THEN now() END, CASE WHEN g % 8 > 0 THEN 'other'::enum_applications_outcome END, now() - g * interval '1 minute' FROM generate_series(1, 9000) g`)
     await db.execute(`INSERT INTO application_events (application_id, from_status, to_status, by_user_id, created_at) SELECT id, 'a', 'b', (SELECT id FROM users LIMIT 1), now() - interval '1 day' FROM applications, generate_series(1, 5) WHERE student_email = 'perf@test.invalid'`)
     await db.execute('ANALYZE applications; ANALYZE application_events')
     const req = await createLocalReq({}, payload)

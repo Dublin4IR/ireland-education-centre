@@ -488,8 +488,8 @@ describe('the status list', () => {
       const { db } = (payload.db as never as { sessions: Record<string, { db: { execute: (s: unknown) => Promise<unknown> } }> }).sessions[String(req.transactionID)]
       await db.execute(sql`DELETE FROM application_events; DELETE FROM applications`) // of other tests; undone at the end
       if (used) {
-        await db.execute(sql`INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year)
-          VALUES (${used}, 'n', 'n@test.invalid', 'p', 'c', 'c', 1, 2028)`)
+        await db.execute(sql`INSERT INTO applications (status, student_name, student_email, partner_name, course_title, campus_name, intake_month, intake_year, submitted_at)
+          VALUES (${used}, 'n', 'n@test.invalid', 'p', 'c', 'c', 1, 2028, now())`)
       }
       if (changes) expect((await save(true)).applicationStatuses).toMatchObject([{ key, isClosing: true }])
       else await expect(save(true)).rejects.toThrow('closes the application')
