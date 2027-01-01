@@ -10,8 +10,8 @@ import { newStaff, payloadInstance } from './helpers'
 import { quoteBody } from './leads.helpers'
 import { Browser } from './http'
 import { hashToken } from '../src/companies/data'
-import { mailNow } from '../src/email/mail'
-import { resend } from '../src/email/resend'
+import { mail, mailNow } from '../src/email/mail'
+import { MailRefused, resend } from '../src/email/resend'
 
 vi.mock('next/headers.js', async () => (await import('./http')).nextHeaders)
 vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => void waiting.push(work) }))
@@ -261,4 +261,48 @@ it('36 what Sales reads after an invite is what happened', async () => {
   expect(await said('down')).toBe('The email service did not take the invite yet. We try again by ourselves.')
   expect(await said('bad')).toBe('The invite could not be sent to X. Check the address, then send it again.')
   use(console_); expect(await said('ok')).toBe('Nothing was sent: this site cannot send emails yet.')
+})
+
+// D5: an invite whose email was given up says so (`invite_failed_at`).
+const failedAt = async (member: string) => (await q(payload, 'SELECT invite_failed_at AS at FROM company_members WHERE id = $1', [member]))[0].at as Date | null
+const again = (member: string) => sales.send('POST', '/company-members/resend', { member })
+const failed = async () => { mode = 'bad'; const made = await invite(); expect(await failedAt(made.member)).not.toBeNull(); return made }
+it('37 an invite the service refuses is marked at once; one that only waits is not, until a later try gives it up', async () => {
+  await failed()
+  mode = 'down'; const { member } = await invite(); expect(await failedAt(member)).toBeNull()
+  await due(); mode = 'bad'; await payload.jobs.run(); expect(await failedAt(member)).not.toBeNull(); expect(await jobs()).toEqual([])
+})
+it('38 an invite that could not be kept for another try is marked, by the button and by the queue', async () => {
+  const noQueue = async <T>(work: () => Promise<T>) => { const spy = vi.spyOn(payload.jobs, 'queue').mockRejectedValue(new Error('x')); const done = await work(); spy.mockRestore(); return done }
+  mode = 'down'; expect(await failedAt((await noQueue(invite)).member)).not.toBeNull()
+  const { member } = await invite(); await due(); expect(await failedAt(member)).toBeNull(); await noQueue(() => payload.jobs.run()); expect(await failedAt(member)).not.toBeNull()
+})
+it('39 a new link, a new invite, an email that was sent and joining each clear it', async () => {
+  const one = await failed(); mode = 'down'; expect((await again(one.member)).status).toBe(200); expect(await failedAt(one.member)).toBeNull()
+  const two = await failed(); mode = 'down'; expect((await sales.send('POST', '/company-members/invite-from-quote', { quote: two.id })).status).toBe(200); expect(await failedAt(two.member)).toBeNull()
+  const mark = (member: string) => q(payload, 'UPDATE company_members SET invite_failed_at = now() WHERE id = $1', [member])
+  await mark(two.member); await due(); mode = 'ok'; got.length = 0; await payload.jobs.run(); expect(got.map((g) => g.to)).toContainEqual([two.email]); expect(await failedAt(two.member)).toBeNull()
+  await mark(two.member); const token = link(got.find((g) => String(g.to) === two.email)!)
+  expect((await new Browser().send('POST', '/company-members/accept', { token, name: 'Sam', password: PASSWORD })).status).toBe(200); expect(await failedAt(two.member)).toBeNull()
+})
+it('40 an older email that is given up never marks a newer link: not when it read the old one, nor when it read the new one', async () => {
+  const { member } = await invite(); const real = payload.sendEmail
+  payload.sendEmail = (async () => { await q(payload, `UPDATE company_members SET invite_expires_at = invite_expires_at + interval '1 minute' WHERE id = $1`, [member]); throw new MailRefused(422, 'validation_error', true) }) as never
+  expect(await mail(payload, 'invite', { id: member })).toBe('lost'); payload.sendEmail = real; expect(await failedAt(member)).toBeNull()
+  // Between the new link and its own email: the old one is tried, reads the new link, and is refused.
+  mode = 'down'; const two = await invite(); const [{ input }] = await jobs(); await again(two.member); await q(payload, 'DELETE FROM payload_jobs')
+  await payload.jobs.queue({ task: 'send-email', input: input as never }); mode = 'bad'; got.length = 0; await payload.jobs.run()
+  expect(got).toHaveLength(1); expect(await failedAt(two.member)).toBeNull()
+})
+it('41 an email that a newer one replaced, one with nothing to say and one that was never tried mark nothing', async () => {
+  mode = 'down'; const { member } = await invite(); await due(); await q(payload, `UPDATE payload_jobs SET input = jsonb_set(input, '{kept,over}', 'true')`); mode = 'bad'; await payload.jobs.run(); expect(await failedAt(member)).toBeNull()
+  expect(await mail(payload, 'invite', { id: crypto.randomUUID() })).toBe('lost')
+  use(console_); const { member: off } = await invite(); expect(await failedAt(off)).toBeNull()
+})
+it('42 the database refuses the mark: Sales gets the same answer, and the invite stands', async () => {
+  const { member, email } = await invite(); mode = 'bad'
+  const execute = payload.db.drizzle.execute.bind(payload.db.drizzle); let refused = 0
+  const spy = vi.spyOn(payload.db.drizzle, 'execute').mockImplementation(((query: { queryChunks?: unknown[] }) => (JSON.stringify(query.queryChunks ?? '').includes('SET invite_failed_at') ? (refused++, Promise.reject(new Error('x'))) : execute(query as never))) as never)
+  const res = await again(member); spy.mockRestore()
+  expect([res.status, res.body.message, refused]).toEqual([200, `The invite could not be sent to ${email}. Check the address, then send it again. The old link no longer works.`, 1])
 })

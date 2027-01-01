@@ -61,7 +61,11 @@ export const checkScans = async (payload: Payload) => {
       // A file that failed is removed at once; the row stays, so the student sees "please upload again".
       if (result && result !== 'clean') await s3().send(new DeleteObjectCommand({ Bucket: settings!.bucket, Key: keyOf(row) }))
     } catch (err) {
-      failed.push((err as Error).name) // not "no answer": it stays pending at any age, and the next run tries again
+      const { name, code = '' } = err as Error & { code?: string }
+      failed.push(name) // not "no answer": it stays pending at any age, and the next run tries again
+      // Each of the 100 files would wait as long. The order is by chance, so no single file holds up the rest.
+      // The AWS client calls a cut connection a timeout too: that one is quick, so the next file is tried.
+      if (name === 'TimeoutError' && !['ECONNRESET', 'EPIPE'].includes(code)) break
       continue
     }
     if (!result) continue

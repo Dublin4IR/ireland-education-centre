@@ -45,6 +45,7 @@ export const companyText = {
     joined: 'Joined',
     waiting: 'Invite waiting, the link works until',
     expired: 'Invite expired',
+    failed: (day: string) => `The invite email may not have arrived (${day}). If the address is right, send a new link. If not, remove this invite and invite the right address.`,
     notJoined: 'Not joined yet',
     roles: { company_admin: 'Company admin', member: 'Member' },
     resend: 'Send a new link',

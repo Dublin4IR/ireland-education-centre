@@ -6,6 +6,7 @@ import { companiesLike, membersOf, quotesOf, type Like } from '../companies/data
 import { isSales } from '../companies/endpoints'
 import { plain } from '../companies/plain'
 import { isId } from '../consultations/endpoints'
+import { irishTime } from '../consultations/rules'
 import { oldQuote } from '../jobs/due'
 import { periodsOf } from '../jobs/retention'
 import { CompanyDesk, QuoteDesk } from './InviteCompany'
@@ -15,7 +16,6 @@ import { CompanyDesk, QuoteDesk } from './InviteCompany'
 // behind them ask again.
 
 const day = new Intl.DateTimeFormat('en-IE', { day: 'numeric', month: 'long', timeZone: 'Europe/Dublin' })
-const dayAndTime = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Dublin' })
 const longDay = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long', timeZone: 'Europe/Dublin' })
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
 type Props = Pick<UIFieldServerProps, 'data' | 'payload' | 'req'>
@@ -59,7 +59,11 @@ export const CompanyPeople = async ({ data, payload, req }: Props) => {
         name: p.name,
         email: p.email,
         role: p.role === 'company_admin' ? 'Company admin' : 'Member',
-        state: p.joined ? 'Joined' : `${new Date(p.expiresAt!) > now ? 'Invited until' : 'Not joined, the invite ended on'} ${longDay.format(new Date(p.expiresAt!))}`,
+        state: p.joined
+          ? 'Joined'
+          : p.failedAt
+            ? `The invite email may not have arrived (${day.format(new Date(p.failedAt))}). If the address is right, send a new link. If not, withdraw this invite and invite the right address.`
+            : `${new Date(p.expiresAt!) > now ? 'Invited until' : 'Not joined, the invite ended on'} ${longDay.format(new Date(p.expiresAt!))}`,
         joined: p.joined,
         ask: p.joined && hasRole(req.user, 'admin') ? ask(p) : null,
         lead:
@@ -67,17 +71,18 @@ export const CompanyPeople = async ({ data, payload, req }: Props) => {
             ? `Make ${plain(p.name ?? '')} (${p.email}) the company admin of "${name}"? They will see all its quotes and people, and can invite people and take them out.\n\nPhone the company first.`
             : null,
       }))}
-      quotes={quotes.map((q) => ({ id: q.id, text: `${q.topic}, ${dayAndTime.format(new Date(q.sentAt))}`, status: q.status }))}
+      quotes={quotes.map((q) => ({ id: q.id, text: `${q.topic}, ${irishTime(q.sentAt)}`, status: q.status }))}
     />
   )
 }
 
-type Quote = { company_name: string; email: string; old: boolean; company: string | null; name: string | null; joined: number; open: number; until: string | null; over: number; ended: string | null }
+type Quote = { company_name: string; email: string; old: boolean; company: string | null; name: string | null; joined: number; open: number; until: string | null; over: number; ended: string | null; failed: number; failed_at: string | null }
 const standing = (q: Quote) =>
   [
     q.joined ? `${many(q.joined, 'person', 'people')} joined` : 'nobody joined yet',
     q.open && `${many(q.open, 'invite')} waiting until ${day.format(new Date(q.until!))}`,
     q.over && `${many(q.over, 'invite')} ended on ${day.format(new Date(q.ended!))}`,
+    q.failed && `${many(q.failed, 'invite')} may not have arrived (${day.format(new Date(q.failed_at!))})`,
   ]
     .filter(Boolean)
     .join(', ')
@@ -92,9 +97,11 @@ export const QuoteCompany = async ({ data, payload, req }: Props) => {
     LEFT JOIN companies c ON c.id = q.company_id
     CROSS JOIN LATERAL (
       SELECT count(account_id)::int AS joined,
-        (count(*) FILTER (WHERE account_id IS NULL AND invite_expires_at > now()))::int AS open, max(invite_expires_at) FILTER (WHERE account_id IS NULL AND invite_expires_at > now()) AS until,
-        (count(*) FILTER (WHERE account_id IS NULL AND invite_expires_at <= now()))::int AS over, max(invite_expires_at) FILTER (WHERE account_id IS NULL AND invite_expires_at <= now()) AS ended
-      FROM company_members WHERE company_id = c.id) m`)
+        (count(*) FILTER (WHERE state = 'open'))::int AS open, max(invite_expires_at) FILTER (WHERE state = 'open') AS until,
+        (count(*) FILTER (WHERE state = 'over'))::int AS over, max(invite_expires_at) FILTER (WHERE state = 'over') AS ended,
+        (count(*) FILTER (WHERE state = 'failed'))::int AS failed, max(invite_failed_at) AS failed_at
+      FROM (SELECT *, CASE WHEN account_id IS NULL THEN CASE WHEN invite_failed_at IS NOT NULL THEN 'failed' WHEN invite_expires_at > now() THEN 'open' ELSE 'over' END END AS state
+        FROM company_members WHERE company_id = c.id) i) m`)
   const [q] = rows
   if (!q) return null
   const like: Like[] = q.company ? [] : await companiesLike(db, q.company_name, [cleanEmail(q.email)])

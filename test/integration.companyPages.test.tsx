@@ -151,6 +151,41 @@ describe("the server's words after invite, send again, role and remove", () => {
     w.button(`Remove: ${co.member.email}`).click()
     await said('Removed from the company.')
   })
+
+  it('a refusal leaves no earlier success on the page', async () => {
+    const co = await company()
+    const { email } = await waitingInvite(payload, co.admin, co.company)
+    await w.open(co.admin, members(co.company))
+    const refused = async () => {
+      type('input[name=email]', co.member.email)
+      w.button('Send the invite').click()
+      await said('This person is in the company already.')
+      expect(w.text()).not.toMatch(/The invite was sent|The role is changed/)
+    }
+    type('input[name=email]', newEmail())
+    w.button('Send the invite').click()
+    await said('The invite was sent')
+    await refused()
+    w.button(`Send a new link: ${email}`).click()
+    await said('The old link no longer works.')
+    await refused()
+    w.button(`Change role: ${co.member.email}`).click()
+    await said('The role is changed.')
+    await refused()
+  })
+
+  it('an invite whose email failed says so instead of "waiting", to the company admin; a member sees no list', async () => {
+    const co = await company()
+    const { row, email } = await waitingInvite(payload, co.admin, co.company)
+    await q(payload, `UPDATE company_members SET invite_failed_at = '2027-01-01T12:00:00Z' WHERE id = $1`, [row])
+    await w.open(co.admin, members(co.company))
+    expect(w.text()).toContain('The invite email may not have arrived (1 January). If the address is right, send a new link. If not, remove this invite and invite the right address.')
+    expect(w.text()).not.toMatch(/Invite waiting|Invite expired/)
+    w.button(`Send a new link: ${email}`).click()
+    await said('The old link no longer works.')
+    expect(await htmlOf(co.admin, members(co.company))).toMatch(/Invite waiting/)
+    await expect(htmlOf(co.member, members(co.company))).rejects.toThrow()
+  })
 })
 
 describe('C5: the only admin deletes the account', () => {

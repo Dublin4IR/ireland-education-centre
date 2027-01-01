@@ -78,6 +78,24 @@ const saysNothingOf = (written: string, waiting: File[]) => {
   expect(secrets.filter((s) => written.includes(s))).toEqual([])
 }
 
+// D-259. With the real limits, so it takes 20 seconds: two tries of 10.
+it('a storage that never answers: the job gives up after one file, not after each of three, and they wait for the next run', async () => {
+  const made = [await file('1 minute', CLEAN), await file('1 minute', CLEAN), await file('1 minute', CLEAN)]
+  breakS3({ when: () => true, status: -1 })
+  const from = performance.now()
+  const late = new Promise<null>((ok) => setTimeout(ok, 25_000, null)) // the longest wait that CLAUDE.md allows
+  const ran = await Promise.race([run(), late])
+  expect(ran, 'still running after 25 seconds').not.toBeNull()
+  expect(performance.now() - from).toBeGreaterThan(15_000)
+  expect(ran).toMatchObject({ failed: true, message: '1 could not be checked or deleted in storage (TimeoutError)' })
+  expect([ran!.tagsRead.length, new Set(ran!.tagsRead).size]).toEqual([2, 1])
+  saysNothingOf(ran!.written, made)
+  for (const f of made) expect(await state(f)).toEqual(['pending', 'kept'])
+  breakS3()
+  await run()
+  for (const f of made) expect(await state(f)).toEqual(['clean', 'kept'])
+}, 60_000)
+
 describe('C1 a file with no answer', () => {
   const AGES = { young: '1 minute', 'just under a day': '23 hours 59 minutes', 'just over a day': '24 hours 1 minute', 'very old': '40 days' }
   const [WAITS, REFUSED] = [['pending', 'kept'], ['rejected', 'gone']]

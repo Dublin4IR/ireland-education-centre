@@ -15,7 +15,7 @@ export const objects = new Map<string, Stored>() // by key, without the bucket
 export const seen: string[] = [] // "GET docs/..." for every request, so a test can say what was read
 export const CLEAN = { GuardDutyMalwareScanStatus: 'NO_THREATS_FOUND' }
 
-// Set by a test: the requests that fail, by their line in `seen`, and how. Status 0 cuts the connection. `breakS3()` mends all.
+// Set by a test: the requests that fail, by their line in `seen`, and how. Status 0 cuts the connection, -1 never answers. `breakS3()` mends all.
 type Fault = { when: (line: string) => boolean; status: number }
 let faults: Fault[] = []
 export const breakS3 = (...f: Fault[]) => void (faults = f)
@@ -48,6 +48,7 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
   const body = await read(req)
   const fault = faults.find((f) => f.when(line))
   if (fault?.status === 0) return void res.destroy()
+  if (fault?.status === -1) return
   // Like AWS's own words, these name the bucket and the key, so a test sees them where they may not come.
   if (fault) return xml(res, fault.status, `<Error><Code>${fault.status < 500 ? 'AccessDenied' : 'InternalError'}</Code><Message>Failed for ${esc(url.pathname)}</Message><Key>${esc(key)}</Key></Error>`)
 
