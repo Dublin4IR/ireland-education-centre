@@ -332,10 +332,10 @@ the opening. Papers go 12 months after an application closes (M11). To try it lo
 `node test/fakeS3.ts 9090` and the four settings plus `DOCS_S3_ENDPOINT=http://127.0.0.1:9090` in `.env.local`; the fake
 marks nothing clean by itself.
 
-## Images (logos and page pictures)
+## Images (logos)
 
-Partner logos and page pictures uploaded in `/admin` are kept in a private Supabase Storage bucket and served from our own
-address, `/api/media/file/<name>`. On Vercel, until the five settings below are there, uploading an image answers "not set
+Partner logos uploaded in `/admin` are kept in a private Supabase Storage bucket and served from our own address,
+`/api/media/file/<name>`. A picture cannot be put into the text of a page: nobody has asked for that yet. On Vercel, until the five settings below are there, uploading an image answers "not set
 up". A laptop without them keeps images on its own disk. Supabase and Vercel facts below were read on their sites on
 23 December 2026.
 

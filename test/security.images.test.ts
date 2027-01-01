@@ -271,6 +271,16 @@ it('S6 an SVG, HTML, PDF or GIF file is refused under any name and claimed type,
   expect(onDisk()).toEqual([])
 })
 
+it('a kind of picture that does not fit is refused with the kinds that do, on a new and on an old image (C13)', async () => {
+  const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(4), Buffer.from('mif1heic')]) // what an iPhone writes first
+  const doc = await added(editor, { data: await png() })
+  for (const [data, name, type] of [[heic, 'IMG_0001.HEIC', 'image/heic'], [Buffer.from('GIF89a' + '\0'.repeat(40)), 'a.gif', 'image/gif'], [Buffer.from('words'), 'a.txt', 'text/plain']] as const)
+    for (const res of [await add(editor, { data, name, type }), await replace(editor, doc.id, { data, name, type })]) {
+      expect(res.status, name).toBe(400)
+      expect(res.json.errors[0].data.errors, name).toEqual([{ path: 'file', message: 'This kind of file cannot be used. Save the picture as PNG, JPG or WebP, and choose it again.' }])
+    }
+})
+
 describe('S7 the caller does not choose where a file goes', () => {
   const tricks = (victim: string): [string, object][] => [
     ['prefix', { prefix: 'evil' }],

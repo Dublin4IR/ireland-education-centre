@@ -908,6 +908,16 @@
           },
           "409": {
             "$ref": "#/components/responses/ChangedMeanwhile"
+          },
+          "423": {
+            "description": "Staff have this account open. Try again a few minutes later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }

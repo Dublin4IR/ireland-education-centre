@@ -1,5 +1,5 @@
 import path from 'path'
-import { APIError, type CollectionConfig, type Where } from 'payload'
+import { APIError, type CollectionAfterErrorHook, type CollectionConfig, type Where } from 'payload'
 import { contentAccess, contentStaffField, livePartner } from '../facts/access'
 import { refuseIfLinked } from '../facts/refuseDelete'
 import { imageMode, storedName } from '../media/storage'
@@ -7,13 +7,20 @@ import { imageMode, storedName } from '../media/storage'
 type Handler = NonNullable<Exclude<CollectionConfig['upload'], boolean | undefined>['handlers']>[number]
 
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+const WRONG_KIND = 'This kind of file cannot be used. Save the picture as PNG, JPG or WebP, and choose it again.'
 
 // Public is only the logo of a partner the public may see that gave permission. One partner has to pass all of it: Payload
 // checks the parts on the same row of the join.
 const PUBLIC_LOGO: Where = { and: [...livePartner('logoOf.'), { 'logoOf.logoPermissionOn': { exists: true } }] }
 const rules = contentAccess(PUBLIC_LOGO)
 
-// Logos and page pictures (doc 07 4.2). Never student papers.
+// Payload answers "Invalid MIME type: image/heic." to a picture from an iPhone.
+const sayWhatFits: CollectionAfterErrorHook = ({ error }) => {
+  const { data } = error as { data?: { errors?: { message: string; path: string }[] } }
+  for (const one of data?.errors ?? []) if (one.path === 'file' && /MIME type|File type/.test(one.message)) one.message = WRONG_KIND // the answer holds these same rows
+}
+
+// Logos (doc 07 4.2). Never student papers.
 export const Media: CollectionConfig = {
   slug: 'media',
   ...rules,
@@ -32,22 +39,23 @@ export const Media: CollectionConfig = {
         if ('clientUploadContext' in params) return // not a visitor: Payload fetching a browser upload, which images do not have
         const there = async (...and: Where[]) => (await req.payload.db.count({ collection: 'media', req, where: { and: [{ filename: { equals: params.filename } }, ...and] } })).totalDocs > 0
         const readsAll = (await rules.access!.read!({ req })) === true
-        // Each `?something` would be a new entry in Vercel's cache, filled from Supabase. /admin adds a date to its thumbnails.
-        const query = req.href!.includes('?')
-        if (query && !readsAll) return new Response(null, { status: 404 })
+        // Each `?something`, and each other spelling of the address (`%74` opens as `t`), would be a new entry in Vercel's cache,
+        // filled from Supabase. Our pages write it one way only, the way Payload makes `url`. /admin adds a date to its thumbnails.
+        const other = req.href !== `${req.origin}/api/media/file/${encodeURIComponent(params.filename)}`
+        if (other && !readsAll) return new Response(null, { status: 404 })
         const isPublic = !readsAll || (await there(PUBLIC_LOGO))
         if (!isPublic && !(await there())) return new Response(null, { status: 404 })
         // Vercel's CDN keeps public images for a day, which spares Supabase's free egress. It keeps by the address alone, so what
         // only staff may open must never get in. The route file takes the header off an error.
         req.responseHeaders = new Headers(req.responseHeaders)
-        req.responseHeaders.set('Cache-Control', isPublic && !query ? 'public, max-age=3600, s-maxage=86400' : 'private, no-store')
+        req.responseHeaders.set('Cache-Control', isPublic && !other ? 'public, max-age=3600, s-maxage=86400' : 'private, no-store')
       }) as Handler,
     ],
   },
   hooks: {
     beforeDelete: [refuseIfLinked('logo', 'partners')],
     // Payload answers 403 for a file the read rule hides, which would tell that it is there.
-    afterError: [({ error, req }) => (req.routeParams?.filename && 'status' in error && error.status === 403 ? { status: 404, response: { errors: [{ message: 'Not Found' }] } } : undefined)],
+    afterError: [sayWhatFits, ({ error, req }) => (req.routeParams?.filename && 'status' in error && error.status === 403 ? { status: 404, response: { errors: [{ message: 'Not Found' }] } } : undefined)],
     beforeOperation: [
       ({ args, operation, req }) => {
         if (operation !== 'create' && operation !== 'update' && operation !== 'delete') return
